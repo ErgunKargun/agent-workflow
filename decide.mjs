@@ -6,6 +6,20 @@ const CLEAN = /didn['’]t find any major issues/i;
 /** The commit a reviewer's text is about, as a (possibly short) SHA. */
 export const reviewedCommit = (body) => /reviewed commit:?\W{0,8}([0-9a-f]{7,40})\b/i.exec(body ?? '')?.[1]?.toLowerCase() ?? null;
 
+const SUMMARY = /^<!-- codex-pull-request-review-summary -->\s*<!-- codex-review-state:v1 (\{.*\}) -->/;
+
+/** The commit an automatic review found clean. Such a review posts no verdict text, only this state in its summary. */
+function cleanInSummary(body) {
+  const state = SUMMARY.exec(body ?? '')?.[1];
+  if (!state) return null;
+  try {
+    const review = JSON.parse(state).code_review;
+    return review?.status === 'completed' && review.has_any_findings === false ? review.commit_sha : null;
+  } catch {
+    return null; // An unreadable state is not a verdict, so the gate keeps waiting.
+  }
+}
+
 /**
  * Decides whether a pull request may be merged. Anything unknown means "wait".
  * @returns {{ action: 'merge' | 'wait' | 'ask', reason: string }}
@@ -26,7 +40,7 @@ export function decide(pr, { reviewer, requiredCheck, maxRounds }) {
   const notes = pr.notes.filter((n) => n.author === reviewer);
   const rounds = new Set(notes.map((n) => n.commit ?? reviewedCommit(n.body)).filter(Boolean).map((sha) => sha.slice(0, 7))).size;
   const verdicts = notes.filter((n) => CLEAN.test(n.body ?? ''));
-  const clean = verdicts.some((n) => {
+  const clean = notes.some((n) => cleanInSummary(n.body) === pr.head) || verdicts.some((n) => {
     const sha = reviewedCommit(n.body) ?? n.commit;
     return sha !== null && sha !== undefined && pr.head.startsWith(sha);
   });
