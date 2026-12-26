@@ -22,6 +22,21 @@ test('a verdict about an older or unnamed commit does not count', () => {
   assert.equal(action({ notes: [clean('1234567')] }), 'wait');
   assert.equal(action({ notes: [{ author: BOT, commit: null, body: "Didn't find any major issues." }] }), 'wait');
 });
+test('reads the summary, the only trace of an automatic review without findings', () => {
+  const summary = (patch, author = BOT) => {
+    const review = { commit_sha: HEAD, has_any_findings: false, has_unresolved_findings: false, status: 'completed', ...patch };
+    return { notes: [{ author, commit: null, body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review: review, security_review: { status: null } })} -->\n\nCompleted` }] };
+  };
+  assert.equal(action(summary()), 'merge');
+  assert.equal(action(summary({}, 'stranger')), 'wait');
+  assert.equal(action(summary({ commit_sha: '1'.repeat(40) })), 'wait');
+  assert.equal(action(summary({ commit_sha: null })), 'wait');
+  assert.equal(action(summary({ status: 'running', has_any_findings: null })), 'wait');
+  assert.equal(action(summary({ status: 'running' })), 'wait');
+  assert.equal(action(summary({ has_any_findings: true })), 'wait');
+  assert.equal(action({ notes: [{ author: BOT, commit: null, body: `Quoted: ${summary().notes[0].body}` }] }), 'wait');
+  assert.equal(action({ notes: [{ author: BOT, commit: null, body: '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {broken} -->' }] }), 'wait');
+});
 test('findings are not a clean verdict', () => assert.equal(action({ notes: [{ author: BOT, commit: HEAD, body: 'Here are some suggestions.' }] }), 'wait'));
 test('waits for checks', () => {
   assert.equal(action({ checks: [] }), 'wait');
