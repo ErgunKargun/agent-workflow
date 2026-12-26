@@ -1,0 +1,24 @@
+name: Agent review gate
+description: Merges a pull request once the reviewing agent found nothing in its latest commit and every check is green.
+inputs:
+  token:
+    description: Token with contents, pull-requests, issues and actions write access.
+    default: ${{ github.token }}
+  reviewer:
+    description: Login of the reviewing agent.
+    default: chatgpt-codex-connector[bot]
+  required-check:
+    description: Name of the CI job that must pass.
+    default: check
+  max-rounds:
+    description: Reviews without a clean result before a person is asked.
+    default: '5'
+  after-merge:
+    description: Workflow file to start on the default branch after a merge, for example ci.yml.
+    default: ''
+  job:
+    description: Name of the job that runs this action, so it does not wait for itself.
+    default: gate
+runs:
+  using: node24
+  main: gate.mjs
