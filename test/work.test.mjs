@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { readProject } from '../scripts/project.mjs';
+import { defaults, readProject } from '../scripts/project.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { withLock } from '../scripts/store.mjs';
 import { changeWork, createWork, listWork, readFacts, readWork, syncRuns } from '../scripts/work.mjs';
@@ -60,7 +60,7 @@ test('two roles that end together are both kept', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1, { record: { runs: [{ id: 'cloud-1', role: 'analyst', startedAt: 1, minutes: 3, failed: false }] } })] });
   const child = (id, role) => new Promise((resolve) => {
-    const run = { ...begin({ id, role, session: 's1', root: work.root, work: 1 }), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
+    const run = { ...begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults }), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
     const code = `import { saveRun } from ${JSON.stringify(new URL('../scripts/runs.mjs', import.meta.url))}; import { syncRuns } from ${JSON.stringify(new URL('../scripts/work.mjs', import.meta.url))};
       const { project, run } = JSON.parse(process.env.INPUT); saveRun(project.folder, run); await syncRuns(project, 1);`;
     spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, INPUT: JSON.stringify({ project: p, run }) }, stdio: 'inherit' }).on('close', resolve);
@@ -74,9 +74,9 @@ test('two roles that end together are both kept', async (t) => {
 test('runs that could not be written follow later, without what went wrong', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', times: 1 }] });
-  const run = begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1 });
+  const run = begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults });
   saveRun(p.folder, run);
-  saveRun(p.folder, begin({ id: 'b', role: 'coder', session: 's1', root: work.root, work: 2 }));
+  saveRun(p.folder, begin({ id: 'b', role: 'coder', session: 's1', root: work.root, work: 2, config: defaults }));
   await failsWith(syncRuns(p, 1), /PATCH/);
   assert.equal((await syncRuns(p, 1)).record.state.runs[0].minutes, null);
   saveRun(p.folder, { ...run, endedAt: Date.now(), problem: 'src/secret.js', tokens: { in: 5, cached: 2, out: 1 } });

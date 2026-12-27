@@ -105,6 +105,34 @@ test('a program that is stopped ends everything it runs at that moment', { skip:
   await waitFor(() => !pids().some(alive));
 });
 
+test('what does not want to end is gone before the program that started it', { skip: process.platform === 'win32' && 'Windows has no signal that a program can ignore' }, async (t) => {
+  const place = folder(t);
+  const deaf = 'process.on("SIGTERM", () => {}); require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)';
+  // It leaves its helper alone and ends at once, so only the group still knows of the helper.
+  const leader = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(deaf)}, process.argv[1]], { stdio: "ignore" }); setInterval(() => {}, 1000)`;
+  const start = (name, timeoutMs, more = '') => spawn(process.execPath, ['--input-type=module', '-e', `import { readFileSync } from 'node:fs';
+    import { run } from ${JSON.stringify(new URL('../scripts/run.mjs', import.meta.url).href)};
+    import { alive } from ${JSON.stringify(new URL('./support.mjs', import.meta.url).href)};
+    ${more}
+    await run(process.execPath, ['-e', ${JSON.stringify(leader)}, ${JSON.stringify(name)}], ${JSON.stringify({ timeoutMs })});
+    console.log('went on', alive(readFileSync(${JSON.stringify(name)}, 'utf8')));`], { cwd: place });
+  const over = async (program) => {
+    let text = '';
+    program.stdout.on('data', (chunk) => { text += chunk; });
+    return [await new Promise((resolve) => program.on('close', resolve)), text.trim()];
+  };
+  const pid = (name) => existsSync(join(place, name)) && readFileSync(join(place, name), 'utf8');
+  // Nothing new begins while it waits for the end.
+  const stopped = start('stopped', undefined, "process.on('SIGTERM', () => setTimeout(() => run(process.execPath, ['-e', 'require(\"fs\").writeFileSync(\"late\", \"\")']), 100));");
+  const answers = [over(stopped), over(start('late one', 1_000))];
+  await waitFor(() => pid('stopped'));
+  stopped.kill('SIGTERM');
+  assert.deepEqual(await answers[0], [130, '']);
+  assert.equal(alive(pid('stopped')), false);
+  assert.equal(existsSync(join(place, 'late')), false);
+  assert.deepEqual(await answers[1], [0, 'went on false']);
+});
+
 test('starting a script that npm installed adds nothing to the output', async (t) => {
   const bin = folder(t);
   // Only Windows has such scripts. Elsewhere this shows that the same arguments arrive.
