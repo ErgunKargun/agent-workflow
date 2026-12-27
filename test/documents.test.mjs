@@ -61,8 +61,8 @@ test('the example for a small job passes as one', () => {
 });
 
 test('ignores examples in code blocks', () => {
-  const example = '```text\n- REQ-99-1 örnek\n## Riskler\n```\n\n~~~\n- AC-99-1 örnek\n~~~\n\n';
-  assert.deepEqual(problems(REQUIREMENTS.replace('## Performans', `${example}## Performans`)), []);
+  const example = '```text\n- REQ-99-1 örnek\n## Riskler\n- bir\n- iki\n```\n\n~~~\n- AC-99-1 örnek\n~~~\n\n';
+  assert.deepEqual(readRequirements(REQUIREMENTS.replace('## Performans', `${example}## Performans`), 12), readRequirements(REQUIREMENTS, 12));
   assert.match(problems(REQUIREMENTS.replace('## Riskler', '```\n## Riskler\n```')).join(), /Eksik başlıklar: Riskler/);
 });
 

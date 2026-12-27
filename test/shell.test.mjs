@@ -30,6 +30,8 @@ test('reads the commands that really run', () => {
     ["bash <<'EOF'\ngit push\nEOF\nls", ['bash', 'git push', 'ls']],
     ['cat <<EOF\n$(git push)\nEOF', ['git push', 'cat']],
     ['git push # origin', ['git push']],
+    ['git -c a=b push', ['git -c a=b push']],
+    ['git push origin x>log 2>&1 < in', ['git push origin x']],
     ['ls "\\"" && git push', ['ls "', 'git push']],
     ['ls ${x:-"a b"} && git push', ['ls ${x:-"a b"}', 'git push']],
   ]) assert.deepEqual(argv(text)?.map((c) => c.replace(/\s*\$\(\)/g, '')).filter((c) => c && !/^echo$/.test(c)).sort(), [...expected].sort(), text);
@@ -50,7 +52,7 @@ test('text that only mentions a command is no command', () => {
 test('marks what it cannot know', () => {
   assert.deepEqual(argv('git push origin "$(git branch --show-current)"').at(-1), 'git push origin $()');
   assert.deepEqual(argv('git push origin $B ${B}'), ['git push origin $B ${B}']);
-  for (const text of ["echo 'open", 'echo "open', 'echo $(ls', 'echo `ls', 'cat <<EOF\nno end']) assert.equal(commands(text), null, text);
+  for (const text of ["echo 'open", 'echo "open', 'echo $(ls', 'echo `ls', 'echo ${x', 'cat <<EOF\nno end', 'cat <<EOF']) assert.equal(commands(text), null, text);
 });
 
 test('follows the variables that the text sets itself', () => {

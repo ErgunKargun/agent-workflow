@@ -119,8 +119,8 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 - Küçük işte coder kabul testlerini de yazabilir.
 - Kaydı `aw` dışında değiştirmek (`gh issue edit --body`, bağlantı araçları) ve kancayı elle çalıştırmak reddedilir. Issue kapatmak, deneme sınırını sıfırlamak, işi iptal etmek ve başka oturumun işini devralmak sana sorulur.
 
-- [ ] Testler: `the card shows what aw prepared, whatever the main session wrote`, `an answer counts only for the text it was given to`, `a card that only looks like one is refused, other questions pass`, `a role starts only on the approved text and the branch of the work item`, `a role that keeps failing is not started again`, `a role that goes on after its end is checked like one that starts`.
-- [ ] Yazılır, testler geçer. Gerçek oturumda ucuz bir modelle: onay, değişiklik isteği, kapatılan kart. Commit edilir.
+- [x] Testler: `the card shows what aw prepared, whatever the main session wrote`, `an answer counts only for the text it was given to`, `a card that only looks like one is refused, other questions pass`, `a role starts only on the approved text and the branch of the work item`, `a role that keeps failing is not started again`, `a role that goes on after its end is checked like one that starts`.
+- [x] Yazılır, testler geçer. Gerçek oturumda ucuz bir modelle: onay, değişiklik isteği, kapatılan kart. Commit edilir.
 
 ## Görev 6: iş komutları
 
@@ -141,10 +141,10 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 | `aw retry <no> <rol>` | Deneme sayısını sıfırlar |
 | `aw done <no>`, `aw cancel <no>` | Birleşen işi özetiyle kapatır; işi iptal eder |
 
-- [ ] Testler: `the branch starts at the newest default branch and holds the approved documents`, `new, start and pr find what an interrupted try left`, `an item is continued where it was left, and a draft is never overwritten`, `a pull request is opened for review only when everything is there`, `the unfinished role of another session stops resume`, `status shows the stage of every open item`.
-- [ ] Orchestrator talimatı ve README güncellenir. Oturum başındaki metin 10.000 karakteri aşmaz.
-- [ ] Gerçek konuşma: istekten onaya, daldan taslak PR'a kadar (GitHub yerine deneme programı). İkinci oturum aynı işi sürdürür; Issue, dal ve PR sayısı değişmez (senaryo 14).
-- [ ] Commit edilir.
+- [x] Testler: `the branch starts at the newest default branch and holds the approved documents`, `new, start and pr find what an interrupted try left`, `an item is continued where it was left, and a draft is never overwritten`, `a pull request is opened for review only when everything is there`, `the unfinished role of another session stops resume`, `status shows the stage of every open item`.
+- [x] Orchestrator talimatı ve README güncellenir. Oturum başındaki metin 10.000 karakteri aşmaz.
+- [x] Gerçek konuşma: istekten onaya, daldan taslak PR'a kadar (GitHub yerine deneme programı). İkinci oturum aynı işi sürdürür; Issue, dal ve PR sayısı değişmez (senaryo 14).
+- [x] Commit edilir.
 
 ## Görev 7: seninle yapılacak denemeler
 

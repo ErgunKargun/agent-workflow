@@ -55,6 +55,8 @@ test('a role starts only on an open work item with the approvals, the text and t
   const reason = (role, change) => spawn({ call: { subagent_type: role }, work: change && { ...WORK, ...change } })?.reason ?? null;
   assert.match(reason('coder', null), /aw new/);
   assert.match(reason('analyst', null), /aw new/);
+  // A role without any approval, such as refactor, needs no item. It is asked for by the user.
+  assert.equal(checkStart({ config: settings(['agents.refactor.enabled', true]).config, errors: [], role: 'refactor', runs: [], root: '/p', now: 0, work: null }).decision, 'ask');
   assert.match(reason('coder', { problem: 'HTTP 500' }), /okunamıyor.*HTTP 500/);
   assert.match(reason('coder', { open: false }), /kapalı/);
   assert.match(reason('coder', { blocked: 'Codex girişi yok.' }), /durduruldu: Codex girişi yok\..*aw block 12/);
@@ -179,7 +181,7 @@ test('a plain push depends on the branch that is checked out', () => {
   // Another branch or repository may be checked out by the time the push runs.
   for (const text of ['git checkout master && git push', 'git switch - ; git push', 'cd ../other && git push', 'git -C ../other push', 'git --git-dir=../o/.git push origin HEAD']) assert.equal(command(text)?.decision, 'deny', text);
   assert.equal(command('cd /p && git push -u origin feature/x'), null);
-  assert.equal(command('git push && git checkout master'), null);
+  for (const text of ['git push && git checkout master', 'npm test && git add . && git push']) assert.equal(command(text), null, text);
   assert.equal(command('git push origin main')?.decision, 'deny');
   assert.equal(command('git push origin trunk', 'coder', { defaultBranch: 'trunk' })?.decision, 'deny');
 });
@@ -190,7 +192,7 @@ test('everyday commands stay allowed', () => {
     "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', "gh api graphql -f query='query { viewer { login } }'",
-    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
+    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'node tools/build.mjs cancel 12', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
   ]) assert.equal(command(text), null, text);
 });
 
@@ -246,5 +248,5 @@ test('names the files that a command writes', () => {
 
 test('tools of a GitHub connector follow the same rules', () => {
   for (const [name, input] of [['mcp__github__merge_pull_request', {}], ['mcp__x_github__enable_pr_auto_merge', {}], ['mcp__github__push_files', {}], ['mcp__github__create_or_update_file', {}], ['mcp__github__pull_request_review_write', { event: 'APPROVE' }], ['mcp__github__actions_run_trigger', { method: 'run_workflow' }], ['mcp__github__create_release', {}]]) assert.ok(checkTool(name, input), name);
-  for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['Read', {}]]) assert.equal(checkTool(name, input), null, name);
+  for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['Read', {}], ['Write', { content: '<!-- agent-workflow:state {} -->' }]]) assert.equal(checkTool(name, input), null, name);
 });

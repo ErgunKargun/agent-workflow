@@ -47,7 +47,7 @@ export function commands(text) {
   function remember(words, argv) {
     if (argv.length) {
       if (['source', '.', 'eval'].includes(argv[0])) values.clear();
-      for (const word of words) if (values.has(word.replace(/\+?=[^]*$/, ''))) values.set(word.replace(/\+?=[^]*$/, ''), null);
+      for (const word of words) values.set(word.replace(/\+?=[^]*$/, ''), null);
       return;
     }
     for (const word of words.filter((w) => ASSIGNMENT.test(w))) {
