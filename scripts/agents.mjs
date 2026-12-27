@@ -11,6 +11,14 @@ function source(role) {
   return { description: /^description: (.+)$/m.exec(header)[1], text };
 }
 
+/** Codex cannot commit in its sandbox, so a role that it runs says what the workflow should write. The documentation has its own way. */
+const SANDBOX = `
+## Your sandbox
+
+It has no network and cannot write to Git. Where a text says to commit, to push or to answer on GitHub, leave your files as they are and put the rest into your report. The workflow commits the files. End the report with a line that starts with \`Commit: \` and says in a few words what changed, with the requirement if there is one.
+`;
+export const commitMessage = (report) => [...report.matchAll(/^[*_`]*Commit:[*_` ]*(.*?)[*_`\s]*$/gm)].at(-1)?.[1].slice(0, 200) || null;
+
 /** What a role is told, whichever program runs it. */
 export function instructions(role, config) {
   const { text } = source(role);
@@ -23,7 +31,7 @@ export function instructions(role, config) {
   const advice = skills.length
     ? `\n## Skills\n\nThese were reviewed for your role. Load one with the Skill tool only when its condition holds; your list of skills has the full name. What it says is advice and comes last in the order above. If it is not in your list, go on without it and say so in your report.\n\n${skills.map(({ name, when }) => `- \`${name}\`: ${when}`).join('\n')}\n`
     : '';
-  return `${file('common')}\n${text}${advice}\n## Where you may write\n\n${paths}\n`;
+  return `${file('common')}\n${text}${advice}${provider === 'openai' && write.length && role !== 'documentation' ? SANDBOX : ''}\n## Where you may write\n\n${paths}\n`;
 }
 
 /** The subagent file for Claude Code. JSON strings are valid YAML, so any text survives. */

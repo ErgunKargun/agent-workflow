@@ -1,9 +1,9 @@
 /** The steps of a work item from the approval to its end. Each one looks for what an interrupted try has left before it makes something. */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readDocument } from './approval.mjs';
-import { checkOut, list, look, openChanges, push, requireClean, requireIdle } from './branches.mjs';
+import { checkOut, commitFiles, list, look, openChanges, push, requireClean, requireIdle } from './branches.mjs';
 import { KINDS, pathOf } from './documents.mjs';
 import { attempt, commitOf, currentBranch, fileAt, git, locate } from './git.mjs';
 import { api, placeOf } from './github.mjs';
@@ -173,11 +173,7 @@ export async function commitDocs(project, number) {
   ownBranch(project, await approvedWork(project, number));
   const files = openChanges(root).filter((path) => allowed(config.agents.documentation.write, path));
   const { problems } = await checkPages(root, files);
-  if (files.length && problems.length === 0) {
-    // Git takes a deleted file only from the second command.
-    await attempt(root, 'Doküman eklenemedi', ['--literal-pathspecs', 'add', '--', ...files.filter((path) => existsSync(join(root, path)))]);
-    await attempt(root, 'Doküman commit edilemedi', ['--literal-pathspecs', 'commit', '--quiet', '-m', `docs: update the documentation of #${number}`, '--', ...files]);
-  }
+  if (files.length && problems.length === 0) await commitFiles(root, files, `docs: update the documentation of #${number}`);
   return { files, problems };
 }
 

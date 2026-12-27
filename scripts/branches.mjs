@@ -1,4 +1,6 @@
 /** The branches of a working copy and of GitHub: what they hold, how they are checked out and how they get there. It knows nothing of work items. */
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { attempt, commitOf, currentBranch, git, locate } from './git.mjs';
 import { writerIn } from './policy.mjs';
 import { readRuns } from './runs.mjs';
@@ -54,6 +56,14 @@ export async function checkOut(project, { name, main, there, isHere, isThere, ow
   }
   if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
   if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', main]);
+}
+
+/** Commits these files and nothing else. */
+export async function commitFiles(root, paths, message) {
+  // A file that is gone can no longer be added, but the commit takes it.
+  const there = paths.filter((path) => lstatSync(join(root, path), { throwIfNoEntry: false }));
+  if (there.length) await attempt(root, 'Dosyalar eklenemedi', ['--literal-pathspecs', 'add', '--', ...there]);
+  await attempt(root, 'Dosyalar commit edilemedi', ['--literal-pathspecs', 'commit', '--quiet', '-m', message, '--', ...paths]);
 }
 
 export const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);

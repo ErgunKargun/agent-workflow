@@ -2,8 +2,9 @@
 /** The command of the workflow. The orchestrator runs it for the user, who can run it as well. */
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { instructions, overview } from './agents.mjs';
+import { commitMessage, instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
+import { commitFiles, openChanges } from './branches.mjs';
 import { installedPlugins } from './claude.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
 import { runCodex } from './codex.mjs';
@@ -11,13 +12,13 @@ import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
 import * as extras from './extras.mjs';
 import { commitDocs } from './flow.mjs';
-import { locate } from './git.mjs';
+import { currentBranch, locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { checkRun, checkStart } from './policy.mjs';
 import { changeSession, focusOf, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
-import { begin, inspect, readRun, readRuns, saveRun } from './runs.mjs';
+import { begin, inspect, readRun, readRuns, saveRun, writtenBy } from './runs.mjs';
 import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
 import { syncRuns } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
@@ -109,15 +110,24 @@ async function runRole(role) {
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
   const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, timeoutMs: settings.timeoutMinutes * 60_000 });
   let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
-  // Its sandbox keeps it from committing, and pages that are not in order would only come back from the review.
-  const docs = role === 'documentation' && work && !problem ? await commitDocs(project, work).catch((error) => ({ files: [], problems: [error.message] })) : { files: [], problems: [] };
-  if (docs.problems.length) problem = `Hiçbir doküman commit edilmedi, önce bunlar düzelmeli:\n${bullets(docs.problems)}`;
+  /** Its sandbox keeps the role from committing. Pages that are not in order would only come back from the review. */
+  const commit = async () => {
+    if (role === 'documentation') return work ? commitDocs(project, work) : { files: [], problems: [] };
+    const files = writtenBy(project, run, openChanges(root));
+    const branch = currentBranch(locate(root));
+    if (files.length === 0) return { files, problems: [] };
+    if (!branch || ['master', 'main', project.defaultBranch].includes(branch)) return { files: [], problems: [`Bu kopyada bir iş dalı açık değil (${branch ?? 'hiçbir dal'}). Dosyalar yerinde duruyor: ${files.join(', ')}`] };
+    await commitFiles(root, files, commitMessage(answer.text) ?? `chore: ${role}${work ? ` for #${work}` : ''}`);
+    return { files, problems: [] };
+  };
+  const { files, problems } = problem || portfolio || settings.write.length === 0 ? { files: [], problems: [] } : await commit().catch((error) => ({ files: [], problems: [error.message] }));
+  if (problems.length) problem = `Hiçbir ${role === 'documentation' ? 'doküman' : 'dosya'} commit edilmedi, önce bunlar düzelmeli:\n${bullets(problems)}`;
   process.off('exit', stopped);
   const endedAt = Date.now();
   const { tokens = null } = answer;
   await record({ ...run, endedAt, problem, tokens, told: true });
   if (problem) refuse(`${role} rolünün sonucu kullanılamaz: ${problem}`);
-  say(answer.text, '', '---', ...(docs.files.length ? [`Denetimden geçti ve commit edildi: ${docs.files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
+  say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Denetimden geçti ve commit' : 'Commit'} edildi: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
 }
 
 const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} dakika`;

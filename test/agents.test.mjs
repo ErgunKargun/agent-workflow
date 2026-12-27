@@ -30,6 +30,13 @@ test('the roles share the common rules and learn where they may write', () => {
   assert.doesNotMatch(instructions('orchestrator', config), /You are one role/);
 });
 
+test('a writing role that Codex runs learns that the workflow commits for it', () => {
+  const told = (role, provider) => /cannot write to Git[^]*`Commit: `/.test(instructions(role, configured(`agents.${role}.provider`, provider)));
+  // The text of the documentation role says it already.
+  assert.deepEqual(ROLES.slice(1).filter((role) => !told(role, 'openai')), ['reviewer', 'security', 'documentation']);
+  assert.deepEqual(ROLES.slice(1).filter((role) => told(role, 'anthropic')), []);
+});
+
 test('the agent file carries the configured model, effort, tools and turns', () => {
   const text = render('coder', withValue(config, 'agents.coder', { ...config.agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] }));
   const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);

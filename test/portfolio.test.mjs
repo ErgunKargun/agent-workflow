@@ -385,7 +385,12 @@ test('a coder that runs with Codex works in the copy too', (t) => {
   const it = released(t, { settings, plans: { codex: { record: '../record.json', write: 'src/new.js' } } });
   it.ok('portfolio');
   const folderOfCopy = it.copy();
-  it.ok('run coder', { input: 'Sayfayı güncelle.' });
+  // Nothing is committed for it here, neither in the copy nor in the project.
+  it.work.put('src/new.js', 'of the user');
+  const heads = () => [it.work, workcopy(folderOfCopy)].map(({ git }) => git('rev-parse', 'HEAD'));
+  const before = heads();
+  assert.doesNotMatch(it.ok('run coder', { input: 'Sayfayı güncelle.' }), /ommit edildi/);
+  assert.deepEqual(heads(), before);
   assert.equal(JSON.parse(readFileSync(join(it.folder, 'scratch', 'record.json'), 'utf8')).cwd, folderOfCopy);
   assert.match(it.ok('portfolio send', { input: 'x' }), /Değişen dosyalar: src\/new\.js/);
 });

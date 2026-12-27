@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
-import { checkChanges, settingsFor } from './policy.mjs';
+import { checkChanges, checkWrite, settingsFor } from './policy.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -58,6 +58,19 @@ export function inspect(project, run) {
   if (foreign.length === 0) return { problem: null };
   const files = foreign.slice(0, 20).map((path) => `${path} (${KIND[changes[path]]})`).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
   return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+}
+
+/**
+ * The files a role has written that may be committed for it. What its failed tries just before this run have left is part of them.
+ * @param paths files that nobody has committed yet
+ */
+export function writtenBy(project, run, paths) {
+  const earlier = readRuns(project.folder).filter((other) => other.startedAt < run.startedAt && ['role', 'root', 'work', 'refactor'].every((key) => other[key] === run[key])).sort((a, b) => b.startedAt - a.startedAt);
+  const good = earlier.findIndex((other) => !unfinished(other));
+  const tries = [run, ...earlier.slice(0, good < 0 ? undefined : good)];
+  const changes = changedSince(run.root, tries.findLast(({ before }) => before)?.before, project.defaultBranch) ?? {};
+  const config = settingsFor(project.config, run);
+  return paths.filter((path) => Object.hasOwn(changes, path) && checkWrite({ config, role: run.role, path }) === null);
 }
 
 /** Problems of finished roles that the main session has not heard of yet. */
