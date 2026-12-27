@@ -72,12 +72,12 @@ async function each(entries, action) {
 
 /** What to do when waiting brought nothing. */
 export const afterWaiting = (number, { stage, waitsFor, noReview }) => {
-  if (stage === 'REVIEWING' && noReview) return `Codex 15 dakikadır incelemeye başlamadı. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
+  if (stage === 'REVIEWING' && noReview) return `Codex 15 dakikadır son commit'i incelemiyor. Onun için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
   if (stage === 'REVIEWING') return `Codex yarım saattir inceliyor, sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur: aw block ${number} Codex incelemesi bitmiyor`;
   if (stage === 'MERGED' && waitsFor === 'github') return `Yarım saattir test başlamadı. Başlat ve yeniden bekle: aw test, sonra aw wait ${number}`;
   if (stage === 'READY_TO_MERGE' && waitsFor === 'github') return 'Koşullar tamam, ama kapı yarım saattir birleştirmedi. Actions sayfasındaki kapı çalışmasının günlüğüne bak ve nedeni kullanıcıya göster.';
   if (stage === 'PORTFOLIO_UPDATING' && waitsFor === 'github') return noReview
-    ? 'Codex 15 dakikadır incelemeye başlamadı. Portföy PR\'ına `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa kullanıcıya söyle; sürüm bundan etkilenmez.'
+    ? 'Codex 15 dakikadır son commit\'i incelemiyor. Portföy PR\'ına `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa kullanıcıya söyle; sürüm bundan etkilenmez.'
     : 'Yarım saattir sonuç gelmedi. Bir kez daha bekle, yine gelmezse kullanıcıya söyle; sürüm bundan etkilenmez.';
   return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Actions sayfasında takılan bir çalışma varsa kullanıcıya göster, yoksa yeniden bekle.' : null;
 };

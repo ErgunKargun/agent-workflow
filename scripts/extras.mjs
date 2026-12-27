@@ -20,7 +20,7 @@ export const USAGE = `  aw portfolio                   çıkan sürüm için por
 export const afterWaiting = ({ waitsFor, noReview }) => {
   if (waitsFor !== 'github') return null;
   return noReview
-    ? 'Codex 15 dakikadır incelemeye başlamadı. Son commit için PR\'a `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur ve kullanıcıya söyle.'
+    ? 'Codex 15 dakikadır son commit\'i incelemiyor. Onun için PR\'a `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur ve kullanıcıya söyle.'
     : 'Yarım saattir sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur ve kullanıcıya söyle.';
 };
 
