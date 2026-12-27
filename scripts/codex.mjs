@@ -1,9 +1,8 @@
 /** Runs a role with the Codex CLI. An adapter for another provider would offer the same function. */
-import { run } from './run.mjs';
+import { run, without } from './run.mjs';
 
 /** With one of these Codex would bill the API instead of using the subscription. */
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
-const subscription = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !KEYS.includes(name.toUpperCase())));
 const LATE = 'Codex\'in süresi doldu';
 const lastLine = (text) => text.trim().split('\n').at(-1).slice(0, 500);
 
@@ -12,7 +11,7 @@ const lastLine = (text) => text.trim().split('\n').at(-1).slice(0, 500);
  * @param within how long this may take at most, in milliseconds
  */
 export async function codexProblems(wanted, within = Infinity) {
-  const env = subscription();
+  const env = without(KEYS);
   const [login, list] = await Promise.all([run('codex', ['login', 'status'], { env, timeoutMs: Math.min(30_000, within) }), run('codex', ['debug', 'models'], { env, timeoutMs: Math.min(60_000, within) })]);
   if (login.missing) return ['Codex kurulu değil: npm install -g @openai/codex'];
   const account = `${login.stdout}${login.stderr}`;
@@ -65,7 +64,7 @@ export async function runCodex({ prompt, model, effort, writes, cwd, deadline })
   const { code, stdout, stderr, timedOut } = await run('codex', [
     'exec', '--model', model, '--effort', effort, '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral',
     '--ignore-user-config', '--ignore-rules', '--web-search', 'disabled', '--no-subagents', '--json', '-',
-  ], { cwd, input: prompt, timeoutMs: left(), env: subscription() });
+  ], { cwd, input: prompt, timeoutMs: left(), env: without(KEYS) });
   const { text, usage, problem } = readEvents(stdout);
   const missing = () => {
     if (timedOut) return LATE;

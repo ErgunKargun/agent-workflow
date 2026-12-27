@@ -291,6 +291,70 @@ test('changes that were there before, or belong to a role working meanwhile, are
   assert.deepEqual(runs().map((r) => r.problem), [null, null]);
 });
 
+test('files that a command of the main session changed are told to it, however the command wrote them', (t) => {
+  const { work, hook, role } = project(t);
+  hook('SessionStart', { source: 'startup' });
+  let count = 0;
+  /** Runs a command as Claude Code does and gives what the main session hears of it. */
+  const runs = (command, act, { event = 'PostToolUse', response = {}, who = {}, input = {} } = {}) => {
+    const call = { ...MAIN, ...who, tool_name: 'Bash', tool_use_id: `t${count++}`, tool_input: { command, ...input } };
+    const before = hook('PreToolUse', call);
+    assert.equal(before?.hookSpecificOutput.permissionDecision, undefined, JSON.stringify(before));
+    act();
+    return contextOf(hook(event, { ...call, tool_response: response }));
+  };
+  const nothing = () => {};
+  const next = () => contextOf(hook('UserPromptSubmit', { prompt: 'x' }));
+
+  work.put('src/user.js', 'work of the user\n');
+  assert.equal(runs('node look.js', nothing), '');
+  assert.match(runs('node build.js', () => work.put('src/a.js', 'two\n')), /`node build\.js` komutundan sonra: .*src\/a\.js \(değişti\)\. Değişikliği kullanıcı yapmış olabilir/);
+  // Each change is told once, and what was there before a command is not its work.
+  assert.equal(runs('node look.js', nothing), '');
+  assert.equal(next(), '');
+  assert.match(runs('npm run format', () => work.put('src/b.js', 'x\n'), { event: 'PostToolUseFailure' }), /src\/b\.js \(yeni\)/);
+  assert.equal(runs('node notes.js', () => work.put('.agentic/work/1-a/notes.md', 'x\n')), '');
+  // The work of others can also get lost.
+  assert.match(runs('git restore .', () => work.git('restore', 'src/a.js')), /src\/a\.js \(değişti\)/);
+  assert.match(runs('git clean -fd src', () => rmSync(join(work.root, 'src', 'user.js'))), /src\/user\.js \(silindi\)/);
+  rmSync(join(work.root, 'src', 'b.js'));
+  rmSync(join(work.root, '.agentic', 'work'), { recursive: true });
+
+  // Another branch brings other files along, but nobody wrote them now. A commit made by the command itself is written now.
+  work.git('checkout', '-q', '-b', 'feature');
+  work.put('src/a.js', 'of the branch\n');
+  work.git('commit', '-q', '-a', '-m', 'x');
+  work.git('checkout', '-q', 'master');
+  const later = Date.now() + 1100;
+  while (Date.now() < later);
+  assert.equal(runs('git checkout feature', () => work.git('checkout', '-q', 'feature')), '');
+  assert.match(runs('node release.js', () => { work.put('src/a.js', 'three\n'); work.git('commit', '-q', '-a', '-m', 'y'); }), /src\/a\.js/);
+
+  // A command in the background has only started when it reports back.
+  for (const more of [{ input: { run_in_background: true } }, { response: { backgroundTaskId: 'b1' } }]) {
+    assert.equal(runs('node slow.js', () => work.put('src/c.js', `${count}`), more), '');
+    assert.match(next(), /`node slow\.js` komutundan sonra: .*src\/c\.js/);
+    assert.equal(next(), '');
+  }
+  // A role may write meanwhile, and `aw` looks after itself.
+  hook('SubagentStart', role('coder'));
+  assert.equal(runs('sleep 1', () => work.put('src/d.js', 'x\n')), '');
+  // Its own files are looked at when it ends.
+  assert.equal(runs('node role.js', () => work.put('AGENTS.md', 'x\n'), { who: role('coder') }), '');
+  rmSync(join(work.root, 'AGENTS.md'));
+  hook('SubagentStop', role('coder'));
+  for (const own of ['aw init', 'cd . && node /p/scripts/aw.mjs init 2>&1 | tail -5', 'OUT=$(aw init) 2>/dev/null']) assert.equal(runs(own, () => work.put('AGENTS.md', own)), '', own);
+  for (const more of ['node aw.js', 'aw agents; node build.js', 'cd src && cat a.js > "$OUT"', "node -e 'open"]) assert.match(runs(more, () => work.put('AGENTS.md', more)), /AGENTS\.md/, more);
+
+  // A helper that only reads is watched too, and the main session hears of it when the helper is done.
+  const who = { agent_id: 'h1', agent_type: 'Explore' };
+  assert.match(runs('node look.js', () => work.put('src/e.js', 'x\n'), { who }), /src\/e\.js/);
+  const done = { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'h1' } };
+  assert.equal(hook('PostToolUse', done, { session: 's2' }), null);
+  assert.match(contextOf(hook('PostToolUse', done)), /`node look\.js` komutundan sonra: .*src\/e\.js/);
+  assert.equal(next(), '');
+});
+
 test('a damaged record is made anew instead of switching the rules off', (t) => {
   const { work, hook, start } = project(t);
   hook('SessionStart', { source: 'startup' });
@@ -380,5 +444,6 @@ test('the hooks are connected so that a failed start check blocks', () => {
   assert.equal(agent.matcher, 'Agent');
   assert.equal(agent.hooks[0].onFailure, 'block');
   for (const [tool, expected] of [['Bash', true], ['mcp__x__y', true], ['Agent', false]]) assert.equal(new RegExp(others.matcher).test(tool), expected, tool);
+  for (const event of ['PostToolUse', 'PostToolUseFailure']) for (const tool of ['Bash', 'PowerShell']) assert.ok(hooks[event].some(({ matcher }) => new RegExp(`^(${matcher})$`).test(tool)), `${event} ${tool}`);
   for (const { hooks: [entry] } of Object.values(hooks).flat()) assert.ok(existsSync(entry.args[0].replace('${CLAUDE_PLUGIN_ROOT}', fileURLToPath(new URL('..', import.meta.url)))));
 });

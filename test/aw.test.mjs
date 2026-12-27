@@ -114,6 +114,31 @@ test('set names a model or an effort that does not run and keeps the old one', (
   assert.equal(effort('coder'), 'high');
 });
 
+test('nothing is asked of Claude when the API would be billed for it', (t) => {
+  const log = join(folder(t), 'asked.log');
+  const asked = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+  const keys = { ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't' };
+  for (const [login, expected] of [
+    [{ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla[^]*ANTHROPIC_API_KEY/],
+    [{ loggedIn: true, authMethod: 'api_key_helper', apiProvider: 'firstParty', apiKeySource: 'apiKeyHelper' }, /ücretli bir yolla[^]*apiKeyHelper/],
+    [{ loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla/],
+    [{ loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' }, /ücretli bir yolla[^]*bedrock/], [{ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'gateway' }, /ücretli bir yolla[^]*gateway/],
+    [{ loggedIn: false, authMethod: 'none' }, /giriş yapılmamış/], [{ loggedIn: true, authMethod: 'later' }, /ücretli bir yolla[^]*later/], ['{}', /okunamadı/], ['', /okunamadı/],
+  ]) {
+    const { aw, overrides } = project(t, undefined, { claude: { login, log } });
+    const { status, text } = aw('config set agents.coder.effort max', keys);
+    assert.equal(status, 1, text);
+    assert.match(text, expected);
+    assert.deepEqual(overrides(), {});
+    assert.match(aw('doctor', keys).text, expected);
+  }
+  assert.deepEqual(asked(), []);
+  // A key from the shell stays behind, and one in the user's settings is emptied.
+  const { aw } = project(t, undefined, { claude: { login: { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' }, log } });
+  assert.equal(aw('config set agents.coder.effort max', keys).status, 0);
+  assert.deepEqual(asked(), ['[[null,""],[null,""]]']);
+});
+
 test('publish opens a pull request without touching the working copy', (t) => {
   const { origin, work, aw, github, env } = project(t, { version: 1, agents: { coder: { effort: 'high' } }, local: { agents: { tester: { effort: 'high' } } } });
   work.put('src/a.js', 'half done\n');
@@ -145,12 +170,20 @@ test('publish opens a pull request without touching the working copy', (t) => {
   assert.deepEqual(label.body, { labels: ['hold'] });
 
   // Anybody can open a pull request from a fork with a branch of the same name; it is never taken for ours.
-  const pull = (number, ref, from) => ({ head: { ref, repo: from && { full_name: from } }, html_url: `https://github.com/o/r/pull/${number}` });
+  const pull = (number, ref, from) => ({ number, head: { ref, repo: from && { full_name: from } }, html_url: `https://github.com/o/r/pull/${number}` });
   const pulls = [pull(8, branch, 'stranger/r'), pull(9, 'chore/agentic-config-x', null), pull(7, branch, 'O/r'), pull(3, 'chore/agentic-config-old', 'o/r')];
   const again = aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls }) });
   assert.match(again.text, /pull\/7[^]*eski PR[^]*pull\/3/);
   assert.doesNotMatch(again.text, /pull\/[89]/);
-  assert.equal(github().length, 2);
+  // The gate would merge a settings change that lacks its label, whoever failed to set it or took it away.
+  const { method, path, body } = github().at(-1);
+  assert.deepEqual([github().length, method, path, body], [3, 'POST', 'repos/o/r/issues/7/labels', { labels: ['hold'] }]);
+  const labelled = pulls.map((pr) => ({ ...pr, labels: [{ name: 'hold' }] }));
+  assert.equal(aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls: labelled }) }).status, 0);
+  assert.equal(github().length, 3);
+  const refused = aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls, refuse: '/labels' }) });
+  assert.equal(refused.status, 1);
+  assert.match(refused.text, /"hold" etiketi konamadı.*pull\/7/);
 });
 
 test('publish says what went wrong, and a second try continues from there', (t) => {

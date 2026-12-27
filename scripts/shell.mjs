@@ -1,44 +1,101 @@
 /** Reads a shell text far enough to know which commands it runs. It is a guard against mistakes, not a full shell. */
 
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell']);
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'timeout', 'nice', 'xargs', 'stdbuf', 'setsid']);
+/**
+ * Programs that start another one, each with the options that never take a value of their own.
+ * Behind any other option the next word may be its value or the program, so both readings count.
+ */
+const WRAPPERS = {
+  command: /^-p+$/, builtin: null, exec: /^-[cl]+$/, nohup: null, time: /^-[pvaql]+$/, timeout: /^(-[vfp]+|--(verbose|foreground|preserve-status))$/, nice: null, ionice: /^-t$/, stdbuf: null, setsid: /^-[cfw]+$/, busybox: null,
+  env: /^(-[iv0]*|--(ignore-environment|null|debug))$/, sudo: /^-[AbBEeHiKklNnPSsVv]+$/, doas: /^-[Lns]+$/, su: /^-[lmpf]*$/, runuser: /^-[lmpf]*$/, chroot: null, flock: /^-[eFnosux]+$/, chrt: /^-[abfimorRv]+$/, taskset: /^-[ac]+$/, watch: /^-[bcegptwx]+$/,
+  xargs: /^(-[0oprtx]+|--(null|no-run-if-empty|verbose|interactive|exit|open-tty))$/, parallel: null, script: /^-[aefqkr]+$/, cmd: /^\/+[a-z]$/i, npx: /^(-[yq]+|--(yes|no|no-install|quiet))$/, bunx: /^--bun$/, pnpx: null,
+};
+/** Words such as a time limit or a lock file that stand between these programs and the one they start. */
+const OPERANDS = { timeout: 1, flock: 1, chrt: 1, taskset: 1, chroot: 1, su: 1 };
+/** Behind these the other program works in the same folder and with the same settings. */
+const SAME_PLACE = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'timeout', 'nice', 'ionice', 'stdbuf', 'setsid', 'chrt', 'taskset', 'xargs', 'watch']);
+/** These hand arguments on that nobody can read from the command. */
+const MORE = new Set(['xargs', 'parallel', 'fd']);
+/** Programs that start another one only behind one of these words. */
+const RUNNERS = { find: /^-(exec|ok)(dir)?$/, fd: /^(-[xX]|--exec(-batch)?)$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/ };
 const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
-const program = (word) => word.split(/[\\/]/).at(-1).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
 
-/** Drops assignments, keywords and wrappers in front of the program. */
-function plain(words) {
-  let rest = [...words];
-  while (rest.length && (ASSIGNMENT.test(rest[0]) || KEYWORDS.has(rest[0]))) rest.shift();
-  if (rest.length === 0) return rest;
-  const name = program(rest[0]);
-  if (!WRAPPERS.has(name)) return [name, ...rest.slice(1)];
-  rest.shift();
-  while (rest.length && (/^-|^\{\}$|^\d+(\.\d+)?[smhd]?$/.test(rest[0]) || ASSIGNMENT.test(rest[0]))) rest.shift();
-  return plain(rest);
+/** Where the program behind a wrapper can stand, given where the wrapper stands. */
+function behind(words, at, name) {
+  const found = [];
+  let open = false; // Whether the last option may still wait for its value.
+  let operands = OPERANDS[name] ?? 0;
+  for (let i = at + 1; i < words.length; i++) {
+    const word = words[i];
+    if (/^-/.test(word) || WRAPPERS[name]?.test(word)) {
+      // "--x=1", "-n1" and "-I{}" bring their value along.
+      open = !(word === '--' || WRAPPERS[name]?.test(word) || /^--[^=]+=/.test(word) || /^-[a-z].*[^a-z]/i.test(word));
+      continue;
+    }
+    const value = open;
+    open = false;
+    if (/^(\{\}$|\d)/.test(word)) {
+      if (!value) operands--;
+      continue;
+    }
+    found.push(i);
+    if (!value && operands-- <= 0) break;
+  }
+  return found;
+}
+
+/** Every way to read which program some words start, without assignments, keywords and wrappers in front of it. */
+function readings(words) {
+  const found = [];
+  const open = [{ at: 0, elsewhere: false, more: false }];
+  for (const seen = new Set(); open.length; ) {
+    let { at, elsewhere, more } = open.shift();
+    while (at < words.length && (ASSIGNMENT.test(words[at]) || KEYWORDS.has(words[at]))) at++;
+    if (at >= words.length || seen.has(at)) continue;
+    seen.add(at);
+    const name = program(words[at]);
+    const behindThis = (from) => behind(words, from, name).map((i) => ({ at: i, elsewhere: elsewhere || !SAME_PLACE.has(name), more: more || MORE.has(name) }));
+    // "command -v git" only asks where a program is.
+    if (Object.hasOwn(WRAPPERS, name) && !(name === 'command' && /^-p?[vV]/.test(words[at + 1] ?? ''))) {
+      open.push(...behindThis(at));
+      continue;
+    }
+    if (Object.hasOwn(RUNNERS, name)) words.forEach((word, i) => { if (RUNNERS[name].test(word)) open.push(...behindThis(i)); });
+    found.push({ argv: [name, ...words.slice(at + 1), ...(more ? ['$()'] : [])], elsewhere, text: at > 0 && /\s/.test(words[at]) ? words.slice(at).join(' ') : null });
+  }
+  return found;
 }
 
 /**
  * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
  * A substitution leaves "$()" in the word it was part of.
- * @returns {{ argv: string[], writes: string[] }[] | null} null when the text cannot be read, for example an open quote
+ * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
+ * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
+ *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings
  */
 export function commands(text) {
   const found = [];
   let at = 0;
   let waiting = []; // Here-documents whose text starts after the next line break.
   const fail = () => { throw new SyntaxError('unreadable shell text'); };
-  const nested = (inner) => found.push(...(commands(inner) ?? fail()));
+  const nested = (inner, elsewhere = false) => found.push(...(commands(inner) ?? fail()).map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
 
   function finish({ words, writes }) {
-    const argv = plain(words);
-    const [name, ...args] = argv;
-    if (SHELLS.has(name)) {
-      const flag = args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a));
-      if (flag >= 0 && args[flag + 1] !== undefined) return nested(args[flag + 1]);
-    }
-    if (name === 'eval') return nested(args.join(' '));
-    if (argv.length || writes.length) found.push({ argv, writes: name === 'tee' ? [...writes, ...args.filter((a) => !a.startsWith('-'))] : writes });
+    const ways = readings(words);
+    if (ways.length === 0 && writes.length) found.push({ argv: [], writes, elsewhere: false });
+    ways.forEach(({ argv, elsewhere, text: inner }, i) => {
+      const [name, ...args] = argv;
+      const files = i === 0 ? writes : [];
+      // Some programs take the whole command as one text, as in `su -c "git push"`.
+      if (inner !== null) nested(inner, elsewhere);
+      const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
+      if (flag >= 0 && args[flag + 1] !== undefined) nested(args[flag + 1], elsewhere);
+      else if (name === 'eval') nested(args.join(' '), elsewhere);
+      else { found.push({ argv, writes: name === 'tee' ? [...files, ...args.filter((a) => !a.startsWith('-'))] : files, elsewhere }); return; }
+      if (files.length) found.push({ argv: [], writes: files, elsewhere });
+    });
   }
 
   /** Commands inside double quotes or an unquoted here-document. */
@@ -93,7 +150,8 @@ export function commands(text) {
         lines.push(line);
       }
       const body = lines.join('\n');
-      if (SHELLS.has(plain(command.words)[0])) nested(body);
+      const shell = readings(command.words).find(({ argv }) => SHELLS.has(argv[0]));
+      if (shell) nested(body, shell.elsewhere);
       else if (!literal) substitutions(body);
     }
     waiting = [];

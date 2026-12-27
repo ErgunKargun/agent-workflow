@@ -110,17 +110,27 @@ export function checkChanges({ config, run, runs, paths }) {
   return paths.filter((path) => closed(path) || !rules.some((list) => allowed(list, path)));
 }
 
-/** Splits arguments into flags with their values and the rest. */
+/** Splits arguments into flags with their values and the rest. Short flags can be written together, as in `-iXPUT`; the first one that takes a value owns what follows. */
 function split(args, valued) {
   const flags = [];
   const rest = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === '--') {
+      rest.push(...args.slice(i + 1));
+      break;
+    }
     if (!arg.startsWith('-') || arg === '-') rest.push(arg);
     else if (/^--[^=]+=/.test(arg)) flags.push([arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]);
-    else if (valued.includes(arg)) flags.push([arg, args[++i] ?? '']);
-    else if (!arg.startsWith('--') && valued.includes(arg.slice(0, 2))) flags.push([arg.slice(0, 2), arg.slice(2).replace(/^=/, '')]);
-    else flags.push([arg, '']);
+    else if (arg.startsWith('--')) flags.push([arg, valued.includes(arg) ? args[++i] ?? '' : '']);
+    else {
+      for (let at = 1; at < arg.length; at++) {
+        const name = `-${arg[at]}`;
+        const owns = valued.includes(name);
+        flags.push([name, owns ? arg.slice(at + 1).replace(/^=/, '') || (args[++i] ?? '') : '']);
+        if (owns) break;
+      }
+    }
   }
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
@@ -129,18 +139,28 @@ const WRITE_OUT = `Hedefi açık yaz: git push ${ONLY_THIS.join(' ')} -u origin 
 /** Short names behind which nobody sees what Git does. */
 const HIDING = /^!|\b(push|send-pack|http-push|subtree|commit|checkout|switch|branch|symbolic-ref|config|remote)\b/;
 
+/** Flags that leave a push as it is. Git also takes any other flag by its first letters, as in `--mirr`. */
+const PUSH_FLAGS = new Set([
+  '-u', '--set-upstream', '-n', '--dry-run', '-q', '--quiet', '-v', '--verbose', '--progress', '--no-progress', '--porcelain', '-4', '--ipv4', '-6', '--ipv6', '--atomic', '--no-atomic', '--thin', '--no-thin',
+  '--signed', '--no-signed', '--verify', '--no-verify', '--no-force', '--no-force-with-lease', '--no-tags', '-o', '--push-option', '--recurse-submodules', ...ONLY_THIS,
+]);
+
 function gitProblem(args, { role, config, branch, plain, short, defaultBranch }) {
   let i = 0;
   while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source'].includes(args[i]) ? 2 : 1;
   const elsewhere = args.slice(0, i).some((arg) => /^(-C|-c|--(git-dir|work-tree|namespace|config-env))/.test(arg));
   const [verb, ...rest] = args.slice(i);
+  if ([...args.slice(0, i), ...(verb === 'config' ? rest : [])].some((arg) => /^(--config-env=)?alias\./i.test(arg))) return 'Git için kısaltma tanımlama; komutun kendisini yaz.';
+  if (/[$`]/.test(verb ?? '')) return 'Hangi Git komutunun çalışacağı kesin değil. Adını açık yaz.';
   if (Object.hasOwn(short, verb ?? '') && HIDING.test(short[verb])) return `"git ${verb}" bir kısaltma. Komutun kendisini yaz: ${short[verb].startsWith('!') ? '' : 'git '}${short[verb]}`;
   if (['send-pack', 'http-push'].includes(verb) || (verb === 'subtree' && rest.includes('push'))) return 'Dal yalnızca git push ile gönderilir.';
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
   if (verb !== 'push') return null;
   const { flags, has, values, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--recurse-submodules', '--repo', '--receive-pack', '--exec']);
-  if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
+  if (flags.some(([name]) => /^(--(force|mirror|all|branches|delete|prune)|-[fd]$)/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
   if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
+  const other = flags.find(([name]) => !PUSH_FLAGS.has(name));
+  if (other) return `git push ${other[0]} kullanılamaz. ${WRITE_OUT}`;
   if (values('--recurse-submodules').some((value) => !['no', 'check'].includes(value))) return 'İçerideki depolar bu push ile gönderilemez.';
   // Git's settings can lead even `git push origin feature` to the default branch and send tags or other repositories along with any push.
   const exact = ONLY_THIS.every((flag) => has(flag)) && refs.length > 0 && refs.every((ref) => ref.includes(':'));
@@ -150,7 +170,7 @@ function gitProblem(args, { role, config, branch, plain, short, defaultBranch })
     const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
     if (ref === 'tag' || /^(refs\/)?tags\/|^v?\d+(\.\d+)+|^v\d+$/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
     const target = name !== 'HEAD' && name !== '@' ? name : branch;
-    if (!target || /[$*]/.test(target)) return `Hangi dala push yapıldığı kesin değil. ${WRITE_OUT}`;
+    if (!target || /[$*{}]/.test(target)) return `Hangi dala push yapıldığı kesin değil. ${WRITE_OUT}`;
     if (['master', 'main', defaultBranch].includes(target)) return `${target} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
   }
   return null;
@@ -195,32 +215,39 @@ const GH = {
 };
 
 function ghProblem(args) {
-  const { flags, rest, has } = split(args, ['-R', '--repo', '-b', '--body', '-F', '--body-file']);
-  /** Short flags can be written together, as in `-ab`. */
-  const hasShort = (letter) => flags.some(([name]) => /^-[^-]/.test(name) && name.includes(letter));
+  const { rest, has } = split(args, ['-R', '--repo', '-b', '--body', '-F', '--body-file']);
   const [area, verb] = rest;
   if (area === 'api') return ghApiProblem(args);
+  if ([area, verb].some((word) => /[$`]/.test(word ?? ''))) return 'Hangi gh komutunun çalışacağı kesin değil. Adını açık yaz.';
   if (area === 'pr' && verb === 'merge') return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
-  if (area === 'pr' && verb === 'review' && (has('--approve') || hasShort('a'))) return 'Ajan bir PR\'ı onaylayamaz.';
+  if (area === 'pr' && verb === 'review' && has('--approve', '-a')) return 'Ajan bir PR\'ı onaylayamaz.';
   if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Etiketleri yalnızca kullanıcı kaldırır.';
-  if (area === 'auth' && (verb !== 'status' || has('--show-token') || hasShort('t'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
+  if (area === 'auth' && (verb !== 'status' || has('--show-token', '-t'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
   if (area && (!Object.hasOwn(GH, area) || (GH[area] && !GH[area].includes(verb)))) return `gh ${area} ${verb ?? ''} ajanlara kapalıdır.`;
   return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
 }
 
 /** Arguments of this plugin's own command, or null when another program runs. */
 function ownArguments([name, ...args]) {
-  if (name === 'aw') return args;
-  const script = args.findIndex((a) => !a.startsWith('-'));
-  return name === 'node' && /(^|[\\/])scripts[\\/]aw\.mjs$/.test(args[script] ?? '') ? args.slice(script + 1) : null;
+  if (/^aw(\.mjs)?$/.test(name)) return args;
+  const script = ['node', 'bun', 'deno'].includes(name) ? args.findIndex((a) => /(^|[\\/])scripts[\\/]aw\.mjs$/.test(a)) : -1;
+  return script < 0 ? null : args.slice(script + 1);
+}
+
+/** Programs that change files only through a redirect. */
+const SHOWS = /^(cd|pushd|popd|set-location|pwd|ls|echo|cat|head|tail|grep|wc)$/;
+const isDevice = (file) => /^(\/dev\/|nul$)/i.test(file);
+
+/** Whether a text may change files that nobody can name beforehand. This plugin's own command looks after itself. */
+export function mayWrite(text) {
+  const list = commands(text);
+  return !list || list.some(({ argv, writes: files }) => files.some((file) => !isDevice(file)) || (argv.length > 0 && !ownArguments(argv) && !SHOWS.test(argv[0])));
 }
 
 function problem(argv, context) {
-  let [name, ...args] = argv;
-  if (['npx', 'bunx', 'pnpx'].includes(name)) {
-    args = args.slice(args.findIndex((a) => !a.startsWith('-')));
-    name = args.shift()?.split('/').at(-1).replace(/@.*$/, '');
-  }
+  const [name = '', ...args] = argv;
+  if (name.startsWith('$') && context.named) return deny('Hangi programın çalışacağı kesin değil. Komutun kendisini yaz, değişkene koyma.');
+  if (/^(curl|wget|https?|xh|invoke-(restmethod|webrequest)|irm|iwr)$/.test(name) && args.some((arg) => /\b(api|uploads)\.github\.com\b/i.test(arg))) return deny('GitHub\'a gh api ile ulaş; orada neyin değişebileceği denetlenir.');
   if (name === 'git') return deny(gitProblem(args, context));
   if (name === 'gh') return deny(ghProblem(args));
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
@@ -241,12 +268,13 @@ function problem(argv, context) {
  */
 export function checkCommand({ config, role, text, branch, plain = false, short = {}, defaultBranch }) {
   const list = commands(text);
-  if (!list) return /\b(git\s+push|gh|codex|claude|aw(\.mjs)?)\b/.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
+  const named = /\b(git|gh|codex|claude|aw(\.mjs)?)\b/.test(text);
+  if (!list) return named ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
   // Such a variable can lead Git to another repository or to other settings.
-  let here = /\bGIT_\w+\+?=/.test(text) ? { branch: null, plain: false } : { branch, plain };
-  for (const { argv } of list) {
-    const result = problem(argv, { config, role, ...here, short, defaultBranch });
+  let here = /\bGIT_\w+/.test(text) ? { branch: null, plain: false } : { branch, plain };
+  for (const { argv, elsewhere } of list) {
+    const result = problem(argv, { config, role, ...(elsewhere ? { branch: null, plain: false } : here), short, defaultBranch, named });
     if (result?.reason) found.push(result);
     // From here on another repository, another branch or other settings may count.
     const git = (...verbs) => argv[0] === 'git' && argv.some((arg) => verbs.includes(arg));
@@ -262,7 +290,7 @@ export function writtenFiles(text) {
   const list = commands(text) ?? [];
   const moves = list.findIndex(({ argv }) => /^(cd|pushd|popd|set-location)$/.test(argv[0]));
   // Behind a "cd" a relative path belongs to another folder. The check at the end of the role finds such files.
-  return list.flatMap(({ writes: files }, i) => files.filter((file) => !file.includes('$') && !/^(\/dev\/|nul$)/i.test(file) && (moves < 0 || i < moves || /^([\\/]|[a-z]:)/i.test(file))));
+  return list.flatMap(({ writes: files }, i) => files.filter((file) => !file.includes('$') && !isDevice(file) && (moves < 0 || i < moves || /^([\\/]|[a-z]:)/i.test(file))));
 }
 
 /** Why a tool of a GitHub connector may not be used, or null. */
@@ -271,6 +299,8 @@ export function checkTool(name, input) {
   const tool = name.split('__').at(-1);
   if (/merge_pull_request|auto_merge/.test(tool)) return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
   if (input?.event === 'APPROVE') return 'Ajan bir PR\'ı onaylayamaz.';
+  // Such a call replaces all labels, and "hold" may be one of them.
+  if (/^(update_issue|issue_write)$/.test(tool) && input?.labels && input.method !== 'create') return 'Etiketleri yalnızca kullanıcı kaldırır. Eklemek için: gh issue edit --add-label';
   if (/push_files|create_or_update_file|delete_file/.test(tool)) return 'Dosyalar iş dalında commit edilir, GitHub üzerinden doğrudan yazılmaz.';
   if (/(create|update|delete)_release|run_workflow|dispatch/.test(tool) || input?.method === 'run_workflow') return 'Yayın ve iş akışı başlatmak ajanlara kapalıdır.';
   return null;

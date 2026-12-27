@@ -35,6 +35,21 @@ test('reads the commands that really run', () => {
   ]) assert.deepEqual(argv(text)?.map((c) => c.replace(/\s*\$\(\)/g, '')).filter((c) => c && !/^echo$/.test(c)).sort(), [...expected].sort(), text);
 });
 
+test('finds the program behind another one, whatever options stand between them', () => {
+  const push = 'git push origin master';
+  for (const text of [
+    `env -u GIT_DIR ${push}`, `env --unset GIT_DIR -C ../o A=1 ${push}`, `env -S '${push}'`, `sudo -u me ${push}`, `sudo -u git ${push}`, `sudo -ume -E -- ${push}`, `timeout -s KILL 10 ${push}`, `timeout -k 5 1m ${push}`,
+    `timeout --signal KILL "$T" ${push}`, `timeout --preserve-status 60 ${push}`, `nice -n 5 ${push}`, `stdbuf -o L -eL ${push}`, `time -f %e ${push}`, `exec -a name ${push}`, `command -p ${push}`, `flock -w 5 /tmp/l ${push}`, `flock /tmp/l -c '${push}'`,
+    `su me -c '${push}'`, `su -c "${push}" me`, `script -qc '${push}' /dev/null`, `watch -n 5 ${push}`, `watch '${push}'`, `cmd /c ${push}`, `cmd.exe //c "${push}"`, `find . -name x -exec ${push} \\;`, `find . -exec sh -c '${push}' \\;`, `sudo -u me env -u A timeout 5 bash -c '${push}'`,
+    `busybox timeout 5 ${push}`, `npx -c '${push}'`, `npx -p x ${push}`, `npm exec --package x -- ${push}`, `git status | xargs -I % ${push}`,
+  ]) assert.ok(commands(text).some((c) => c.argv.slice(0, 4).join('|') === 'git|push|origin|master'), text);
+  // What follows the program belongs to it.
+  assert.deepEqual(argv('timeout 60 npm install codex && xargs -0r grep -l claude; sudo -E apt install gh; xargs -I{} -n1 rm claude; nohup -- rm codex; nice --adjustment=5 rm gh'), ['npm install codex', 'grep -l claude $()', 'apt install gh', 'rm claude $()', 'rm codex', 'rm gh']);
+  assert.deepEqual(argv('command -v codex; find . -name claude -type d; npm install codex'), ['command -v codex', 'find . -name claude -type d', 'npm install codex']);
+  assert.deepEqual(commands('timeout 5 git a; sudo git b; git c; env -C x git d; find . -execdir git e; env -C x sh -c "git f"; su me -c "git g"; sh -c "git h"; sh -c "env -C x git i"; sudo bash <<EOF\ngit j\nEOF').filter((c) => c.elsewhere && c.argv[0] === 'git').map((c) => c.argv.join(' ')), ['git b', 'git d', 'git e', 'git f', 'git g', 'git i', 'git j']);
+  assert.deepEqual(commands('sudo -u me tee a > b').flatMap((c) => c.writes), ['b', 'a']);
+});
+
 test('text that only mentions a command is no command', () => {
   for (const text of [
     'git commit -m "Explain git push origin master; gh pr merge"',
@@ -58,4 +73,5 @@ test('lists the files that are written by a redirect or tee', () => {
   assert.deepEqual(writes('cat > src/a.js <<EOF\nx\nEOF'), ['src/a.js']);
   assert.deepEqual(writes('a >> "b c" 2>err.log; d 2>&1 >&2 < in'), ['b c', 'err.log']);
   assert.deepEqual(writes('echo x | sudo tee -a one two'), ['one', 'two']);
+  assert.deepEqual(writes('bash -c "ls > one" > two; > three'), ['one', 'two', 'three']);
 });
