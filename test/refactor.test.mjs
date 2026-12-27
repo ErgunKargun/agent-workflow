@@ -201,6 +201,56 @@ test('an open refactoring holds up the next one', (t) => {
   assert.equal(it.branch(), 'refactor/next');
 });
 
+test('a branch name that is used again gets a pull request of its own', (t) => {
+  const { ok, fails, opened, refactor, branch, pulls, origin, work, ...it } = project(t);
+  const mine = opened();
+  land({ origin, ...it }, 13);
+  // GitHub has deleted the merged branch, and this copy is a fresh one. The name is that of the day, so it comes a second time.
+  origin.git('update-ref', '-d', `refs/heads/${mine}`);
+  work.git('switch', '-q', 'master');
+  work.git('branch', '-qD', mine);
+  ok('refactor start');
+  assert.equal(branch(), mine);
+  refactor('r2', { 'src/a.js': 'simpler\n' });
+  // It is broken off before its pull request and goes on.
+  work.git('switch', '-q', 'master');
+  ok('refactor start');
+  assert.equal(branch(), mine);
+  ok('refactor pr Yine a', { input: DESCRIPTION });
+  assert.deepEqual(pulls().map(({ number, state }) => [number, state]), [[13, 'closed'], [14, 'open']]);
+  // One that was closed without a merge is no reason to send its commits again.
+  it.github.change({ pulls: pulls().map((pull) => ({ ...pull, state: 'closed', sha: pull.sha ?? origin.git('rev-parse', mine) })) });
+  fails('refactor pr', /PR #14 birleşmeden kapatılmış/, { input: DESCRIPTION });
+});
+
+test('a branch whose commits were merged one by one is used again like a new one', (t) => {
+  const { ok, opened, refactor, pulls, origin, work, github } = project(t);
+  const mine = opened();
+  // The user has merged it on GitHub without squashing, and the branch is still there.
+  const sha = origin.git('rev-parse', mine);
+  origin.git('merge', '--quiet', '--no-ff', '-m', 'merged', mine);
+  github.change({ pulls: pulls().map((pull) => ({ ...pull, state: 'closed', sha, merged_at: 'now', merge_commit_sha: origin.git('rev-parse', 'HEAD') })) });
+  work.git('switch', '-q', 'master');
+  ok('refactor start');
+  refactor('r2', { 'src/a.js': 'simpler\n' });
+  ok('refactor pr Yine a', { input: DESCRIPTION });
+  assert.deepEqual(pulls().map(({ number, state }) => [number, state]), [[13, 'closed'], [14, 'open']]);
+});
+
+test('an open pull request stays the one of its branch when GitHub and this copy have gone different ways', (t) => {
+  const { fails, opened, refactor, pulls, origin, work } = project(t);
+  const mine = opened();
+  // Somebody has added a commit on GitHub.
+  origin.git('switch', '-q', mine);
+  origin.put('src/b.js', 'b\n');
+  origin.commit('b');
+  origin.git('switch', '-q', 'master');
+  refactor('r2', { 'src/a.js': 'simpler\n' });
+  const before = work.git('rev-parse', 'HEAD');
+  fails('refactor pr', new RegExp(`${mine} dalı gönderilemedi`), { input: DESCRIPTION });
+  assert.deepEqual([work.git('rev-parse', 'HEAD'), pulls().length], [before, 1]);
+});
+
 test('only a pull request of the owner from this repository counts as one of the role', (t) => {
   const { ok, opened, github, pulls } = project(t);
   opened();

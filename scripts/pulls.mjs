@@ -45,9 +45,12 @@ export function pullsOf(project, branch) {
 /** GitHub calls a merged one "closed" as well. */
 const withState = (pull) => (pull ? { ...pull, state: pull.merged_at ? 'merged' : pull.state } : null);
 
-/** The pull request of a branch that is used once: the open one, else the merged one, else the last one that was closed. For a work item see pullOf. */
-export async function findPull(project, branch) {
-  const pulls = await pullsOf(project, branch);
+/**
+ * The pull request of a branch that is used once: the open one, else the merged one, else the last one that was closed. For a work item see pullOf.
+ * @param counts says of each one whether it may be meant
+ */
+export async function findPull(project, branch, counts = () => true) {
+  const pulls = (await pullsOf(project, branch)).filter(counts);
   return withState(pulls.find((p) => p.state === 'open') ?? pulls.find((p) => p.merged_at) ?? pulls[0]);
 }
 

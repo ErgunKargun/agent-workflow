@@ -1,6 +1,6 @@
 /** The work of the refactor role: a branch and a pull request of its own. No item stands behind it, so nothing here touches one, and the user merges it. */
 import { checkOut, look, requireClean } from './branches.mjs';
-import { commitOf, currentBranch, locate } from './git.mjs';
+import { commitOf, currentBranch, git, locate } from './git.mjs';
 import { all, placeOf } from './github.mjs';
 import { focus, readSession } from './project.mjs';
 import { checkHeadings, findPull, readReview, sendPull } from './pulls.mjs';
@@ -30,6 +30,9 @@ export async function readRefactor(project) {
   return { pull: { number, title, url, branch }, ...refactorStep({ number, draft, ...(!draft && await readReview(project, found)) }, { ...GATE, checks: project.rules.checks }) };
 }
 
+/** Whether a pull request is about what is on a branch. A name that is used again still has its old ones. */
+const isOn = (root, { tip, own }) => ({ state, head: { sha } }) => state === 'open' || (tip !== null && git(root, ['merge-base', '--is-ancestor', sha, tip]) !== null && own(sha) > 0);
+
 /**
  * Opens a branch for the next refactoring. While the last one is still open there is no next one, and its branch is taken up instead.
  * @param name for a session that may only push to a certain branch
@@ -48,7 +51,7 @@ export async function startRefactor(project, session, { name, scheduled = false 
 
   const branch = await look(project, pull?.branch ?? name ?? `${environment === 'cloud' ? 'claude/refactor-' : 'refactor/'}${new Date().toISOString().slice(0, 10)}`);
   // Commits that are not merged may belong to a feature. Only a refactoring that was broken off before its pull request goes on with them.
-  const isOwn = async () => lastRun(folder, (run) => run.refactor === branch.name) && !await findPull(project, branch.name);
+  const isOwn = async () => lastRun(folder, (run) => run.refactor === branch.name) && !await findPull(project, branch.name, isOn(root, branch));
   if (!pull && branch.isUsed && !await isOwn()) throw new Error(`${branch.name} dalında başka bir çalışmanın commit'leri var. Başka bir ad ver: aw refactor start <dal>`);
   await checkOut(project, branch);
   focus(project, session, { refactor: branch.name });
@@ -64,7 +67,7 @@ export async function sendRefactor(project, session, { title, text }) {
   const name = readSession(project, session)?.refactor;
   if (!name || currentBranch(locate(root)) !== name) throw new Error('Bu kopyada refactor dalı açık değil. Önce: aw refactor start');
   const branch = await look(project, name);
-  const pull = await findPull(project, name);
+  const pull = await findPull(project, name, isOn(root, branch));
   if (pull && pull.state !== 'open') throw new Error(`PR #${pull.number} ${pull.state === 'merged' ? 'birleşmiş' : 'birleşmeden kapatılmış'}: ${pull.url}. Yeni bir refactor için: aw refactor start`);
   const run = lastRun(folder, (found) => found.refactor === name);
   // Without a run on this computer there may still be something to do: what an earlier session has pushed.
