@@ -253,12 +253,13 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
   }],
   "retried": {},
   "blocked": null,
-  "fixes": { "number": 15, "label": "defect", "since": 1798350000000, "pull": 13, "head": "88d0..." },
+  "earlier": { "pull": 11, "head": "88d0..." },
+  "fixes": { "number": 15, "label": "defect", "since": 1798350000000, "pull": 13 },
   "manual": { "sha256": "9f2c...", "commit": "c07e...", "at": "2026-12-27T15:40:00Z" }
 }
 ```
 
-`fixes`, birleşmiş işin sonradan düzeltilen kaydını gösterir. `manual`, `[elle]` işaretli kriterleri hangi metin ve hangi commit için kontrol ettiğini söyler; metin veya birleşen commit değişince geçerliliği biter. İkisi de gerekmedikçe yazılmaz.
+`earlier`, dalın bu işten önceki son PR'ıdır: tek dala gönderebilen bir oturum aynı dalı arka arkaya işlerde kullanır, işin PR'ı ise yalnızca bundan sonrakiler arasında aranır. `fixes`, birleşmiş işin sonradan düzeltilen kaydını gösterir. `manual`, `[elle]` işaretli kriterleri hangi metin ve hangi commit için kontrol ettiğini söyler; metin veya birleşen commit değişince geçerliliği biter. Üçü de gerekmedikçe yazılmaz.
 
 Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
 

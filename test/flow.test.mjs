@@ -53,6 +53,7 @@ test('the branch starts at the newest default branch and holds the approved docu
   ok('start 12');
   assert.equal(branch(), 'feature/REQ-12-e-posta-degistirme');
   assert.equal(recorded().state.branch, branch());
+  assert.equal('earlier' in recorded().state, false);
   assert.equal(work.git('rev-parse', 'HEAD~1'), origin.git('rev-parse', 'master'));
   assert.equal(work.git('log', '-1', '--format=%s'), 'docs: add the approved documents of #12');
   assert.deepEqual(work.git('show', '--name-only', '--format=').split('\n'), ['.agentic/work/12/design.md', '.agentic/work/12/requirements.md']);
@@ -113,7 +114,7 @@ test('start does not mix an item with other work', (t) => {
   work.put('src/a.js', 'other work');
   work.commit('other work', 'src/a.js');
   work.git('switch', '-q', 'master');
-  fails('start 12', /ait olmayan commit/);
+  fails('start 12', /birleşmemiş commit'ler içeriyor[^]*aw start 12 <dal>/);
   assert.equal(recorded().state.branch, null);
   fails('start 12 master', /iş dalı olamaz/);
   fails('start 12 ../x', /iş dalı olamaz/);

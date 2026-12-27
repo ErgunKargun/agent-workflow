@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvals, approve, EMPTY, fingerprint, parse, render } from '../scripts/record.mjs';
+import { approvals, approve, EMPTY, fingerprint, ownPull, parse, render } from '../scripts/record.mjs';
 
 const RECORD = {
   state: { ...EMPTY, type: 'fix', branch: 'fix/REQ-12-x', blocked: 'a --> b <i>' },
@@ -53,4 +53,17 @@ test('anything unknown or damaged is no record', () => {
 test('a document with our own marks is refused', () => {
   for (const mark of ['<!-- agent-workflow:design -->', '  <!-- /agent-workflow:requirements -->', '<!-- agent-workflow:state {} -->']) assert.throws(() => render({ ...RECORD, requirements: `a\n${mark}\nb` }), /agent-workflow/);
   assert.throws(() => render({ ...RECORD, design: 'x'.repeat(66_000) }), /böl/);
+});
+
+test('the pull request of an item is one that came after it got its branch', () => {
+  const pull = (number, state, more) => ({ number, state, merged_at: null, ...more });
+  const merged = (number) => pull(number, 'closed', { merged_at: 'then' });
+  const found = (pulls, earlier) => { const [one, other] = [pulls, [...pulls].reverse()].map((list) => ownPull({ state: { ...EMPTY, earlier } }, list)?.number); assert.equal(one, other); return one; };
+  assert.equal(found([]), undefined);
+  assert.equal(found([pull(5, 'closed'), pull(8, 'closed')]), 8);
+  assert.equal(found([pull(5, 'closed'), pull(6, 'open'), pull(8, 'closed')]), 6);
+  // Whatever came after the merge belongs to the next item.
+  assert.equal(found([pull(4, 'closed'), merged(5), merged(7), pull(9, 'open')]), 5);
+  assert.equal(found([pull(4, 'closed'), merged(5), merged(7), pull(9, 'open')], { pull: 7 }), 9);
+  assert.equal(found([merged(5), merged(7)], { pull: 7 }), undefined);
 });

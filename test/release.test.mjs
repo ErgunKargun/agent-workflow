@@ -110,7 +110,7 @@ const read = (issues, pulls = [], { latest = true } = {}) => {
 
 test('a release holds what was merged since the last one', async () => {
   const issues = [
-    issue(10), issue(12), issue(14), issue(16, { branch: null }), issue(18, { type: 'fix', branch: 'fix/20', fixes: { number: 20, pull: 19 } }), issue(22, { fixes: { number: 23, pull: 23 } }), issue(24, {}, { body: '<!-- agent-workflow:state {} -->' }),
+    issue(10), issue(12), issue(14), issue(16, { branch: null }), issue(18, { type: 'fix', branch: 'fix/20', fixes: { number: 20, pull: 19 } }), issue(22, { fixes: { number: 23, pull: 23 }, earlier: { pull: 23 } }), issue(20, { branch: 'feature/22', earlier: { pull: 25 } }), issue(24, {}, { body: '<!-- agent-workflow:state {} -->' }),
     issue(26, {}, { requirements: documents(26).requirements.replace('[test]', '[elle]') }),
   ];
   const pulls = [[11, 'feature/10', OLD], [13, 'feature/12', NEW], [15, 'feature/14', null], [19, 'feature/18', NEW], [21, 'fix/20', null], [25, 'feature/22', NEW], [23, 'feature/22', OLD], [27, 'feature/26', NEW]];

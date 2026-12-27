@@ -72,6 +72,11 @@ test('a role starts only on an open work item with the approvals, the text and t
   assert.match(reason('coder', { branch: null }), /aw start 12/);
   assert.match(reason('coder', { current: 'master' }), /feature\/x dalında.*master.*aw resume 12/);
   assert.match(reason('coder', { current: null }), /hiçbir dal/);
+
+  // Its approval was for what is merged. Whoever only reads may still look at that.
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops']) for (const shown of [true, false]) assert.match(reason(role, { merged: true, shown }), /#12 birleşti.*aw fix 12 <kayıt>.*aw new/, role);
+  for (const [current, shown] of [['feature/x', false], [null, true], ['master', true]]) assert.equal(reason('security', { merged: true, current, shown }), null, current);
+  assert.match(reason('security', { merged: true, current: 'master', shown: false }), /feature\/x dalında.*master.*aw resume 12/);
 });
 
 test('a role that keeps failing is not started again', () => {

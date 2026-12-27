@@ -14,6 +14,7 @@ The gate starts `post-merge.yml` after every merge. `aw wait 12` waits for it. W
 1. Find the cause in the log of the run. If something outside failed, such as a service that was away, start the tests again: `aw test`.
 2. Otherwise `aw fix 12 34` opens a branch for record 34. The approvals of item 12 still hold, because what is expected has not changed. Coder and tester work as before, then `aw pr 12`.
 3. If the approved text itself is wrong, that is a new item.
+4. A record that names no open item gets one of its own: `aw new fix <title>`. A record of the tests closes by itself once they pass. Any other one the user closes on GitHub after the merge.
 
 ## A defect somebody finds in merged work
 

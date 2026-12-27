@@ -105,7 +105,8 @@ test('reading goes on when GitHub is away for a moment, writing is never repeate
 
 test('the facts hold what the stage needs', async (t) => {
   const { github, origin, work, project: p } = project(t);
-  github.change({ issues: [item(1, { ...documents(1, { risk: 'high' }), approved: ['requirements', 'design'], record: { branch: 'feature/x', runs: [{ id: 'a', role: 'coder', startedAt: 1, minutes: 3, failed: false }] } })] });
+  const works = (earlier) => github.change({ issues: [item(1, { ...documents(1, { risk: 'high' }), approved: ['requirements', 'design'], record: { branch: 'feature/x', earlier, runs: [{ id: 'a', role: 'coder', startedAt: 1, minutes: 3, failed: false }] } })] });
+  works({ pull: 7 });
   const facts = async () => readFacts(p, await readWork(p, 1));
   const first = await facts();
   assert.deepEqual([first.branch, first.pull, first.approved, first.missing], [false, null, { requirements: true, design: true }, ['tester', 'security', 'reviewer']]);
@@ -121,7 +122,7 @@ test('the facts hold what the stage needs', async (t) => {
   const { pull: open } = await facts();
   assert.deepEqual([open.number, open.state, open.head, open.unresolvedThreads, open.changesRequested, open.files], [8, 'open', head, 1, true, ['a', 'b']]);
   assert.deepEqual([open.checks.length, open.checks[0].name, open.checks.filter((c) => c.status !== 'completed')], [37, 'check', [{ name: 'ci/x', status: 'in_progress', conclusion: 'failure' }]]);
-  github.change({ pulls: [pull(9, {}), pull(7, { merged_at: 'then' })] });
+  works();
   assert.deepEqual((({ number, state }) => [number, state])((await facts()).pull), [7, 'merged']);
   github.change({ pulls: [pull(9, {})] });
   assert.equal((await facts()).pull.state, 'closed');

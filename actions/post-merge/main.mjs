@@ -1,7 +1,7 @@
 import { compare, ended, failuresOf, report } from '../../scripts/defect.mjs';
 import { readRequirements } from '../../scripts/documents.mjs';
 import { DEBT, DEFECT } from '../../scripts/labels.mjs';
-import { linkOf, toWork } from '../../scripts/record.mjs';
+import { linkOf, ownPull, toWork } from '../../scripts/record.mjs';
 import { all, api, input, owner, repository, unlessMissing } from '../hub.mjs';
 import { fail, page, quoted, show } from '../output.mjs';
 import { readReports, resultsOf } from '../reports.mjs';
@@ -11,9 +11,10 @@ const here = `repos/${repository}`;
 const BOT = 'github-actions[bot]';
 
 /** Whether an item was merged with this commit or before it. One that is being corrected has another branch by now, and its criteria are due all the same. */
-async function holds({ branch, fixes }) {
-  const merged = fixes ? await api(`${here}/pulls/${fixes.pull}`) : (await all(`${here}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`)).find((pull) => pull.merged_at);
-  return Boolean(merged) && (merged.merge_commit_sha === commit || ['ahead', 'identical'].includes((await api(`${here}/compare/${merged.merge_commit_sha}...${commit}`)).status));
+async function holds(record) {
+  const { branch, fixes } = record.state;
+  const merged = fixes ? await api(`${here}/pulls/${fixes.pull}`) : ownPull(record, await all(`${here}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`));
+  return Boolean(merged?.merged_at) && (merged.merge_commit_sha === commit || ['ahead', 'identical'].includes((await api(`${here}/compare/${merged.merge_commit_sha}...${commit}`)).status));
 }
 
 const criteriaOf = ({ number, record }) => (record?.requirements ? readRequirements(record.requirements, number).criteria : []);
@@ -26,7 +27,7 @@ const work = pull && works.find(({ number }) => number === linkOf(pull.body));
 const due = [];
 for (const other of works) {
   const criteria = criteriaOf(other).filter(({ marks }) => marks.includes('post-merge'));
-  if (criteria.length && other.record.state.branch && await holds(other.record.state)) due.push(...criteria);
+  if (criteria.length && other.record.state.branch && await holds(other.record)) due.push(...criteria);
 }
 
 const run = { jobs: resultsOf(input('needs')), reported: input('reported').split(',').map((name) => name.trim()), ...readReports(input('reports')) };

@@ -10,7 +10,7 @@ import { DEBT, DEFECT } from './labels.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
 import { readRun } from './runs.mjs';
-import { changeWork, findPull, readFacts, readStage, readWork, syncRuns } from './work.mjs';
+import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns } from './work.mjs';
 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
@@ -48,7 +48,10 @@ function openChanges(root) {
   return status.split('\0').filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !path.startsWith('.agentic/work/'));
 }
 
-/** What this copy and GitHub have of a branch, read just now, together with the newest default branch. */
+/**
+ * What this copy and GitHub have of a branch, read just now, together with the newest default branch.
+ * @returns `isUsed` when it has commits the default branch does not have, `tip` its newest commit or null when the two have gone different ways
+ */
 async function look({ root, defaultBranch: base }, name) {
   if (git(root, ['check-ref-format', '--branch', name]) === null || ['master', 'main', base].includes(name)) throw new Error(`"${name}" iş dalı olamaz.`);
   const [main, here, there] = [`refs/remotes/origin/${base}`, `refs/heads/${name}`, `refs/remotes/origin/${name}`];
@@ -58,7 +61,8 @@ async function look({ root, defaultBranch: base }, name) {
   if (isThere) await fetch(name);
   const refs = [...(commitOf(root, here) ? [here] : []), ...(isThere ? [there] : [])];
   const own = (ref) => Number(git(root, ['rev-list', '--count', ref, '--not', main]) ?? 1);
-  return { name, main, there, isHere: refs.includes(here), isThere, exists: refs.length > 0, isUsed: refs.some(own), tip: refs.length ? commitOf(root, refs.at(-1)) : null, own };
+  const newest = refs.find((ref) => refs.every((other) => git(root, ['merge-base', '--is-ancestor', other, ref]) !== null));
+  return { name, main, there, isHere: refs.includes(here), isThere, exists: refs.length > 0, isUsed: refs.some(own), tip: newest ? commitOf(root, newest) : null, own };
 }
 
 /** Switches the working copy. Git does not replace files it does not know, so drafts that say the same as the record make room and come back from there. */
@@ -73,12 +77,15 @@ async function switchTo(root, work, name, args) {
   }
 }
 
-/** Checks out a branch with everything GitHub has of it. One without own commits, or whose commits are all merged, starts at the newest default branch. */
-async function checkOut({ root }, work, { name, main, there, isHere, isThere, own }, fixes) {
+/**
+ * Checks out a branch with everything GitHub has of it. One without own commits, or whose commits are all merged, starts at the newest default branch.
+ * @param earlier what the branch was used for before, as the record has it. As long as nothing came after that, the branch goes on from the merged state
+ */
+async function checkOut({ root }, work, { name, main, there, isHere, isThere, own }, earlier) {
   if (currentBranch(locate(root)) !== name) await switchTo(root, work, name, isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
   if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
   let next = own('HEAD') === 0 ? main : null;
-  if (!next && fixes && commitOf(root, 'HEAD') === fixes.head) {
+  if (!next && earlier && commitOf(root, 'HEAD') === earlier.head) {
     // The merge has squashed these commits. One more takes over the content of the default branch, so nothing is rewritten and nothing comes twice.
     next = git(root, ['commit-tree', `${main}^{tree}`, '-p', 'HEAD', '-p', main, '-m', `chore: continue ${name} from the merged state`])?.trim();
     if (!next) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
@@ -106,6 +113,19 @@ export async function approvedWork(project, number) {
 }
 
 /**
+ * Gives an item its branch and writes that down.
+ * @returns what is new in the record. `earlier` says how far an earlier use of the branch went: its last pull request and its last commit
+ */
+async function assign(project, { number }, { name, isUsed, tip }, fixes) {
+  const pulls = await pullsOf(project, name);
+  // A session that may only push to one branch uses it again. Then nothing may be on it that is not merged. A merge that squashes leaves no trace of that in Git.
+  if (isUsed && !pulls.some((pull) => pull.merged_at && pull.head.sha === tip)) throw new Error(`${name} dalı zaten var ve birleşmemiş commit'ler içeriyor. Başka bir ad ver: aw ${fixes ? `fix ${number} ${fixes.number}` : `start ${number}`} <dal>`);
+  const given = { branch: name, earlier: pulls.length ? { pull: Math.max(...pulls.map((pull) => pull.number)), head: tip } : undefined, ...(fixes && { fixes }) };
+  await changeWork(project, number, (record) => ({ ...record, state: { ...record.state, ...given } }));
+  return given;
+}
+
+/**
  * Opens the branch of an approved item and commits the approved documents there. Called again, it brings changed documents to the branch.
  * @param wanted a name for the branch, for sessions that may only push to a certain one
  * @param fixes for an item that is merged and gets another branch: the issue it is about, see `fix` in repair.mjs
@@ -123,11 +143,9 @@ export async function start(project, number, wanted, fixes) {
   if (other.length) throw new Error(`Bu kopyadaki ${list(other)} onaylanan metin değil. Değişiklik gerekiyorsa onaylat, gerekmiyorsa dosyayı sil.`);
 
   const branch = await look(project, known ?? wanted ?? branchName(work));
-  // A session that may only push to one branch uses it again. Then nothing may be on it that is not merged.
-  if (!known && branch.isUsed && !(fixes && branch.name === before.branch && branch.tip === fixes.head)) throw new Error(`${branch.name} dalı zaten var ve ${fixes ? 'birleşmemiş' : 'bu işe ait olmayan'} commit'ler içeriyor. Başka bir ad ver: aw ${fixes ? `fix ${number} ${fixes.number}` : `start ${number}`} <dal>`);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
-  if (!known) await changeWork(project, number, (record) => ({ ...record, state: { ...record.state, branch: branch.name, ...(fixes && { fixes }) } }));
-  await checkOut(project, work, branch, fixes ?? before.fixes);
+  const { earlier } = known ? before : await assign(project, work, branch, fixes);
+  await checkOut(project, work, branch, earlier);
   for (const [name, state] of Object.entries(onDisk(root, work))) if (state !== 'same') write(root, work, name);
   const paths = DOCUMENTS.map((name) => pathOf(number, name));
   await attempt(root, 'Belgeler eklenemedi', ['add', '--', ...paths]);
@@ -148,14 +166,14 @@ export async function resume(project, session, number, { takeover = false } = {}
   const elsewhere = work.record.state.runs.find((r) => r.minutes === null && Date.now() - r.startedAt < 30 * MINUTE && !mine(r));
   if (elsewhere && !takeover) throw new Error(`#${number} işinde ${elsewhere.role} başka bir oturumda çalışıyor görünüyor (${elsewhere.env === 'cloud' ? 'bulut' : 'bilgisayar'}, ${Math.round((Date.now() - elsewhere.startedAt) / MINUTE)} dakika önce başladı). Kullanıcı bu oturumun devralmasını isterse: aw resume ${number} --takeover`);
   const notes = [];
-  const { branch: name, fixes } = work.record.state;
+  const { branch: name, earlier } = work.record.state;
   const changed = name ? openChanges(root) : [];
   if (changed.length) notes.push(`${name} dalı güncellenmedi, çünkü bu kopyada commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
   else if (name) {
-    const [branch, pull] = [await look(project, name), await findPull(project, name, fixes?.pull)];
+    const [branch, pull] = [await look(project, name), await pullOf(project, work)];
     // What is left to do for a merged item is about the default branch. No branch is checked out there, so nothing can be added to it by mistake.
     if (pull?.state === 'merged') await switchTo(root, work, project.defaultBranch, ['--detach', branch.main]);
-    else if (branch.exists) await checkOut(project, work, branch, fixes);
+    else if (branch.exists) await checkOut(project, work, branch, earlier);
   }
   for (const [document, state] of Object.entries(onDisk(root, work))) {
     if (state === 'missing') write(root, work, document);
@@ -244,10 +262,10 @@ export async function finish(project, number, summary) {
 /** Gives an item up. Its branch stays, so nothing is lost. */
 export async function cancel(project, number) {
   const { path, options } = placeOf(project);
-  const { open, record } = await readWork(project, number);
-  const { branch = null, fixes } = record?.state ?? {};
-  const pull = branch ? await findPull(project, branch, fixes?.pull) : null;
+  const work = await readWork(project, number);
+  const { branch = null } = work.record?.state ?? {};
+  const pull = await pullOf(project, work);
   if (pull?.state === 'open') await api('PATCH', `${path}/pulls/${pull.number}`, { state: 'closed' }, options);
-  if (open) await api('PATCH', `${path}/issues/${number}`, { state: 'closed', state_reason: 'not_planned' }, options);
+  if (work.open) await api('PATCH', `${path}/issues/${number}`, { state: 'closed', state_reason: 'not_planned' }, options);
   return { branch, pull: pull?.state === 'open' ? pull.number : null };
 }

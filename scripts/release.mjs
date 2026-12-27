@@ -2,7 +2,7 @@
 import { contains, latestRelease, listRecords, runsOf, TESTS, unchecked, verdict } from './after.mjs';
 import { together } from './github.mjs';
 import { DEFECT } from './labels.mjs';
-import { toWork } from './record.mjs';
+import { ownPull, toWork } from './record.mjs';
 
 const parts = (version) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number) ?? null;
 const isNewer = (a, b) => {
@@ -12,10 +12,10 @@ const isNewer = (a, b) => {
 const short = (commit) => commit.slice(0, 7);
 
 /** The pull request that brought an item to the default branch last. One that is being corrected has another branch by now. */
-async function mergedPull(hub, { branch, fixes }) {
-  const pulls = await hub.all('/pulls', { state: 'closed', head: `${hub.owner}:${branch}` });
-  const found = pulls.find(({ number, merged_at: at }) => at && number > (fixes?.pull ?? 0));
-  return found ?? (fixes ? hub.get(`/pulls/${fixes.pull}`) : null);
+async function mergedPull(hub, record) {
+  const { branch, fixes } = record.state;
+  const pull = ownPull(record, await hub.all('/pulls', { state: 'closed', head: `${hub.owner}:${branch}` }));
+  return pull?.merged_at ? pull : fixes ? hub.get(`/pulls/${fixes.pull}`) : null;
 }
 
 /**
@@ -32,7 +32,7 @@ export async function readRelease(hub, branch) {
   const [runs, ...items] = await together([
     runsOf(hub, TESTS, { branch, head_sha: commit }),
     ...works.filter(({ record }) => record?.state.branch).map(async (work) => {
-      const pull = await mergedPull(hub, work.record.state);
+      const pull = await mergedPull(hub, work.record);
       if (!pull || (last && await contains(hub, last.commit, pull.merge_commit_sha))) return null;
       return { number: work.number, title: work.title, type: work.record.state.type, pull: pull.number, manual: unchecked(work, pull.merge_commit_sha).map(({ id }) => id) };
     }),

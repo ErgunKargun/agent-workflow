@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DESCRIPTION, documents, DONE, land, onItem, tested } from './support.mjs';
+import { DESCRIPTION, documents, DONE, item, land, onItem, tested } from './support.mjs';
 
 const settings = { version: 1, release: { enabled: false } };
 const roles = (...names) => names.map((role) => DONE(role));
@@ -145,6 +145,45 @@ test('what the user finds after the merge becomes a record like any other', (t) 
   assert.match(defect('Üçüncü sorun'), /açıldı: #16/);
 });
 
+test('the pull requests of two items on one branch are kept apart', async (t) => {
+  // GitHub may delete a merged branch, and the next session has a fresh copy. Otherwise the commits the merge has squashed are still there.
+  for (const isDeleted of [true, false]) await t.test(`the branch ${isDeleted ? 'is deleted' : 'stays'}`, (at) => {
+    const it = onItem(at, { settings });
+    const { github, origin, work, ok, fails, branch, session } = it;
+    // Before the first item the branch had a pull request without one.
+    github.change({ pulls: [{ number: 11, state: 'closed', merged_at: 'then', draft: false, title: 't', head: 'claude/one', sha: 'f'.repeat(40), base: 'master', body: 'x' }] });
+    add(it, item(13, { title: 'Sonraki', approved: ['requirements', 'design'], ...documents(13) }));
+    ok('start 12 claude/one');
+    assert.match(ok('status 12'), /IMPLEMENTING/);
+    work.put('src/a.js', 'two\n');
+    work.commit('change');
+    ok('pr 12', { input: DESCRIPTION });
+    session({ work: 13 });
+    fails('start 13 claude/one', /birleşmemiş commit'ler içeriyor[^]*aw start 13 <dal>/);
+    tested(it, land(it, 14));
+    assert.match(ok('status 12'), /COMPLETED/);
+
+    if (isDeleted) {
+      origin.git('update-ref', '-d', 'refs/heads/claude/one');
+      work.git('switch', '-q', 'master');
+      work.git('branch', '-qD', 'claude/one');
+    }
+    ok('start 13 claude/one');
+    assert.equal(branch(), 'claude/one');
+    assert.deepEqual(work.git('diff', '--name-only', 'origin/master', 'HEAD').split('\n'), ['.agentic/work/13/design.md', '.agentic/work/13/requirements.md']);
+    assert.match(ok('status 13'), /IMPLEMENTING/);
+    work.put('src/b.js', 'x');
+    work.commit('next');
+    ok('pr 13', { input: DESCRIPTION });
+    assert.deepEqual(github.read().pulls.map(({ number, state }) => [number, state]), [[11, 'closed'], [14, 'closed'], [15, 'open']]);
+    assert.match(ok('status 13'), /PR_OPEN/);
+    assert.match(ok('status 12'), /COMPLETED/);
+    // Giving up the first item leaves the work on the second alone.
+    assert.doesNotMatch(ok('cancel 12'), /PR #/);
+    assert.equal(github.read().pulls.at(-1).state, 'open');
+  });
+});
+
 test('a session with one branch uses it again after the merge', (t) => {
   const it = onItem(t);
   const { github, origin, work, ok, fails, branch } = it;
@@ -158,12 +197,14 @@ test('a session with one branch uses it again after the merge', (t) => {
   tested(it, origin.git('rev-parse', 'HEAD'));
   add(it, issue(15, 'defect'));
 
-  // Somebody went on in the branch after the merge. That must not get lost.
+  // Somebody went on in the branch after the merge. That must not get lost, whether it is on GitHub or only here.
   const last = work.git('rev-parse', 'HEAD');
   work.put('src/c.js', 'x');
   work.commit('more');
-  work.git('push', '-q');
-  fails('fix 12 15 claude/one', /birleşmemiş commit'ler içeriyor[^]*aw fix 12 15 <dal>/);
+  for (const step of ['log', 'push']) {
+    work.git(step, '-q');
+    fails('fix 12 15 claude/one', /birleşmemiş commit'ler içeriyor[^]*aw fix 12 15 <dal>/);
+  }
   work.git('reset', '-q', '--hard', last);
   origin.git('update-ref', 'refs/heads/claude/one', last);
 

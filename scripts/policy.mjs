@@ -26,7 +26,7 @@ function workProblem({ approval, retries, write }, role, work) {
   if (approval.length === 0 && role !== 'analyst') return null;
   if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
   if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
-  const { number, open, blocked, approvals, differs, branch, current, merged, failures } = work;
+  const { number, open, blocked, approvals, differs, branch, current, merged, shown, failures } = work;
   if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
   if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
   const missing = approval.filter((name) => !approvals[name]);
@@ -34,7 +34,9 @@ function workProblem({ approval, retries, write }, role, work) {
   const other = approval.filter((name) => differs.includes(name));
   if (other.length) return `Bu kopyadaki ${other.map((name) => `${name}.md`).join(' ve ')} onaylanan metin değil. Onaylananı almak için: aw resume ${number}. Değişikliği onaylatmak için: aw card ${number} ${other[0]}`;
   if (approval.includes('design') && !branch) return `#${number} için dal açılmadı: aw start ${number}`;
-  if (approval.includes('design') && current !== branch && !(merged && write.length === 0)) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
+  // The approvals were for what is merged now. That can still be looked at, but nobody writes for the item any more, not even its documents.
+  if (merged && write.length) return `#${number} birleşti, onayı yeni bir değişikliği kapsamaz. Birleşen işteki hata veya eksik doküman için: aw fix ${number} <kayıt>. Yeni istek için: aw new <başlık>`;
+  if (approval.includes('design') && current !== branch && !shown) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
   return failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number} ${role}` : null;
 }
 

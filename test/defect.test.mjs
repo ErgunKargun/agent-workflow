@@ -186,8 +186,8 @@ test('the action looks for the criteria of every item that was merged', async (t
   const { writes } = await run(t, both);
   assert.deepEqual(writes.map(([, , { body }]) => [linkOf(body), /AC-\d+-1/.exec(body)[0]]), [[12, 'AC-12-1'], [14, 'AC-14-1']]);
   assert.deepEqual((await run(t, { ...both, contains: 'diverged' })).writes.map(([, , { body }]) => linkOf(body)), [12]);
-  // An item that is still worked on is not due.
-  assert.equal((await run(t, { works: [work(16, '[post-merge]'), work(18, '[post-merge]', { record: { branch: null } })] })).code, 0);
+  // An item that is still worked on is not due, also when a pull request of it was closed or its branch has served item 14 before.
+  assert.equal((await run(t, { works: [work(16, '[post-merge]'), work(18, '[post-merge]', { record: { branch: null } }), work(20, '[post-merge]', { record: { branch: 'feature/14', earlier: { pull: 15 } } })] })).code, 0);
 });
 
 test('the action says when the criteria cannot be known', async (t) => {

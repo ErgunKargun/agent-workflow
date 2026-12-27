@@ -5,7 +5,7 @@ import { ROLES } from './config.mjs';
 import { pathOf, readDesign, readRequirements } from './documents.mjs';
 import { all, api, fileOn, hubOf, placeOf, together, unlessMissing } from './github.mjs';
 import { DEBT } from './labels.mjs';
-import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
+import { approvals, EMPTY, linkOf, ownPull, render, toWork } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
@@ -110,21 +110,22 @@ async function openThreads({ path, repository, options }, number, environment) {
   }
 }
 
-/**
- * The pull request of a branch: the open one, else the merged one, else the last one that was closed.
- * @param after only those with a higher number count. A branch that is used again still has its old ones
- */
-export async function findPull(project, branch, after = 0) {
+/** Every pull request of a branch. */
+export function pullsOf(project, branch) {
   const { path, owner, options } = placeOf(project);
-  const pulls = (await all(`${path}/pulls`, { state: 'all', head: `${owner}:${branch}` }, options)).filter(({ number }) => number > after);
-  const pull = pulls.find((p) => p.state === 'open') ?? pulls.find((p) => p.merged_at) ?? pulls[0];
+  return all(`${path}/pulls`, { state: 'all', head: `${owner}:${branch}` }, options);
+}
+
+/** The pull request of a work item, or null. GitHub calls a merged one "closed" as well. */
+export async function pullOf(project, { record }) {
+  const pull = record?.state.branch ? ownPull(record, await pullsOf(project, record.state.branch)) : null;
   return pull ? { ...pull, state: pull.merged_at ? 'merged' : pull.state } : null;
 }
 
-/** @param number the work item the branch belongs to */
-async function readPull(project, number, { branch, fixes }) {
-  const pull = await findPull(project, branch, fixes?.pull);
+async function readPull(project, work) {
+  const pull = await pullOf(project, work);
   if (!pull) return null;
+  const { number } = work;
   const { number: id, html_url: url, title, body, state, draft, head: { sha } } = pull;
   const known = { number: id, url, title, body, state, draft, head: sha, linked: linkOf(body) === number, ...(state === 'merged' && { merged: { sha: pull.merge_commit_sha, at: pull.merged_at } }) };
   if (state !== 'open' || draft) return known;
@@ -155,7 +156,7 @@ export async function readFacts(project, work) {
   if (!branch) return facts;
   const { path, options } = placeOf(project);
   const [refs, pull, records] = await together([
-    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, number, record.state), plan.docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
+    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, work), plan.docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
   ]);
   const debt = records.some(({ item, label }) => item === number && label === DEBT.name);
   const after = pull?.state === 'merged' ? await readAfter(hubOf(project), project.defaultBranch, work, pull, project.rules) : null;

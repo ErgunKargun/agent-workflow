@@ -4,10 +4,7 @@ import { approvedWork, openWork, slug, start } from './flow.mjs';
 import { all, api, hubOf, placeOf, unlessMissing } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { linkOf } from './record.mjs';
-import { findPull } from './work.mjs';
-
-/** The newest pull request of an item. */
-const pullOf = async (project, { record: { state: { branch, fixes } } }) => (branch ? findPull(project, branch, fixes?.pull) : null);
+import { pullOf } from './work.mjs';
 
 /**
  * Opens a new branch for an item that is merged, to put right what an open issue is about. The approvals still hold, because what is expected has not changed.
@@ -26,7 +23,7 @@ export async function fix(project, number, issue, wanted) {
   const label = [DEFECT, DEBT].map(({ name }) => name).find((name) => found?.labels.some((other) => other.name === name));
   if (!label || found.state !== 'open' || linkOf(found.body) !== number) throw new Error(`#${issue}, #${number} işine ait açık bir hata veya doküman kaydı değil.`);
   const name = slug(work.title);
-  return start(project, number, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number, head: pull.head.sha });
+  return start(project, number, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number });
 }
 
 /**

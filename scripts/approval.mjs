@@ -8,7 +8,7 @@ import { changeSession, readSession } from './project.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, findPull, planOf, readWork, syncRuns } from './work.mjs';
+import { changeWork, planOf, pullOf, readWork, syncRuns } from './work.mjs';
 
 /** The text of a document in a working copy, or null when it is not there. */
 export function readDocument(root, number, name) {
@@ -85,16 +85,16 @@ async function selected(project, session, place) {
   if (!known?.work) return null;
   const number = known.work;
   try {
-    const { open, record } = await syncRuns(project, number);
-    const { branch, blocked, runs, retried, fixes } = record.state;
+    const work = await syncRuns(project, number);
+    const { open, record } = work;
+    const { branch, blocked, runs, retried } = record.state;
     const small = planOf(record, number).size === 'small';
     if (small !== Boolean(known.small)) changeSession(project, session, { small });
-    const current = currentBranch(place);
-    // After the merge nobody writes for the item any more, but what was merged can still be looked at.
-    const pull = branch && current !== branch ? await findPull(project, branch, fixes?.pull) : null;
+    const pull = await pullOf(project, work);
+    const merged = pull?.state === 'merged';
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
-      number, open, blocked, branch, current, merged: pull?.state === 'merged' && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
+      number, open, blocked, branch, current: currentBranch(place), merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
       failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
     };
   } catch (error) {

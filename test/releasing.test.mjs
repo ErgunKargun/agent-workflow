@@ -64,13 +64,15 @@ test('only the card starts the release', (t) => {
   fails('release 0.1.0', /0\.1\.0 çıkamaz:[^]*security rolü[^]*release\.yml yok: aw init/);
   github.change({ workflows: { ...github.read().workflows, 'release.yml': [] } });
 
-  // The role looks at what is merged. Nobody can write there.
-  ok('resume 12');
-  assert.deepEqual([work.git('rev-parse', 'HEAD'), work.git('branch', '--show-current')], [commit, '']);
+  // The role looks at what is merged. Nobody can write for the item any more, wherever this copy is.
   const start = (type) => hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: type, prompt: 'x' } })?.hookSpecificOutput;
   hook('SessionStart', { source: 'startup' });
+  const refused = /#12 birleşti, onayı yeni bir değişikliği kapsamaz.*aw fix 12 <kayıt>.*aw new <başlık>/;
+  assert.match(start('coder').permissionDecisionReason, refused);
+  ok('resume 12');
+  assert.deepEqual([work.git('rev-parse', 'HEAD'), work.git('branch', '--show-current')], [commit, '']);
   assert.equal(start('security'), undefined);
-  assert.match(start('coder').permissionDecisionReason, /hiçbir dal açık: aw resume 12/);
+  assert.match(start('coder').permissionDecisionReason, refused);
   const role = { agent_id: 'sec', agent_type: 'security', model: 'claude-opus-5-6', effort: { level: 'max' } };
   hook('SubagentStart', role);
   fails('release 0.1.0', /security rolü/);

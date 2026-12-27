@@ -6,7 +6,7 @@ import { api, hubOf, placeOf, together } from './github.mjs';
 import { changeSession, readSession } from './project.mjs';
 import { fingerprint } from './record.mjs';
 import { readRelease, releaseProblems } from './release.mjs';
-import { changeWork, findPull, readWork } from './work.mjs';
+import { changeWork, pullOf, readWork } from './work.mjs';
 
 const shorten = (texts) => [...texts.slice(0, 10), ...(texts.length > 10 ? [`ve ${texts.length - 10} tane daha`] : [])];
 const options = (yes, other, no) => [{ label: APPROVE, description: yes }, { label: other, description: no }];
@@ -14,8 +14,7 @@ const options = (yes, other, no) => [{ label: APPROVE, description: yes }, { lab
 /** The criteria of a merged item that only the user can check, or null when none is left. */
 async function manualCheck(project, number) {
   const work = await readWork(project, number);
-  const { branch, fixes } = work.record?.state ?? {};
-  const pull = branch ? await findPull(project, branch, fixes?.pull) : null;
+  const pull = await pullOf(project, work);
   if (!work.open || pull?.state !== 'merged') throw new Error(`#${number} birleşmiş ve açık bir iş değil. Elle kontrol, birleşen hâlde yapılır.`);
   const commit = pull.merge_commit_sha;
   const criteria = unchecked(work, commit);
