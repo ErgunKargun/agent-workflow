@@ -37,10 +37,12 @@ const ROLE = {
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);
 const file = (value) => (typeof value === 'string' && /^[^\s/\\]/.test(value) && !value.split(/[\\/]/).includes('..')) || 'depodaki bir dosyanın yolu olmalı';
+/** How bad a finding of a scanner can be, from the least to the worst. */
+export const LEVELS = ['low', 'medium', 'high', 'critical'];
 /** Settings of the whole project. The workflows on GitHub read them too, so they cannot differ by environment. */
 const COMMON = {
   checks: names,
-  security: { blockAt: oneOf('low', 'medium', 'high', 'critical') },
+  security: { blockAt: oneOf(...LEVELS) },
   release: { enabled: flag, production: flag, rollback: file },
 };
 

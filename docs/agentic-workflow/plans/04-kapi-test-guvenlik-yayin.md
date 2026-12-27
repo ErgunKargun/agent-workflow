@@ -87,11 +87,12 @@
 
 **Kurallar**
 
+- `.gitignore`'a yazılmış ama depoda duran kilit dosyası da taranır. Birleştirme commit'inde elle eklenen satır ve Git'in ikili saydığı dosya da gizli bilgi için okunur. Üçü de gerçek araçlarla denendi; ek seçenek olmadan gözden kaçıyorlardı.
 - PR'da yalnızca PR'ın commit'leri, diğer durumlarda dosyaların bugünkü hâli gizli bilgi için taranır. Satır içi `gitleaks:allow` sayılmaz.
 - CodeQL proje şablonunda ayrı iştir ve yalnızca public depoda çalışır.
 
-- [ ] Testler: `a finding at or above the limit blocks`, `a finding without any level blocks`, `a scanner that did not finish is a problem, not a clean result`, `an unknown range of commits is a problem`, `a secret is never repeated`, `a download with another content is not run`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a finding at or above the limit blocks`, `a finding without any level blocks`, `a scanner that did not finish is a problem, not a clean result`, `an unknown range of commits is a problem`, `a secret is never repeated`, `a download with another content is not run`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 4: birleştirmeden sonra
 

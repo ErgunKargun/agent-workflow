@@ -1,0 +1,15 @@
+name: Security scan
+description: Scans the dependencies with OSV-Scanner and the commits of a pull request, or the files as they are, with gitleaks. The repository has to be checked out with its whole history.
+inputs:
+  token:
+    description: Token that may read contents.
+    default: ${{ github.token }}
+  block-at:
+    description: Lowest level that fails the job, low, medium, high or critical. In a project with .agentic/config.json its "security.blockAt" counts instead.
+    default: high
+outputs:
+  result:
+    description: passed or failed
+runs:
+  using: node24
+  main: main.mjs
