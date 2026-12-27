@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when asked to set up the agent review workflow (agent-workflow) in a repository, to switch on its roles and work items (the `aw` command), or to put right what `aw doctor` reports.
+description: Use when asked to set up the agent review workflow (agent-workflow) in a repository, to switch on its roles and work items (the `aw` command), to put right what `aw doctor` reports, or when the work needs a new GitHub repository.
 ---
 
 # Set up a repository
@@ -8,6 +8,19 @@ description: Use when asked to set up the agent review workflow (agent-workflow)
 There are two sizes. **The gate alone** merges a pull request once Codex found nothing in it and the checks are green. **With the roles** the main session also becomes an orchestrator that hands approved work items to roles with fixed models, and the gate asks for the approved documents and their tests as well. Ask the user which one they want if they have not said it.
 
 `aw` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/aw.mjs"`, and `templates/` for that folder of the plugin.
+
+## A new repository
+
+Only when the user asks for one or the approved design needs one.
+
+1. Ask the user for its name and who may see it. Suggest private unless they want it public, and say what follows: in a public one everybody can read the work items; in a private one branch rules need a paid plan and there is no CodeQL.
+2. Make it with nothing but a README, so that it has a default branch:
+   - On a computer: `gh repo create NAME --private --add-readme` (or `--public`) with a `--description`. The user confirms the name and the visibility once more.
+   - In a cloud session: the tool `offer_new_repository`. The user makes the repository in the form it shows; then add it to the session.
+   - If GitHub refuses, their key may not make repositories. Give them the form with the answers filled in, and ask them to switch on "Add README": `https://github.com/new?name=NAME&visibility=private`
+3. Its default branch gets the name the user has chosen under https://github.com/settings/repositories. The workflow works with any name.
+4. If their key reaches only selected repositories, they add the new one to it: https://github.com/settings/personal-access-tokens
+5. Set it up as below in a session of its own, because a session keeps the rules of the project it was started in. The user opens one in the clone, or in the cloud with the new repository, and says "agent-workflow'u bu projeye kur".
 
 ## The gate alone
 

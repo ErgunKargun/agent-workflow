@@ -30,6 +30,7 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Herkese açık depoda iş kaydı, gereksinimler ve tasarım da herkese açıktır.
 - Bir işin iki belgesi birlikte 65.536 karakteri geçemez. Geçerse iş bölünür.
 - Dependabot PR'ları bir işe bağlı olmadığı için birleştirme sana kalır.
+- Bir oturum, başladığı projenin kurallarıyla çalışır. Orchestrator yeni bir depo açabilir ama sistemi aynı oturumdan oraya kuramaz.
 
 **Oturumlar ve kota**
 

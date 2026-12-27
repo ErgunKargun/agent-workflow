@@ -62,6 +62,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 | "Refactor agent'ı aktif et", "haftalık çalışsın", "durdur" | the skill `agent-workflow:refactor` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
 | "Hangi roller çalıştı?" | `aw runs` |
+| "Yeni bir depo aç", or the work needs one | the skill `agent-workflow:setup` |
 | "Ajanları, becerileri göster" | `aw agents`, `aw skills` |
 | "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max`, also `.model <full model name>` |
 | "Dokümanı Claude yazsın" | `aw config set agents.documentation.provider anthropic agents.documentation.model <full model name>` |

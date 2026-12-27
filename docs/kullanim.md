@@ -22,6 +22,7 @@ Projede bir oturum aç ve isteğini yaz. Komut bilmen gerekmez; aşağıdaki `aw
 | "Refactor agent haftalık çalışsın" | Ayar değişir, claude.ai'de zamanlanmış görev kurulur | [Refactor](#refactor) |
 | "Refactor agent'ı durdur" | Rol kapanır, zamanlanmış görev duraklatılır | `aw config set agents.refactor.enabled false` |
 | "Şurayı sadeleştir" | Rol açıksa ayrı bir dalda ve PR'da ele alınır | `aw refactor start` |
+| "Bunun için yeni bir depo aç" | Adı ve görünürlüğü sana sorulur, sonra boş bir depo açılır | [Yeni depo](#yeni-depo) |
 | "Bu iş ne kadar kullandı?" | Rollerin modeli, süresi ve token sayısı | `aw usage 12` |
 | "Hangi roller çalıştı?" | Son çalışmalar ve sonuçları | `aw runs` |
 | "Ajanları göster" | Roller, modelleri ve eforları | `aw agents` |
@@ -115,6 +116,15 @@ Refactor, kodun ne yaptığını değiştirmeden onu sadeleştirmektir. Bu rol k
 Her refactor kendi dalında ve kendi PR'ında durur, bir özellik işiyle karışmaz. Testler, Codex incelemesi ve denetimler aynen uygulanır. Arkasında onayladığın bir iş olmadığı için PR'ı kapı değil, sen birleştirirsin. O PR açıkken yenisi başlamaz.
 
 "Durdur" dersen rol kapanır ve görev duraklatılır. Her zamanlanmış çalışma önce varsayılan daldaki ayara bakar, rol kapalıysa hiçbir şey yapmadan biter.
+
+## Yeni depo
+
+Sen istediğinde veya onayladığın tasarım ayrı bir depo gerektirdiğinde orchestrator adını ve kimin görebileceğini sorar. Depo yalnızca bir README ile açılır, bu projenin dosyaları oraya gitmez.
+
+- **Bilgisayarda** depoyu orchestrator açar. Komut çalışmadan önce ad ve görünürlük sana bir kez daha sorulur. GitHub anahtarının [yetkisi yoksa](kurulum.md) doldurulmuş GitHub formunun bağlantısını verir.
+- **Bulutta** uygulama bir form gösterir, depoyu sen oluşturursun.
+
+Sistem yeni depoya ayrıca kurulur: orada bir oturum aç ve "agent-workflow'u bu projeye kur" de. Dal kuralını GitHub'da yine sen içe aktarırsın.
 
 ## Bütün komutlar
 

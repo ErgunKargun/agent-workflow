@@ -179,20 +179,29 @@ const API_WRITES = [
   // An advisory is a draft that only the maintainers see.
   /^POST repos\/[^/]+\/[^/]+\/security-advisories$/,
   /^POST repos\/[^/]+\/[^/]+\/actions\/(runs\/\d+\/rerun(-failed-jobs)?|jobs\/\d+\/rerun)$/,
+  // The user is asked about it, see newRepository.
+  /^POST (user|orgs\/[^/]+)\/repos$/,
 ];
+/** The flags of `gh api` that have a value. */
+const API_FLAGS = ['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--cache', '--hostname', '-p', '--preview', '-R', '--repo'];
 const MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread', 'addPullRequestReviewThreadReply', 'addComment', 'markPullRequestReadyForReview', 'convertPullRequestToDraft']);
 
+/** What a call of `gh api` asks for: its method, its path and its fields. */
+function apiCall(args) {
+  const { rest, has, values } = split(args, API_FLAGS);
+  const fields = values('-f', '--raw-field', '-F', '--field');
+  const method = (values('-X', '--method').at(-1) ?? (fields.length || has('--input') ? 'POST' : 'GET')).toUpperCase();
+  return { method, path: (rest[1] ?? '').replace(/^\//, '').replace(/\?.*$/, ''), fields, has };
+}
+
 function ghApiProblem(args) {
-  const { rest, has, values } = split(args, ['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--cache', '--hostname', '-p', '--preview', '-R', '--repo']);
-  const body = ['-f', '--raw-field', '-F', '--field', '--input'];
-  const path = (rest[1] ?? '').replace(/^\//, '').replace(/\?.*$/, '');
+  const { method, path, fields, has } = apiCall(args);
   if (path === 'graphql') {
-    const query = values('-f', '--raw-field', '-F', '--field').find((v) => v.startsWith('query='))?.slice(6);
+    const query = fields.find((v) => v.startsWith('query='))?.slice(6);
     if (query === undefined || query.startsWith('@') || query.includes('$()') || has('--input')) return 'GraphQL sorgusu komutta açık yazılmalı.';
     const called = [...query.matchAll(/([a-zA-Z]\w*)\s*\(\s*input\s*:/g)].map((m) => m[1]);
     return /\bmutation\b/.test(query) && (called.length === 0 || called.some((name) => !MUTATIONS.has(name))) ? 'Bu GitHub değişikliği izinli değil.' : null;
   }
-  const method = (values('-X', '--method').at(-1) ?? (has(...body) ? 'POST' : 'GET')).toUpperCase();
   return ['GET', 'HEAD'].includes(method) || API_WRITES.some((rule) => rule.test(`${method} ${path}`)) ? null : `Bu GitHub değişikliği izinli değil: ${method} ${path || '?'}`;
 }
 
@@ -205,9 +214,32 @@ function ghProblem(args) {
   if (area === 'pr' && verb === 'review' && has('-a', '--approve')) return 'Ajan bir PR\'ı onaylayamaz.';
   if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Etiketleri yalnızca kullanıcı kaldırır.';
   if (area === 'auth' && (verb !== 'status' || has('-t', '--show-token'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
-  const reads = { release: ['list', 'view', 'download', 'verify', 'verify-asset'], secret: ['list'], variable: ['list', 'get'], workflow: ['list', 'view'], repo: ['view', 'list', 'clone'], alias: ['list'], extension: ['list'], issue: null, pr: null };
+  const reads = { release: ['list', 'view', 'download', 'verify', 'verify-asset'], secret: ['list'], variable: ['list', 'get'], workflow: ['list', 'view'], repo: ['view', 'list', 'clone', 'create'], alias: ['list'], extension: ['list'], issue: null, pr: null };
   if (Object.hasOwn(reads, area ?? '') && reads[area] && !reads[area].includes(verb)) return `gh ${area} ${verb ?? ''} ajanlara kapalıdır.`;
   return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
+}
+
+/**
+ * The repository on GitHub that a command makes, or null when it makes none. Without a clear answer nobody would know who can see it: GitHub makes a public one then.
+ * @returns {{ name: string, isPublic: boolean } | { unclear: true } | null}
+ */
+function newRepository(args) {
+  let [name, visibility] = [];
+  if (args[0] === 'api') {
+    const { method, path, fields } = apiCall(args);
+    const [, owner] = method === 'POST' ? /^(?:user|orgs\/([^/]+))\/repos$/.exec(path) ?? [null, null] : [null, null];
+    if (owner === null) return null;
+    const field = (key) => { const given = fields.filter((text) => text.startsWith(`${key}=`)); return given.length === 1 ? given[0].slice(key.length + 1) : ''; };
+    name = `${owner ? `${owner}/` : ''}${field('name')}`;
+    visibility = { true: 'private', false: 'public' }[field('private')];
+  } else {
+    const { rest, has } = split(args, ['-d', '--description', '-h', '--homepage', '-g', '--gitignore', '-l', '--license', '-p', '--template', '-r', '--remote', '-s', '--source', '-t', '--team']);
+    if (rest[0] !== 'repo' || rest[1] !== 'create') return null;
+    // What is in this copy belongs to this project. The new one starts empty.
+    if (!has('-s', '--source', '--push')) name = rest[2];
+    visibility = ['private', 'public'].filter((word) => has(`--${word}`)).join();
+  }
+  return /^([\w-]+\/)?[\w.-]+$/.test(name ?? '') && ['private', 'public'].includes(visibility) ? { name, isPublic: visibility === 'public' } : { unclear: true };
 }
 
 /** The script of this plugin that a command runs, with its arguments. Behind a "cd" its name stands alone. */
@@ -241,6 +273,10 @@ function problem(argv, context) {
   if (name === 'gh') {
     const refused = ghProblem(args);
     if (refused !== null) return deny(refused);
+    const made = newRepository(args);
+    if (made && context.role !== 'orchestrator') return deny('Yeni depoyu yalnızca orchestrator, kullanıcıya sorarak açar.');
+    if (made?.unclear) return deny('Yeni deponun adı ve görünürlüğü komutta açık yazılmalı ve depo boş açılmalı: gh repo create <ad> --private --add-readme');
+    if (made) return ask(`${made.name} adıyla ${made.isPublic ? 'HERKESE AÇIK' : 'özel'} bir GitHub deposu açılsın mı?`);
     return args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : null;
   }
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
@@ -296,6 +332,7 @@ export function checkTool(name, input) {
   if (/merge_pull_request|auto_merge/.test(tool)) return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
   if (input?.event === 'APPROVE') return 'Ajan bir PR\'ı onaylayamaz.';
   if (/push_files|create_or_update_file|delete_file/.test(tool)) return 'Dosyalar iş dalında commit edilir, GitHub üzerinden doğrudan yazılmaz.';
+  if (/^(create|fork|delete)_repository$/.test(tool)) return 'Yeni depo agent-workflow:setup becerisindeki adımlarla açılır; adını ve görünürlüğünü kullanıcı onaylar.';
   if (/(create|update|delete)_release|run_workflow|dispatch/.test(tool) || input?.method === 'run_workflow') return 'Yayın ve iş akışı başlatmak ajanlara kapalıdır.';
   return null;
 }

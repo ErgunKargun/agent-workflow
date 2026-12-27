@@ -74,6 +74,7 @@ reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 - **gh ... hesabıyla çalışıyor:** işi yalnızca deponun sahibi açabilir. `gh auth switch` ile hesabı değiştir.
 - **Kural veya CodeQL yok:** özel depoda dal kuralı ücretli GitHub planı ister, CodeQL ise kişisel hesapta yalnızca herkese açık depoda çalışır. Kuralı olmayan depoda dalı yalnızca kancalar ve kapı korur.
 - **Bir yetki eksik:** [anahtarın izinlerini](kurulum.md) karşılaştır. Süresi dolmuş da olabilir.
+- **Yeni depoya erişilemiyor:** anahtar yalnızca seçilen depoları görür. Yeni depoyu [anahtarın listesine](https://github.com/settings/personal-access-tokens) ekle.
 
 ## Doküman
 

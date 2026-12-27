@@ -207,6 +207,8 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     'gh api repos/a/b/merges -f base=master -f head=x', 'gh api -X PATCH repos/a/b/git/refs/heads/master -f sha=1', 'gh api -X PUT repos/a/b/contents/a.js -f message=x', 'gh api repos/a/b/actions/workflows/release.yml/dispatches -f ref=master',
     'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PATCH repos/a/b/security-advisories/GHSA-1 -f state=published', 'gh api repos/a/b/releases -f tag_name=v1.0.0', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
     "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json',
+    "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\"}) { clientMutationId } mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -f query="$(cat merge.graphql)"', "gh api graphql -f query='query { viewer { login } }' --input body.json",
+    'gh issue delete 12', 'gh issue transfer 12 a/c',
     'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1",
   ]) for (const role of ['orchestrator', 'coder', 'devops', 'security']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
 });
@@ -226,7 +228,7 @@ test('a plain push depends on the branch that is checked out', () => {
 test('everyday commands stay allowed', () => {
   for (const text of [
     'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
-    "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
+    "gh pr create --title a --body 'never gh pr merge'", 'gh pr create --title a --body b -a me', 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', 'gh api -X POST repos/a/b/security-advisories --input advisory.json', "gh api graphql -f query='query { viewer { login } }'",
     "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'node tools/build.mjs cancel 12', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
@@ -238,11 +240,33 @@ test('only writing roles commit and push; the orchestrator hands that out', () =
   assert.equal(command('git commit -m x', 'tester'), null);
 });
 
+test('a new repository is made only after the user agreed to its name and to who can see it', () => {
+  const decided = (text, role = 'orchestrator') => { const { decision, reason } = command(text, role) ?? {}; return `${decision}: ${reason}`; };
+  for (const [text, expected] of [
+    ['gh repo create me/line-api --private --add-readme -d "The --public API"', /^ask: me\/line-api adıyla özel/], ['gh repo create --public line-web --clone', /^ask: line-web adıyla HERKESE AÇIK/],
+    ['gh api user/repos -f name=line-api -F private=true', /^ask: line-api adıyla özel/], ['gh api -X POST /orgs/team/repos -f name=x -F private=false', /^ask: team\/x adıyla HERKESE AÇIK/],
+    ['NAME=line-api; gh repo create "$NAME" --private', /^ask: line-api adıyla özel/],
+    // GitHub makes a public one when nothing is said.
+    ['gh repo create line-api', /^deny: .*görünürlüğü komutta açık/], ['gh repo create --private', /^deny: .*adı ve görünürlüğü/], ['gh api user/repos -f name=x', /^deny: .*görünürlüğü/], ['gh api user/repos --input repo.json', /^deny: .*görünürlüğü/],
+    ['gh api user/repos -F private=true', /^deny: .*adı/], ['gh api user/repos -f name=x -F private=maybe', /^deny/], ['gh api user/repos -f name=x -F private=true -F private=false', /^deny/], ['gh api orgs/team/repos -F private=true', /^deny/],
+    ['gh repo create "$NAME" --private', /^deny/], ['gh repo create a/b/c --private', /^deny/], ['gh repo create x --internal', /^deny/], ['gh repo create x --private --public', /^deny/],
+    // It never takes the files of this project along.
+    ['gh repo create x --private --source=. --push', /^deny: .*boş açılmalı/], ['gh repo create x --private -s .', /^deny/], ['gh repo create x --private --push', /^deny/],
+    ['gh repo new x --private', /^deny/], ['gh repo fork a/b', /^deny/], ['gh api repos/a/b/generate -f name=x -F private=true', /^deny/], ['gh api -X PATCH repos/a/b -F private=false', /^deny/],
+  ]) assert.match(decided(text), expected, text);
+  for (const text of ['gh repo create x --private', 'gh api user/repos -f name=x -F private=true']) for (const role of ['coder', 'devops', 'security']) assert.match(decided(text, role), /^deny: .*yalnızca orchestrator/, `${role}: ${text}`);
+  for (const text of ['gh api user/repos', 'gh repo view create', 'gh repo list create']) assert.equal(command(text, 'orchestrator'), null, text);
+  for (const name of ['mcp__github__create_repository', 'mcp__github__fork_repository']) assert.match(checkTool(name, { name: 'x', private: true }), /agent-workflow:setup/);
+  assert.equal(checkTool('mcp__github__search_repositories', {}), null);
+});
+
 test('settings change only from the main session and only with the consent of the user', () => {
   for (const text of ['node "/p/scripts/aw.mjs" config set agents.coder.effort max', 'aw config unset agents.coder.effort', 'aw config publish', 'node /p/scripts/aw.mjs runs end a1']) {
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
     assert.equal(command(text, 'orchestrator')?.decision, text.includes('runs') ? undefined : 'ask', text);
   }
+  assert.match(command('aw config publish', 'orchestrator').reason, /kalıcı yapan PR açılsın mı/);
+  assert.match(command('aw config set agents.coder.effort max', 'orchestrator').reason, /ayarı değişsin mi\? agents\.coder\.effort max/);
   assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
