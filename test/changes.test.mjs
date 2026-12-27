@@ -4,7 +4,7 @@ import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { changedSince, snapshot } from '../scripts/changes.mjs';
-import { currentBranch, defaultBranch, fileAt, locate } from '../scripts/git.mjs';
+import { currentBranch, defaultBranch, fileAt, locate, pushesByName } from '../scripts/git.mjs';
 import { folder, workcopy } from './support.mjs';
 
 /** A repository with one commit. */
@@ -50,6 +50,45 @@ test('a change that was taken back is no change', (t) => {
   assert.deepEqual(changedSince(root, before, 'master'), {});
   commit('restored');
   assert.deepEqual(changedSince(root, before, 'master'), {});
+});
+
+test('files that a lost commit had brought are changes too', (t) => {
+  const home = folder(t);
+  const origin = repository(join(home, 'origin'));
+  origin.put('AGENTS.md', 'rules\n');
+  origin.commit('rules');
+  origin.run('clone', '-q', origin.root, join(home, 'clone'));
+  const { root, git, put, commit } = workcopy(join(home, 'clone'));
+  // The commit that is taken back may even be part of the default branch.
+  const before = snapshot(root);
+  git('reset', '-q', '--hard', 'HEAD~1');
+  assert.deepEqual(changedSince(root, before, 'master'), { 'AGENTS.md': 'deleted' });
+  git('reset', '-q', '--hard', 'origin/master');
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+  // Another branch, whose commits are older than the role.
+  git('switch', '-q', '-c', 'other', 'HEAD~1');
+  put('c.txt', 'old\n');
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'old'], { cwd: root, env: { ...process.env, GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z', GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z' } });
+  git('switch', '-q', 'master');
+  const later = snapshot(root);
+  git('reset', '-q', '--hard', 'other');
+  assert.deepEqual(changedSince(root, later, 'master'), { 'AGENTS.md': 'deleted', 'c.txt': 'new' });
+  // A branch without any commit has lost all of them.
+  git('update-ref', '-d', 'HEAD');
+  git('rm', '-rq', '--cached', '.');
+  for (const name of ['a.txt', 'b.txt', 'c.txt']) rmSync(join(root, name));
+  assert.deepEqual(changedSince(root, later, 'master'), { 'a.txt': 'deleted', 'b.txt': 'deleted', 'AGENTS.md': 'deleted' });
+  // Own commits on top of a newer default branch are the same work.
+  git('switch', '-q', '-C', 'feature', '--discard-changes', 'origin/master');
+  put('a.txt', 'feature\n');
+  commit('feature');
+  const own = snapshot(root);
+  origin.put('.github/ci.yml', 'x');
+  origin.commit('master moved on');
+  git('fetch', '-q', 'origin');
+  git('rebase', '-q', 'origin/master');
+  assert.deepEqual(changedSince(root, own, 'master'), {});
 });
 
 test('a rename counts as two changed files', (t) => {
@@ -123,6 +162,34 @@ test('finds the working copy, its shared data and its branch, also in a worktree
   assert.equal(currentBranch(locate(root)), null);
   assert.equal(locate(home), null);
   assert.equal(locate(join(home, 'missing')), null);
+});
+
+test('knows whether Git pushes a branch to the one of the same name', (t) => {
+  const home = folder(t);
+  const { root, git } = repository(join(home, 'work'));
+  git('init', '-q', '--bare', '-b', 'master', join(home, 'origin'));
+  git('remote', 'add', 'origin', join(home, 'origin'));
+  git('push', '-q', '-u', 'origin', 'HEAD:refs/heads/master');
+  git('switch', '-q', '-c', 'feature', '--track', 'origin/master');
+  /** The branches that a push from here would change, as Git itself says. */
+  const reached = (...args) => {
+    try {
+      return git('push', '--porcelain', '--dry-run', ...args).split('\n').flatMap((line) => /:(refs\/heads\/\S+)/.exec(line)?.[1] ?? []);
+    } catch {
+      return [];
+    }
+  };
+  const cases = [[[], true], [['push.default', 'simple'], true], [['push.default', 'current'], true], [['push.default', 'nothing'], true], [['push.default', 'upstream'], false],
+    [['push.default', 'tracking'], false], [['push.default', 'matching'], false], [['remote.origin.push', 'refs/heads/feature:refs/heads/master'], false], [['remote.origin.mirror', 'true'], false]];
+  for (const [setting, wanted] of cases) {
+    if (setting.length) git('config', ...setting);
+    assert.equal(pushesByName(root), wanted, setting.join(' '));
+    if (wanted) for (const args of [[], ['origin'], ['origin', 'HEAD'], ['origin', 'feature']]) assert.deepEqual(reached(...args).filter((name) => name !== 'refs/heads/feature'), [], `${setting.join(' ')}: ${args.join(' ')}`);
+    else assert.ok([[], ['origin'], ['origin', 'feature']].some((args) => reached(...args).includes('refs/heads/master')), setting.join(' '));
+    if (setting.length) git('config', '--unset', setting[0]);
+  }
+  writeFileSync(join(root, '.git', 'config'), '[broken');
+  assert.equal(pushesByName(root), false);
 });
 
 test('knows the default branch and reads files from it, not from the working copy', (t) => {

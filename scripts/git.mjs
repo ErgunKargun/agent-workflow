@@ -53,6 +53,13 @@ export function currentBranch({ gitDir }) {
   }
 }
 
+/** Whether Git sends a branch to the one of the same name when a push does not say where to. Settings that cannot be read are no yes. */
+export function pushesByName(root) {
+  const entries = git(root, ['config', '--list', '-z'])?.split('\0').map((entry) => entry.split('\n'));
+  if (!entries || entries.some(([key]) => /^remote\..+\.(push|mirror)$/.test(key))) return false;
+  return ['simple', 'current', 'nothing'].includes(entries.findLast(([key]) => key === 'push.default')?.[1] ?? 'simple');
+}
+
 /**
  * The default branch of "origin" and its newest commit known here.
  * @param online asks GitHub first and fetches what is new; without it only local data is used

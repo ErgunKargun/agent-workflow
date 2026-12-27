@@ -28,17 +28,17 @@ function committed(root, commit, paths) {
 
 /**
  * What a working copy looks like now: the commit and every file that differs from it.
- * @returns {{ head: string | null, at: number, dirty: Record<string, string | null> } | null} null when it cannot be read
+ * @returns {{ head: string | null, dirty: Record<string, string | null> } | null} null when it cannot be read
  */
-export function snapshot(root, now = Date.now()) {
+export function snapshot(root) {
   const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   if (status === null) return null;
   const dirty = fingerprints(root, status.split('\0').filter(Boolean).map((entry) => entry.slice(3)));
-  return dirty && { head: git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])?.trim() ?? null, at: now, dirty };
+  return dirty && { head: git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])?.trim() ?? null, dirty };
 }
 
 /**
- * Files whose content differs from the snapshot because of new commits or uncommitted changes.
+ * Files whose content differs from the snapshot because of new commits, lost commits or uncommitted changes.
  * Commits that came in from the default branch do not count; files settled by hand during such a merge do.
  * @returns {Record<string, 'new' | 'deleted' | 'changed'> | null} null when it cannot be read
  */
@@ -47,12 +47,12 @@ export function changedSince(root, before, defaultBranch) {
   if (!now) return null;
   const base = `refs/remotes/origin/${defaultBranch}`;
   const known = defaultBranch && git(root, ['rev-parse', '--verify', '--quiet', base]) !== null;
-  const commits = now.head === null || now.head === before.head ? '' : git(root, [
-    'log', '-c', '-z', '--format=', '--name-only', '--no-renames', `--since=${new Date(before.at - 1000).toISOString()}`,
-    before.head ? `${before.head}..HEAD` : 'HEAD', ...(known ? ['--not', base] : []),
-  ]);
-  if (commits === null) return null;
-  const paths = [...new Set([...commits.split('\0').map((path) => path.replace(/^\n+/, '')).filter(Boolean), ...Object.keys(before.dirty), ...Object.keys(now.dirty)])];
+  /** Files that the commits up to one of two states touched and those up to the other did not. */
+  const touched = (to, from, ...more) => (to === null || to === from ? '' : git(root, ['log', '-c', '-z', '--format=', '--name-only', '--no-renames', from ? `${from}..${to}` : to, ...more]));
+  // After a reset or on another branch commits are missing as well. Those of the default branch are no exception then.
+  const commits = [touched(now.head, before.head, ...(known ? ['--not', base] : [])), touched(before.head, now.head)];
+  if (commits.includes(null)) return null;
+  const paths = [...new Set([...commits.join('\0').split('\0').map((path) => path.replace(/^\n+/, '')).filter(Boolean), ...Object.keys(before.dirty), ...Object.keys(now.dirty)])];
   const [was, is] = [[before, 'was'], [now, 'is']].map(([{ head, dirty }]) => {
     const clean = committed(root, head, paths.filter((path) => !Object.hasOwn(dirty, path)));
     return clean && { ...clean, ...dirty };

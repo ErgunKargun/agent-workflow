@@ -98,7 +98,7 @@ async function runRole(role) {
   const { model, effort } = settings;
   const on = focusOf(project, session);
   const { work, portfolio } = on;
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on }), model, effort };
+  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on, config }), model, effort };
   /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
   const record = async (now) => {
     saveRun(folder, now);

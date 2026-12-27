@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const WINDOWS = process.platform === 'win32';
 const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
@@ -17,19 +18,25 @@ export function find(name, env = process.env) {
 /** The variables of this computer without its keys, for a program that needs none of them. */
 export const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/token|secret|password|credential|api_?key/i.test(name)));
 
-/** Ends a program together with everything it started. */
-function end(child) {
-  if (WINDOWS) return spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
-  const signal = (name) => { try { process.kill(-child.pid, name); } catch { /* It is gone already. */ } };
-  signal('SIGTERM');
-  setTimeout(signal, 3_000, 'SIGKILL').unref();
+/** Ends a program together with everything it started and waits until all of it is gone. */
+async function end(child) {
+  if (WINDOWS) return void spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+  const signal = (name) => { try { return process.kill(-child.pid, name); } catch { return false; /* It is gone already. */ } };
+  for (const name of ['SIGTERM', 'SIGKILL']) {
+    signal(name);
+    for (let i = 0; i < 30 && signal(0); i++) await sleep(100);
+  }
 }
 
 /** What runs at the moment. Each leads a group of its own, so it would go on when this program is stopped. */
 const running = new Set();
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-function stop() {
-  running.forEach(end);
+let stopping = false;
+/** Until everything is gone this program neither goes on with a result nor starts anything. */
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  await Promise.all([...running].map(end));
   process.exit(130);
 }
 function keep(child) {
@@ -42,7 +49,7 @@ function release(child) {
 }
 
 /**
- * Runs a program and waits for it. It never throws because of the program itself.
+ * Runs a program and waits for it. It never throws because of the program itself. When the time is over, everything it started is gone too.
  * @returns {Promise<{ code: number | null, stdout: string, stderr: string, timedOut: boolean, missing: boolean }>}
  */
 export function run(name, args, { cwd, input = '', timeoutMs, env = process.env } = {}) {
@@ -53,13 +60,17 @@ export function run(name, args, { cwd, input = '', timeoutMs, env = process.env 
   const script = WINDOWS && /\.(cmd|bat)$/i.test(program);
   if (script && args.some((arg) => !/^[\w.,:=@*/\\[\]-]+$/.test(arg))) throw new Error(`Bu argüman Windows'ta güvenle aktarılamaz: ${args.join(' ')}`);
   return new Promise((resolve) => {
+    if (stopping) return;
     // On other systems the program leads its own group, so that ending the group ends all of it.
     // The shell gets one line, which is what Node makes of the arguments anyway. Handed over apart they make it print a warning.
     const child = spawn(script ? [`"${program}"`, ...args].join(' ') : program, script ? [] : args, { cwd, env, shell: script, windowsHide: true, detached: !WINDOWS });
     keep(child);
-    const timer = timeoutMs && setTimeout(() => { result.timedOut = true; end(child); }, timeoutMs);
-    const finish = (code) => {
+    let ended;
+    const timer = timeoutMs && setTimeout(() => { result.timedOut = true; ended = end(child); }, timeoutMs);
+    const finish = async (code) => {
       clearTimeout(timer);
+      await ended;
+      if (stopping) return;
       release(child);
       resolve({ ...result, code });
     };

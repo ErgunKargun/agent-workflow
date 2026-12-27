@@ -8,9 +8,9 @@ import { instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
 import { showCard, takeAnswer } from './cards.mjs';
 import { defaults, ROLES, values } from './config.mjs';
-import { currentBranch, locate } from './git.mjs';
+import { currentBranch, locate, pushesByName } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, settingsFor, writtenFiles } from './policy.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, settingsFor, writtenFiles } from './policy.mjs';
 import { focusOf, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, goOn, inspect, news, readRun, readRuns, saveRun, tokensOf } from './runs.mjs';
 import { skillProblem, skillsOf } from './skills.mjs';
@@ -70,7 +70,7 @@ function workplace(project, input) {
 }
 
 /** A role that starts now, for what its session works on. */
-const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, ...focusOf(project, input.session_id) });
+const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, ...focusOf(project, input.session_id), config: project.config });
 
 /** Saves a run and shows it in the work item. When GitHub is away, the next command that reads the item catches up. */
 async function record(project, run) {
@@ -200,7 +200,8 @@ const handlers = {
         const refused = checkStart(await readStart(project, input.session_id, place, role));
         if (refused?.decision === 'deny') return stop(refused.reason);
       }
-      run = { ...(known.endedAt ? goOn(known) : known), ...used };
+      const going = known.endedAt ? goOn(known, config) : known;
+      run = { ...going, ...used, ...limitsOf(config, going) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
         const wrong = checkModel({ config, role, ...used });
@@ -221,7 +222,8 @@ const handlers = {
       const reason = checkFile(mine, input, role, file, run?.portfolio);
       if (reason) return deny(reason);
     }
-    const decision = SHELL_TOOLS.includes(tool) ? checkCommand({ config, role, text: call.command ?? '', branch: currentBranch(place), defaultBranch: project.defaultBranch, portfolio: run?.portfolio }) : null;
+    const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), byName: /\bpush\b/.test(text) && pushesByName(place.root), defaultBranch: project.defaultBranch, portfolio: run?.portfolio });
     if (decision) return decide(decision);
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);

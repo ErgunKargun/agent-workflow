@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { defaults } from '../scripts/config.mjs';
 import { branchName } from '../scripts/flow.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { DESCRIPTION, documents, DONE, item, land, MAIN, onItem } from './support.mjs';
@@ -236,14 +237,14 @@ test('the unfinished role of another session stops resume', (t) => {
   running(Date.now() - 40 * 60_000);
   ok('resume 12');
   running(Date.now() - 5 * 60_000, { id: 'mine' });
-  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12 }));
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12, config: defaults }));
   ok('resume 12');
 });
 
 test('the branch never changes under a role that is still writing', (t) => {
   const it = onItem(t);
   const { work, github, ok, fails, branch, session } = it;
-  const running = (id, role, more) => saveRun(join(work.root, '.git', 'agentic'), { ...begin({ id, role, session: 's2', root: work.root }), ...more });
+  const running = (id, role, more) => saveRun(join(work.root, '.git', 'agentic'), { ...begin({ id, role, session: 's2', root: work.root, config: defaults }), ...more });
   ok('start 12');
   ok('pr 12', { input: DESCRIPTION });
   const mine = branch();

@@ -22,8 +22,8 @@ export function requireClean(root) {
 }
 
 /** Stops when a role is still writing in this copy. Whatever it commits would land on the branch that comes next. */
-export function requireIdle({ root, folder, config }) {
-  const writer = writerIn(config, readRuns(folder), root, Date.now());
+export function requireIdle({ root, folder }) {
+  const writer = writerIn(readRuns(folder), root, Date.now());
   if (writer) throw new Error(`${writer.role} bu kopyada hâlâ çalışıyor görünüyor (${writer.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
 }
 

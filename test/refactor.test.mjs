@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { defaults } from '../scripts/config.mjs';
 import { linkOf } from '../scripts/record.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { contextOf, DESCRIPTION, land, MAIN, onItem } from './support.mjs';
@@ -62,7 +63,7 @@ test('a refactoring gets a branch of its own', (t) => {
   fails('refactor start', /commit edilmemiş değişiklikler var: src\/half\.js/);
   rmSync(join(work.root, 'src/half.js'));
   // Somebody else's role is at work in this copy.
-  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's2', root: work.root }));
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's2', root: work.root, config: defaults }));
   fails('refactor start', /coder bu kopyada hâlâ çalışıyor.*aw runs end a1/);
   assert.deepEqual([branch(), session().refactor, session().work], ['master', undefined, 12]);
   ok('runs end a1');
