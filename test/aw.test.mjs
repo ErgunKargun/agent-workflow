@@ -3,12 +3,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { repositoryOf } from '../scripts/github.mjs';
 import { readSession, saveSession } from '../scripts/project.mjs';
 import { begin, readRuns, saveRun } from '../scripts/runs.mjs';
-import { clone, CONFIG, folder, standIns, workcopy } from './support.mjs';
+import { alive, clone, CONFIG, folder, standIns, waitFor, workcopy } from './support.mjs';
 
 const AW = fileURLToPath(new URL('../scripts/aw.mjs', import.meta.url));
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
@@ -219,15 +218,13 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
   const child = spawn(process.execPath, [AW, 'run', 'reviewer'], { cwd: work.root, env });
   child.stdin.end('x');
   const closed = new Promise((resolve) => child.on('close', resolve));
-  const waitFor = async (ready) => { for (let i = 0; i < 100 && !ready(); i++) await sleep(100); assert.ok(ready()); };
   await waitFor(() => existsSync(join(work.root, 'pid')));
   assert.equal(runs()[0].endedAt, null);
   child.kill('SIGTERM');
   await closed;
   assert.match(runs()[0].problem, /durduruldu/);
   assert.ok(runs()[0].endedAt);
-  const alive = () => { try { process.kill(Number(readFileSync(join(work.root, 'pid'), 'utf8')), 0); return true; } catch { return false; } };
-  await waitFor(() => !alive());
+  await waitFor(() => !alive(readFileSync(join(work.root, 'pid'), 'utf8')));
 });
 
 test('a record that was left open can be closed by hand', (t) => {

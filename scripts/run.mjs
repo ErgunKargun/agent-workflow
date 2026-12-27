@@ -22,6 +22,22 @@ function end(child) {
   setTimeout(signal, 3_000, 'SIGKILL').unref();
 }
 
+/** What runs at the moment. Each leads a group of its own, so it would go on when this program is stopped. */
+const running = new Set();
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+function stop() {
+  running.forEach(end);
+  process.exit(130);
+}
+function keep(child) {
+  if (!running.size) SIGNALS.forEach((signal) => process.on(signal, stop));
+  running.add(child);
+}
+function release(child) {
+  running.delete(child);
+  if (!running.size) SIGNALS.forEach((signal) => process.off(signal, stop));
+}
+
 /**
  * Runs a program and waits for it. It never throws because of the program itself.
  * @returns {Promise<{ code: number | null, stdout: string, stderr: string, timedOut: boolean, missing: boolean }>}
@@ -36,13 +52,11 @@ export function run(name, args, { cwd, input = '', timeoutMs, env = process.env 
   return new Promise((resolve) => {
     // On other systems the program leads its own group, so that ending the group ends all of it.
     const child = spawn(script ? `"${program}"` : program, args, { cwd, env, shell: script, windowsHide: true, detached: !WINDOWS });
-    const stop = () => { end(child); process.exit(130); };
-    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-    signals.forEach((signal) => process.on(signal, stop));
+    keep(child);
     const timer = timeoutMs && setTimeout(() => { result.timedOut = true; end(child); }, timeoutMs);
     const finish = (code) => {
       clearTimeout(timer);
-      signals.forEach((signal) => process.off(signal, stop));
+      release(child);
       resolve({ ...result, code });
     };
     for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (text) => { result[stream] += text; });

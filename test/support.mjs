@@ -1,8 +1,10 @@
 /** What several tests need: throwaway projects and stand-ins for the programs the workflow calls. */
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 export const CONFIG = '.agentic/config.json';
@@ -12,6 +14,21 @@ export function folder(t) {
   const path = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw test ')));
   t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
   return path;
+}
+
+/** Waits until something is so, for ten seconds at most. */
+export async function waitFor(ready) {
+  for (let i = 0; i < 100 && !ready(); i++) await sleep(100);
+  assert.ok(ready());
+}
+
+/** Whether the program with this number still runs. */
+export function alive(pid) {
+  try {
+    return process.kill(Number(pid), 0);
+  } catch {
+    return false;
+  }
 }
 
 export function workcopy(root) {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { codexProblems, runCodex } from '../scripts/codex.mjs';
 import { find, run } from '../scripts/run.mjs';
-import { folder, standIns } from './support.mjs';
+import { alive, folder, standIns, waitFor } from './support.mjs';
 
 /** Lets this process find a stand-in for Codex. */
 function fake(t, plan) {
@@ -88,10 +88,21 @@ test('a turn that failed or never ended is a problem', async (t) => {
 test('when the time is over the program ends with everything it started', async (t) => {
   const home = fake(t, (f) => ({ hang: join(f, 'pid') }));
   assert.match((await ask({ timeoutMs: 1_500 })).problem, /süresi doldu/);
-  const pid = Number(readFileSync(join(home, 'pid'), 'utf8'));
-  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  for (let i = 0; i < 50 && alive(); i++) await sleep(100);
-  assert.equal(alive(), false);
+  await waitFor(() => !alive(readFileSync(join(home, 'pid'), 'utf8')));
+});
+
+test('a program that is stopped ends everything it runs at that moment', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {
+  const place = folder(t);
+  const long = 'require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)';
+  const all = `import { run } from ${JSON.stringify(new URL('../scripts/run.mjs', import.meta.url).href)};
+    await Promise.all(['a', 'b', 'c'].map((name) => run(process.execPath, ['-e', ${JSON.stringify(long)}, name])));`;
+  const program = spawn(process.execPath, ['--input-type=module', '-e', all], { cwd: place });
+  const closed = new Promise((resolve) => program.on('close', resolve));
+  const pids = () => ['a', 'b', 'c'].map((name) => existsSync(join(place, name)) && readFileSync(join(place, name), 'utf8'));
+  await waitFor(() => pids().every(Boolean));
+  program.kill('SIGTERM');
+  assert.equal(await closed, 130);
+  await waitFor(() => !pids().some(alive));
 });
 
 test('a program that does not read its input is no error by itself', async () => {
