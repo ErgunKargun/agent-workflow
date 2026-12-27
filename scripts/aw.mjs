@@ -13,7 +13,8 @@ import * as items from './items.mjs';
 import { checkRun, checkStart } from './policy.mjs';
 import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
-import { begin, inspect, readRun, readRuns, saveRun } from './runs.mjs';
+import { unlessDone } from './run.mjs';
+import { begin, claim, inspect, readRun, readRuns, saveRun } from './runs.mjs';
 import { syncRuns } from './work.mjs';
 
 const USAGE = `Kullanım:
@@ -81,19 +82,19 @@ async function runRole(role) {
   const settings = config.agents[role];
   const { model, effort } = settings;
   const { work, small } = readSession(project, session) ?? {};
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, config }), model, effort };
+  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, config }), model, effort };
+  const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
+  run = await claim(folder, run);
   /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
   const record = async (now) => {
     saveRun(folder, now);
     if (work) await syncRuns(project, work).catch((error) => console.error(error.message));
   };
   await record(run);
-  const stopped = () => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' });
-  process.once('exit', stopped);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
   const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, settings)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
   const problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
-  process.off('exit', stopped);
+  done();
   const endedAt = Date.now();
   const { tokens = null } = answer;
   await record({ ...run, endedAt, problem, tokens, told: true });

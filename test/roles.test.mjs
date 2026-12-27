@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { defaults } from '../scripts/project.mjs';
+import { begin, saveRun } from '../scripts/runs.mjs';
 import { contextOf, hooked, item, MAIN } from './support.mjs';
 
 test('a role on another model is stopped, and the main session hears of it once', (t) => {
@@ -104,6 +106,34 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   hook('StopFailure', { ...role('security'), error: 'overloaded' });
   assert.match(uses('security', 'Read', { file_path: '/x' }).permissionDecisionReason, /yeniden başlatılmalı/);
   assert.ok(github.read().issues.length);
+});
+
+test('a role that goes on after its end stands behind whoever started to write meanwhile', (t) => {
+  const { hook, role, uses, prepare, runs } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  prepare();
+  for (const who of ['coder', 'devops']) hook('SubagentStart', role(who));
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }), undefined);
+  assert.match(uses('devops', 'Read', { file_path: '/x' }).permissionDecisionReason, /coder/);
+  hook('SubagentStop', role('coder'));
+  const second = { agent_id: 'second' }; // One that was refused is started anew.
+  hook('SubagentStart', role('devops', second));
+  assert.match(uses('coder', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
+  assert.equal(uses('devops', 'Read', { file_path: '/x' }, second), undefined);
+  hook('SubagentStop', role('devops', second));
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }), undefined);
+  assert.equal(runs().find((run) => run.role === 'coder').problem, null);
+});
+
+test('a role gets its place behind whoever writes already, whatever the time says there', (t) => {
+  const { work, hook, role, uses } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  const other = begin({ id: 'other', role: 'devops', session: 's2', root: work.root, config: defaults });
+  saveRun(join(work.root, '.git', 'agentic'), { ...other, startedAt: other.startedAt + 60_000 });
+  hook('SubagentStart', role('coder'));
+  assert.match(uses('coder', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
+  // The start of this one was not reported.
+  assert.match(uses('tester', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
 });
 
 test('in a small job the coder writes the acceptance tests as well', (t) => {
