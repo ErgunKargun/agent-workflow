@@ -152,7 +152,7 @@ proje/                              sistemin kurulduğu depo
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
 | Rol biter | Yetkisi dışında bir dosya değiştiyse veya arka planda başlattığı komut sürüyorsa rolü en çok iki kez düzeltmeye gönderir, düzelmezse sonucu reddeder. API hatasıyla duran rolün hatasını olduğu gibi bildirir. Süre, model, efor ve varsa token sayısını kaydeder |
 
-Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar.
+Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Rol önce yerini ayırır, dosyaların hâline ondan sonra bakar; aynı anda başlayan iki yazan rolden yalnızca ilk yer ayıran çalışır. Codex bitince arkada bıraktığı programlar da kapatılır. Linux'ta kendini ayıran programı da Codex'in korumalı alanı kapatır (Codex 0.180.0 ile denendi). macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir; bunlar kapatılmaz.
 
 Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
 

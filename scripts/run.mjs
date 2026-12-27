@@ -31,6 +31,7 @@ async function end(child) {
 /** What runs at the moment. Each leads a group of its own, so it would go on when this program is stopped. */
 const running = new Set();
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+let holds = 0;
 let stopping = false;
 /** Until everything is gone this program neither goes on with a result nor starts anything. */
 async function stop() {
@@ -39,17 +40,29 @@ async function stop() {
   await Promise.all([...running].map(end));
   process.exit(130);
 }
+const hold = () => { if (!holds++) SIGNALS.forEach((signal) => process.on(signal, stop)); };
+const letGo = () => { if (!--holds) SIGNALS.forEach((signal) => process.off(signal, stop)); };
 function keep(child) {
-  if (!running.size) SIGNALS.forEach((signal) => process.on(signal, stop));
+  hold();
   running.add(child);
 }
-function release(child) {
-  running.delete(child);
-  if (!running.size) SIGNALS.forEach((signal) => process.off(signal, stop));
+const release = (child) => { if (running.delete(child)) letGo(); };
+
+/**
+ * Does something when this program ends or is stopped before its work is done.
+ * @returns what to call when it is done
+ */
+export function unlessDone(action) {
+  hold();
+  process.once('exit', action);
+  return () => {
+    process.off('exit', action);
+    letGo();
+  };
 }
 
 /**
- * Runs a program and waits for it. It never throws because of the program itself. When the time is over, everything it started is gone too.
+ * Runs a program and waits for it. It never throws because of the program itself. Afterwards everything it started is gone too, unless that left its group.
  * @returns {Promise<{ code: number | null, stdout: string, stderr: string, timedOut: boolean, missing: boolean }>}
  */
 export function run(name, args, { cwd, input = '', timeoutMs, env = process.env } = {}) {
@@ -69,7 +82,9 @@ export function run(name, args, { cwd, input = '', timeoutMs, env = process.env 
     const timer = timeoutMs && setTimeout(() => { result.timedOut = true; ended = end(child); }, timeoutMs);
     const finish = async (code) => {
       clearTimeout(timer);
-      await ended;
+      // What it left running could still change files. Only Git may keep the program that holds its passwords.
+      // Windows does not say any more what belonged to a program that is gone.
+      await (ended ?? (WINDOWS || name === 'git' ? null : end(child)));
       if (stopping) return;
       release(child);
       resolve({ ...result, code });

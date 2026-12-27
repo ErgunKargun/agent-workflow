@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
 import { checkChanges, limitsOf } from './policy.mjs';
-import { readFolder, readJson, writeJson } from './store.mjs';
+import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
 export const readRun = (folder, id) => readJson(file(folder, id));
@@ -11,7 +11,7 @@ export const readRuns = (folder) => readFolder(join(folder, 'runs'));
 export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 
 /**
- * A role that starts now, together with what the settings allow it and the state of the files it finds.
+ * A role that starts now, together with what the settings allow it.
  * @param work the number of the work item it belongs to
  * @param small whether that item is a small job
  */
@@ -19,12 +19,29 @@ export function begin({ id, role, session, root, work = null, small = false, con
   const startedAt = Date.now();
   return {
     id, role, session, root, work, small, startedAt, endedAt: null, ...limitsOf(config, { role, small, startedAt }),
-    earlier: 0, model: null, effort: null, tokens: null, before: snapshot(root), corrections: 0, problem: null, told: false,
+    earlier: 0, model: null, effort: null, tokens: null, corrections: 0, problem: null, told: false,
   };
 }
 
 /** A role that had finished and goes on. Its time and its files are judged from here; `earlier` keeps the time it already used. */
 export const goOn = (run, config) => ({ ...begin({ ...run, config }), earlier: run.earlier + run.endedAt - run.startedAt, tokens: run.tokens });
+
+/**
+ * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
+ * @returns the run with that time and with the files it finds
+ */
+export async function claim(folder, run) {
+  const placed = await withLock(folder, 'runs', () => {
+    const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
+    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt };
+    saveRun(folder, it);
+    return it;
+  });
+  // What somebody else wrote until now does not belong to this run.
+  const ready = { ...placed, before: snapshot(run.root) };
+  saveRun(folder, ready);
+  return ready;
+}
 
 /** What a role used, added up from its transcript, or null when that cannot be read. A message can stand on several lines; the last one counts. */
 export function tokensOf(transcript) {
