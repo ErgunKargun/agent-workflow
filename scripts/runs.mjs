@@ -60,16 +60,29 @@ export function inspect(project, run, made) {
 const commandFile = (folder, id) => join(folder, 'commands', `${id.replace(/[^\w-]/g, '_')}.json`);
 export const saveCommand = (folder, command) => writeJson(commandFile(folder, command.id), command);
 
-/** Remembers the files a command finds that no role runs. Which files a program writes cannot be read from its command. */
-export function watch(project, { id, session, root, text }) {
+/**
+ * Remembers the files a command finds that no role runs. Which files a program writes cannot be read from its command.
+ * @param agent the helper that runs it, or null for the main session
+ */
+export function watch(project, { id, session, agent, root, text }) {
   const startedAt = Date.now();
-  saveCommand(project.folder, { id, session, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root) });
+  saveCommand(project.folder, { id, session, agent, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root) });
 }
 
-/** What the main session needs to know about the files that watched commands changed. Each command is looked at once. */
-export function settle(project, wanted) {
+/** Notes that a command goes on after its call. Without the name of its task nobody will hear when it ends. */
+export function keepWatching(project, id, task = null) {
+  const command = readJson(commandFile(project.folder, id));
+  if (command) saveCommand(project.folder, { ...command, open: true, task });
+}
+
+/**
+ * What the main session needs to know about the files that watched commands changed. Each change is told once.
+ * @param ended whether a command can change nothing more. Any other is looked at again from here on
+ */
+export function settle(project, wanted, ended = () => true) {
   return readFolder(join(project.folder, 'commands')).filter(wanted).flatMap((command) => {
-    rmSync(commandFile(project.folder, command.id), { force: true });
+    if (ended(command)) rmSync(commandFile(project.folder, command.id), { force: true });
+    else saveCommand(project.folder, { ...command, startedAt: Date.now(), before: snapshot(command.root) });
     if (command.problem) return [command.problem];
     const { problem } = inspect(project, command, command.startedAt);
     return problem ? [`\`${command.text}\` komutundan sonra: ${problem}`] : [];
