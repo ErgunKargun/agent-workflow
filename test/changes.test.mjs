@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { changedSince, snapshot } from '../scripts/changes.mjs';
+import { ANSWERS, answers } from '../scripts/answers.mjs';
+import { changedCopies, changedSince, snapshot } from '../scripts/changes.mjs';
 import { currentBranch, defaultBranch, fileAt, locate, pushSettings } from '../scripts/git.mjs';
 import { folder, workcopy } from './support.mjs';
 
@@ -198,12 +199,87 @@ test('a folder that took the place of a file', (t) => {
   assert.deepEqual(changedSince(root, mine, 'master'), { notes: 'deleted' });
 });
 
-test('another working copy of the project inside this one is judged by its own runs', (t) => {
-  const { root, git } = repository(folder(t));
-  git('worktree', 'add', '-q', '-b', 'other', join(root, 'copies', 'other'));
-  const before = snapshot(root);
-  writeFileSync(join(root, 'copies', 'other', 'a.txt'), 'two\n');
+test('ignored files count where a rule guards them, and what programs leave behind does not', (t) => {
+  const { root, put, commit } = repository(folder(t));
+  const guards = ['.claude/**', '.env*', '!.claude/agents/coder.md'];
+  put('.gitignore', '.claude/\n.env*\nnode_modules/\n*.log\n');
+  commit('ignored');
+  const all = ['.claude/settings.json', '.claude/skills/x/SKILL.md', '.claude/agents/coder.md', '.env', 'pkg/.env.local', 'node_modules/p/.env', 'node_modules/p/i.js', 'a.log'];
+  for (const path of all) put(path, 'one\n');
+  let before = snapshot(root, guards);
   assert.deepEqual(changedSince(root, before, 'master'), {});
+  for (const path of all) put(path, 'two\n');
+  put('.claude/hooks/new.mjs', 'x');
+  assert.deepEqual(changedSince(root, before, 'master'), { '.claude/hooks/new.mjs': 'new', '.claude/settings.json': 'changed', '.claude/skills/x/SKILL.md': 'changed', '.env': 'changed', 'pkg/.env.local': 'changed' });
+  // Without rules only what Git shows counts, as in the record of a run that an older version began.
+  assert.deepEqual(changedSince(root, { ...before, guards: undefined, hidden: undefined }, 'master'), {});
+  before = snapshot(root, guards);
+  for (const path of ['.claude', '.env', 'node_modules']) rmSync(join(root, path), { recursive: true });
+  assert.deepEqual(changedSince(root, before, 'master'), { '.claude/hooks/new.mjs': 'deleted', '.claude/settings.json': 'deleted', '.claude/skills/x/SKILL.md': 'deleted', '.env': 'deleted' });
+});
+
+test('what the user allowed for good is no change of the settings, everything else there is one', (t) => {
+  const { root, put, commit } = repository(folder(t));
+  const save = (settings) => put(ANSWERS, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  const allow = ['Bash(npm test:*)'];
+  for (const ignored of [false, true]) {
+    if (ignored) { put('.gitignore', `${ANSWERS}\n`); commit('ignored'); }
+    rmSync(join(root, '.claude'), { recursive: true, force: true });
+    const [none, change] = [snapshot(root, ['.claude/**']), (before) => changedSince(root, before, 'master')];
+    assert.deepEqual(answers(root).allowed, []);
+    save({ permissions: { allow, deny: [], additionalDirectories: ['/x'] } });
+    assert.deepEqual([change(none), answers(root).allowed], [{}, [...allow, '/x']]);
+    const before = snapshot(root, ['.claude/**']);
+    for (const other of [{ disableAllHooks: true }, { permissions: { allow, defaultMode: 'bypassPermissions' } }, '{"permissions":{"allow":"all"}}', 'broken']) {
+      save(other);
+      assert.deepEqual([change(none), change(before)], [{ [ANSWERS]: 'new' }, { [ANSWERS]: 'new' }], JSON.stringify(other));
+    }
+    const off = snapshot(root, ['.claude/**']);
+    save({ permissions: { allow } });
+    assert.deepEqual(change(off), { [ANSWERS]: 'deleted' });
+  }
+  // In a commit it is a file like any other.
+  commit('kept', '-f', ANSWERS);
+  const before = snapshot(root, ['.claude/**']);
+  save({ permissions: { allow: [...allow, 'Bash(ls:*)'] } });
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+  commit('changed');
+  assert.deepEqual(changedSince(root, before, 'master'), { [ANSWERS]: 'changed' });
+});
+
+test('other working copies of the project inside this one are looked at on their own', (t) => {
+  const { root, git, put, commit } = repository(join(folder(t), 'work'));
+  put('.gitignore', 'hidden/\n.env\n');
+  commit('ignored');
+  const [shown, hidden, late] = ['copies/shown', 'hidden/copy', 'copies/late'].map((path) => join(root, path));
+  for (const path of [shown, hidden]) git('worktree', 'add', '-q', '-b', basename(path), path);
+  put('hidden/copy/open.txt', 'work nobody has committed\n');
+  rmSync(join(hidden, 'b.txt'));
+  // One beside this folder is none of its business.
+  git('worktree', 'add', '-q', '-b', 'beside', `${root}-2`);
+  const before = snapshot(root, ['.env']);
+  const copies = (minutes = 1) => changedCopies(root, before, 'master', Date.now() + minutes * 60_000);
+  assert.deepEqual([changedSince(root, before, 'master'), copies()], [{}, { [shown]: {}, [hidden]: {} }]);
+  writeFileSync(join(shown, 'a.txt'), 'two\n');
+  put('hidden/copy/.env', 'KEY=1\n');
+  assert.deepEqual(copies(), { [shown]: { 'a.txt': 'changed' }, [hidden]: { '.env': 'new' } });
+  // One that was made meanwhile. Claude Code puts the ignored files of the user into it.
+  git('worktree', 'add', '-q', '-b', 'late', late);
+  put('copies/late/.env', 'KEY=1\n');
+  assert.deepEqual(copies()[late], {});
+  put('copies/late/c.txt', 'one\n');
+  assert.deepEqual(copies()[late], { 'c.txt': 'new' });
+  // Its commits count as well, unless they were there before.
+  workcopy(late).commit('from here');
+  assert.deepEqual([copies()[late], copies(-1)[late]['c.txt']], [{}, 'new']);
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+  // Of one that is gone only the work is missed that no commit has.
+  git('worktree', 'remove', '--force', shown);
+  rmSync(hidden, { recursive: true });
+  assert.deepEqual([copies()[shown], copies()[hidden]], [{}, { 'open.txt': 'deleted' }]);
+  // One that cannot be read proves nothing.
+  writeFileSync(join(root, '.git', 'worktrees', 'late', 'index'), 'broken');
+  assert.equal(copies()[late], null);
 });
 
 test('whether a file can be run and odd names are part of a change', { skip: process.platform === 'win32' && 'Windows knows neither' }, (t) => {

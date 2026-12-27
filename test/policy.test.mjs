@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
-import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, writtenFiles } from '../scripts/policy.mjs';
+import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, guardsOf, limitsOf, writtenFiles } from '../scripts/policy.mjs';
 
 const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
@@ -264,4 +264,15 @@ test('names the files that a command writes', () => {
 test('tools of a GitHub connector follow the same rules', () => {
   for (const [name, input] of [['mcp__github__merge_pull_request', {}], ['mcp__x_github__enable_pr_auto_merge', {}], ['mcp__github__push_files', {}], ['mcp__github__create_or_update_file', {}], ['mcp__github__pull_request_review_write', { event: 'APPROVE' }], ['mcp__github__actions_run_trigger', { method: 'run_workflow' }], ['mcp__github__create_release', {}], ['mcp__github__issue_write', { method: 'update', labels: [] }], ['mcp__github__update_issue', { labels: ['x'] }]]) assert.ok(checkTool(name, input), name);
   for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['mcp__github__issue_write', { method: 'create', labels: ['x'] }], ['mcp__github__issue_write', { method: 'update', state: 'closed' }], ['Read', {}]]) assert.equal(checkTool(name, input), null, name);
+});
+
+test('of the ignored files those count that hold secrets, steer agents or are closed to a role', () => {
+  const counts = (path, from = config) => allowed(guardsOf(from), path);
+  for (const path of ['.env', 'pkg/.env.local', 'CLAUDE.local.md', '.mcp.json', '.claude/settings.local.json', '.claude/agents/own.md', '.agentic/x', 'AGENTS.override.md']) assert.ok(counts(path), path);
+  // The plugin writes the role files itself, and programs leave the rest behind.
+  for (const path of ['.claude/agents/coder.md', 'node_modules/p/i.js', 'dist/a.js', 'a.log', 'src/a.js']) assert.ok(!counts(path), path);
+  // A project can close more to its roles.
+  const more = structuredClone(config);
+  more.agents.coder.write = ['**', '!secrets/**'];
+  assert.deepEqual([counts('secrets/key'), counts('secrets/key', more)], [false, true]);
 });

@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readlinkSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { ANSWERS, answers } from './answers.mjs';
 import { git, locate } from './git.mjs';
+import { allowed } from './globs.mjs';
+
+const hash = (text) => createHash('sha256').update(text).digest('hex');
 
 /** Whether Git watches if a file can be run. It does not on Windows and on some drives. */
 const watchesMode = (root) => git(root, ['config', '--type=bool', 'core.fileMode'])?.trim() !== 'false';
@@ -11,12 +15,10 @@ function nested(root, folder) {
   const [outer, place] = [locate(root), locate(folder)];
   if (!outer || !place) return undefined;
   if (place.root === outer.root) return null;
-  // Another working copy of this repository has roles and runs of its own.
-  if (place.common === outer.common) return 'copy';
-  const state = snapshot(place.root);
+  const state = look(place.root);
   if (!state) return undefined;
   // Without changes it is what the project keeps of it: a link to its commit.
-  return state.head && Object.keys(state.dirty).length === 0 ? `160000 ${state.head}` : createHash('sha256').update(JSON.stringify(state)).digest('hex');
+  return state.head && Object.keys(state.dirty).length === 0 ? `160000 ${state.head}` : hash(JSON.stringify(state));
 }
 
 /** Fingerprints of files in the working copy, as a commit would have them: their mode and the name of their content. A missing file has null. */
@@ -59,25 +61,59 @@ function committed(root, commit, paths) {
   return result;
 }
 
-/**
- * What a working copy looks like now: the commit and every file that differs from it.
- * @returns {{ head: string | null, dirty: Record<string, string | null> } | null} null when it cannot be read
- */
-export function snapshot(root) {
-  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none', '--no-renames']);
-  if (status === null) return null;
-  const dirty = fingerprints(root, status.split('\0').filter(Boolean).map((entry) => entry.slice(3)));
-  return dirty && { head: git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])?.trim() ?? null, dirty };
+/** The folders of the other working copies of this repository that lie inside of this one. Git shows each only as a folder, or not at all. */
+function copiesIn(root) {
+  if (!existsSync(join(locate(root)?.common ?? root, 'worktrees'))) return [];
+  const list = git(root, ['worktree', 'list', '--porcelain']);
+  return list && [...list.matchAll(/^worktree (.+)$/gm)].map(([, path]) => locate(path)?.root).filter((copy) => copy?.startsWith(root + sep));
+}
+
+/** The ignored files that the rules are about. Git names a folder that is ignored as a whole only by itself; what is in it is asked for when the rules are about that folder. */
+function guarded(root, ignored, guards) {
+  const folders = ignored.filter((path) => path.endsWith('/') && allowed(guards, `${path}x`));
+  const inside = folders.length ? git(root, ['--literal-pathspecs', 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', ...folders]) : '';
+  return inside === null ? null : [...ignored.filter((path) => !path.endsWith('/')), ...inside.split('\0').filter(Boolean)].filter((path) => allowed(guards, path));
 }
 
 /**
- * Files whose content differs from the snapshot because of new commits, lost commits or uncommitted changes.
+ * What one working copy looks like now: the commit, every file that differs from it, and the ignored files that count.
+ * @param guards rules for those. What programs leave behind, such as packages, changes all the time. Without rules the copy is only a folder of another project
+ */
+function look(root, guards) {
+  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none', '--no-renames', ...(guards?.length ? ['--ignored=matching'] : [])]);
+  if (status === null) return null;
+  const entries = status.split('\0').filter(Boolean);
+  const paths = (wanted) => entries.filter((entry) => entry.startsWith('!! ') === wanted).map((entry) => entry.slice(3));
+  const copies = guards && entries.some((entry) => entry.endsWith('/')) ? copiesIn(root) : [];
+  const ignored = guarded(root, paths(true), guards);
+  if (!copies || !ignored) return null;
+  const settings = allowed(guards ?? [], ANSWERS);
+  const [dirty, hidden] = [paths(false), ignored].map((list) => fingerprints(root, list.filter((path) => !(settings && path === ANSWERS) && !copies.includes(resolve(root, path)))));
+  if (!dirty || !hidden) return null;
+  // Claude Code adds to the answers while a role works. The main session hears of them on another way.
+  const { rest } = settings ? answers(root) : {};
+  if (rest) hidden[ANSWERS] = hash(rest);
+  return { head: git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])?.trim() ?? null, dirty, hidden, guards };
+}
+
+/**
+ * What a working copy looks like now, together with the other copies of the project inside of it.
+ * @param guards rules for the ignored files that count, see guardsOf in policy.mjs
+ * @returns {{ head: string | null, dirty: Record<string, string | null>, hidden: Record<string, string>, copies: Record<string, object> } | null} null when it cannot be read
+ */
+export function snapshot(root, guards = []) {
+  const [own, copies] = [look(root, guards), copiesIn(root)];
+  return own && copies && { ...own, copies: Object.fromEntries(copies.map((copy) => [copy, look(copy, guards)])) };
+}
+
+/**
+ * Files of one working copy whose content differs from the snapshot because of new commits, lost commits or uncommitted changes.
  * Commits that came in from the default branch do not count; files settled by hand during such a merge do.
  * @param made with this time only what was written since then counts: a branch that was there before may be checked out
  * @returns {Record<string, 'new' | 'deleted' | 'changed'> | null} null when it cannot be read
  */
 export function changedSince(root, before, defaultBranch, made) {
-  const now = before && snapshot(root);
+  const now = before && look(root, before.guards ?? []);
   if (!now) return null;
   const base = `refs/remotes/origin/${defaultBranch}`;
   const known = defaultBranch && git(root, ['rev-parse', '--verify', '--quiet', base]) !== null;
@@ -87,12 +123,30 @@ export function changedSince(root, before, defaultBranch, made) {
   // After a reset or on another branch commits are missing as well. Those of the default branch are no exception then.
   const commits = made === undefined ? [touched(now.head, before.head, ...exceptions), touched(before.head, now.head)] : [touched(now.head, before.head, `--since=@${Math.floor(made / 1000)} +0000`, ...exceptions)];
   if (commits.includes(null)) return null;
-  const paths = [...new Set([...commits.join('\0').split('\0').map((path) => path.replace(/^\n+/, '')).filter(Boolean), ...Object.keys(before.dirty), ...Object.keys(now.dirty)])];
-  const [was, is] = [[before, 'was'], [now, 'is']].map(([{ head, dirty }]) => {
-    const clean = committed(root, head, paths.filter((path) => !Object.hasOwn(dirty, path)));
-    return clean && { ...clean, ...dirty };
+  const paths = [...new Set([...commits.join('\0').split('\0').map((path) => path.replace(/^\n+/, '')).filter(Boolean), ...[before, now].flatMap(({ dirty, hidden }) => Object.keys({ ...dirty, ...hidden }))])];
+  const [was, is] = [before, now].map(({ head, dirty, hidden }) => {
+    const found = { ...dirty, ...hidden };
+    const clean = committed(root, head, paths.filter((path) => !Object.hasOwn(found, path)));
+    return clean && { ...clean, ...found };
   });
   if (!was || !is) return null;
   const changed = paths.filter((path) => was[path] !== is[path]).sort();
   return Object.fromEntries(changed.map((path) => [path, was[path] === null ? 'new' : is[path] === null ? 'deleted' : 'changed']));
+}
+
+/**
+ * The same for the other copies of the project inside of this one, by their folders. Another session may work there, so commits that were made before count for nobody.
+ * @returns {Record<string, ReturnType<typeof changedSince>> | null}
+ */
+export function changedCopies(root, { copies, guards }, defaultBranch, made) {
+  const now = copiesIn(root);
+  if (!now) return null;
+  const changes = (copy) => {
+    // Claude Code brings ignored files of the user into a new copy, so those are nobody's change.
+    if (!Object.hasOwn(copies ?? {}, copy)) return changedSince(copy, { head: null, dirty: {}, guards: [] }, defaultBranch, made);
+    if (now.includes(copy)) return changedSince(copy, copies[copy], defaultBranch, made);
+    // Of one that is gone only the work is lost that no commit has.
+    return Object.fromEntries(Object.entries(copies[copy]?.dirty ?? {}).filter(([, print]) => print).map(([path]) => [path, 'deleted']));
+  };
+  return Object.fromEntries([...new Set([...Object.keys(copies ?? {}), ...now])].map((copy) => [copy, changes(copy)]));
 }

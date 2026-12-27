@@ -271,6 +271,69 @@ test('files a role changed without permission send it back twice, then its resul
   assert.match(runs()[0].problem, /src\/a\.js/);
 });
 
+test('neither Git\'s ignore rules nor another working copy hide what a role changed', (t) => {
+  const { work, hook, role, runs } = project(t);
+  work.put('.git/info/exclude', '.claude/settings.local.json\n.env\nnode_modules/\n');
+  const other = join(work.root, 'copies', 'other');
+  // The same goes for a command of the main session, also while it runs in the background.
+  const command = (event, more = {}) => hook(event, { ...MAIN, tool_name: 'Bash', tool_use_id: 'c1', tool_input: { command: 'node setup.js' }, ...more });
+  hook('SessionStart', { source: 'startup' });
+  command('PreToolUse');
+  work.put('.env', 'KEY=1\n');
+  assert.match(contextOf(command('PostToolUse', { tool_response: { backgroundTaskId: 'b1' } })), /: \.env \(yeni\)\./);
+  work.put('.env', 'KEY=2\n');
+  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /: \.env \(değişti\)\./);
+  hook('Stop', { background_tasks: [] });
+  work.git('worktree', 'add', '-q', '-b', 'other', other);
+  /** What a role hears at its end after it did this. */
+  const ends = (name, act, id = `id-${name}`) => { const who = role(name, { agent_id: id }); hook('SubagentStart', who); act(); return hook('SubagentStop', who)?.reason ?? ''; };
+  const settings = (value) => work.put('.claude/settings.local.json', JSON.stringify(value));
+  const allowed = { permissions: { allow: ['Bash(npm test:*)'] } };
+
+  assert.match(ends('security', () => settings({ disableAllHooks: true })), /: \.claude\/settings\.local\.json \(yeni\)\./);
+  settings(allowed);
+  assert.equal(hook('SubagentStop', role('security')), null);
+  // What programs leave behind and what the user allowed while the role worked is none of its business.
+  assert.equal(ends('tester', () => { work.put('node_modules/p/i.js', 'x'); settings({ permissions: { allow: [...allowed.permissions.allow, 'Bash(ls:*)'] } }); }), '');
+
+  assert.match(ends('analyst', () => work.put('copies/other/src/a.js', 'two\n')), /: copies\/other\/src\/a\.js \(değişti\)\./);
+  work.put('copies/other/src/a.js', 'one\n');
+  assert.equal(hook('SubagentStop', role('analyst')), null);
+  // There a role of another session may be at work.
+  const coder = (event) => hook(event, { ...role('coder'), agent_id: 'theirs', cwd: other }, { session: 's2' });
+  coder('SubagentStart');
+  assert.equal(ends('designer', () => work.put('copies/other/src/a.js', 'three\n')), '');
+  coder('SubagentStop');
+  assert.match(ends('security', () => work.put('copies/other/src/a.js', 'four\n'), 'late'), /copies\/other\/src\/a\.js/);
+  // One that cannot be read proves nothing.
+  writeFileSync(join(work.root, '.git', 'worktrees', 'other', 'index'), 'broken');
+  hook('SubagentStop', role('security', { agent_id: 'late' }));
+  assert.match(runs().find((run) => run.id === 'late').problem, /okunamadı/);
+});
+
+test('the main session hears once of what was allowed for good', (t) => {
+  const { work, hook } = project(t);
+  const allow = (...rules) => work.put('.claude/settings.local.json', JSON.stringify({ permissions: { allow: rules } }));
+  const next = (more) => contextOf(hook('UserPromptSubmit', { prompt: 'x' }, more));
+  allow('Bash(ls:*)');
+  hook('SessionStart', { source: 'startup' });
+  allow('Bash(ls:*)', 'Bash(npm test:*)', 'WebFetch');
+  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'x' } })), /eklendi: `Bash\(npm test:\*\)`, `WebFetch`\./);
+  assert.equal(next(), '');
+  allow('WebFetch');
+  assert.equal(next(), '');
+  // The temporary settings of the session stay as they are.
+  const place = { common: join(work.root, '.git') };
+  saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
+  allow('Read');
+  assert.match(next(), /eklendi: `Read`/);
+  const { allowed, ...session } = readSession(place, 's1');
+  assert.deepEqual(session.overrides, { agents: { coder: { effort: 'max' } } });
+  // Without a record of the start nobody can say what is new.
+  saveSession(place, session);
+  assert.equal(next(), '');
+});
+
 test('the report waits until the files are in order again', (t) => {
   const { work, hook, role, runs } = project(t);
   hook('SessionStart', { source: 'startup' });
