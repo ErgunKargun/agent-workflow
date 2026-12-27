@@ -36,6 +36,8 @@ async function hold(project, number, label, { title, text, isSame }) {
   if (known) return { number: known.number, url: known.html_url, found: true };
   if (!await unlessMissing(api('GET', `${path}/labels/${label.name}`, {}, options))) await api('POST', `${path}/labels`, label, options);
   const issue = await api('POST', `${path}/issues`, { title, body: `Work item: #${number}\n\n${text}\n\nBu kayıt açıkken sürüm çıkmaz.\n`, labels: [label.name] }, options);
+  // GitHub leaves a label out without a word when the user may not set it.
+  if (!issue.labels.some(({ name }) => name === label.name)) throw new Error(`Kayıt açıldı ama "${label.name}" etiketi konamadı, etiketsiz kayıt sürümü durdurmaz. Etiketi elle ekle: ${issue.html_url}`);
   return { number: issue.number, url: issue.html_url, found: false };
 }
 
