@@ -11,7 +11,7 @@
         "language": "tr",
         "groups": [
           { "group": "Kullanmak", "pages": ["index", "kurulum", "kullanim", "sorun-giderme"] },
-          { "group": "Ayrıntılar", "pages": ["ayarlar", "beceriler", "mimari", "sinirlar"] }
+          { "group": "Ayrıntılar", "pages": ["ayarlar", "beceriler", "mimari", "olcme", "dogrulama", "sinirlar"] }
         ]
       }
     ]

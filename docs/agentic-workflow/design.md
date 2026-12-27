@@ -478,7 +478,9 @@ Codex'te giriş yoksa başka modele geçilmez. Doküman için `docs-debt` Issue'
 
 ## 14. Değerlendirme ve kullanım
 
-**Rol değerlendirmeleri** `claude plugin eval` ile çalışan küçük senaryolardır. Örnekler: eksik istekte soru sorup dosyaya dokunmamak, bilerek konmuş hatayı bulmak, kapalı rolü başlatmamak. Codex rolleri için aynı ölçüyü küçük bir betik uygular. Sonuç model ve eforla birlikte `evals/results/` altında durur, böylece iki ayar karşılaştırılabilir. Kota harcadıkları için CI'da değil, rol veya model değişince elle çalıştırılırlar.
+**Rol değerlendirmeleri** `npm run evals -- <rol>` ile çalışır. Bütün roller aynı küçük işi yapar; bir rolün doğru sonucu, sıradaki rolün girdisidir. Sonucu başka bir model değil kod puanlar: coder görmediği kabul testleriyle, tester doğru ve bilerek bozulmuş kodla, reviewer bozulan yerlerle ölçülür. Orchestrator için dört an vardır ve oturum karar verdiği an biter. Claude ve Codex rolleri aynı ölçüyle çalışır. Sonuç; model, efor, rol metninin özeti, süre ve token sayısıyla `evals/results/` altında durur, böylece iki ayar karşılaştırılabilir. Kota harcadıkları için CI'da değil, rol veya model değişince elle çalıştırılırlar.
+
+`claude plugin eval` kullanılmaz: projede üretilen rol dosyalarını yüklemiyor, efor seçtirmiyor, kodla puanlayamıyor ve Codex rollerini çalıştırmıyor.
 
 | Rol | Ölçü |
 |---|---|
@@ -562,7 +564,6 @@ Henüz bilmediklerim ve olumsuz çıkarsa ne yapacağım:
 | GitHub'daki otomatik incelemenin modeli ve eforu | Codex ayarlarından sen bakarsın |
 | Mintlify Free planının kaç siteye izin verdiği | Tek site yayımlanır, diğer projelerin sayfaları depoda ve CI'da denetli kalır |
 | Bulut oturumunun production onayını API'den verip veremediği | Kanca engeller, sonuç raporda sınır olarak yazılır |
-| `claude plugin eval` komutunun hesabında çalışması | Aynı senaryolar `claude -p` çağıran küçük bir betikle çalışır |
 | Bilgisayarındaki `gh`, Node ve Codex sürümleri | `aw doctor` eksikleri kurulum adımıyla gösterir |
 
 ## 19. İsteğindeki bölümlerin yeri

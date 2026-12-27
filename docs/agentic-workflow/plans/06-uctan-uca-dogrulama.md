@@ -65,12 +65,13 @@ Bu yüzden iki sağlayıcıyı da aynı ölçüyle çalıştıran tek bir betik 
 
 ## Görev 3: ilk ölçüm ve metinler
 
-- [ ] Her Claude rolü varsayılan ayarıyla bir kez ölçülür. Codex rolleri ChatGPT girişi olan bir bilgisayarda ölçülür.
-- [ ] `docs/olcme.md` yazılır, tasarımın 14. bölümü güncellenir.
+- [x] Ölçüsü olan her Claude rolü varsayılan ayarıyla bir kez, yedi rolün hepsi küçük bir modelle bir kez ölçülür.
+- [ ] Codex rolleri (reviewer, documentation) ChatGPT girişi olan bir bilgisayarda ölçülür.
+- [x] `docs/olcme.md` yazılır, tasarımın 14. bölümü güncellenir.
 
 ## Görev 4: doğrulama raporu
 
-- [ ] `docs/dogrulama.md`: 15 senaryonun her biri için ne denendi, hangi parça gerçekti, ne eksik.
+- [x] `docs/dogrulama.md`: 15 senaryonun her biri için ne denendi, hangi parça gerçekti, ne eksik. Görev 5 ve 6 bittikçe tamamlanır.
 
 ## Görev 5: test deposu (seninle)
 

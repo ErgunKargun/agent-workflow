@@ -5,7 +5,7 @@
 İki boyda kurulur:
 
 - **Yalnızca birleştirme kapısı:** Claude yazar, Codex inceler, kapı birleştirir. Gerçek projelerde kullanılıyor.
-- **Rollerle:** buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir. Gerçek bir projede henüz baştan sona denenmedi; şimdilik yalnızca deneme projesine kur. Neyin eksik olduğu [Sınırlar](docs/sinirlar.md) sayfasında.
+- **Rollerle:** buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir. Gerçek bir projede henüz baştan sona denenmedi; şimdilik yalnızca deneme projesine kur. Neyin eksik olduğu [doğrulama raporunda](docs/dogrulama.md).
 
 ## Kurmak
 
@@ -34,7 +34,9 @@ Projede oturum aç ve isteğini yaz. "İşler ne durumda?", "12 numaradan devam 
 | [Ayarlar](docs/ayarlar.md) | Roller, modeller, denetimler, sürüm |
 | [Beceriler](docs/beceriler.md) | Üçüncü taraf beceriler ve inceleme sonuçları |
 | [Mimari](docs/mimari.md) | Parçalar ve kuralları kimin uyguladığı |
-| [Sınırlar](docs/sinirlar.md) | Denenmeyenler, yapılamayanlar, ileride değişebilecekler |
+| [Rolleri ölçmek](docs/olcme.md) | İki model veya eforu aynı işte karşılaştırmak |
+| [Doğrulama raporu](docs/dogrulama.md) | 15 senaryonun her birinde ne denendi, ne eksik |
+| [Sınırlar](docs/sinirlar.md) | Yapılamayanlar ve ileride değişebilecekler |
 
 Kararların nedenleri [tasarım belgesinde](docs/agentic-workflow/design.md).
 
@@ -46,4 +48,4 @@ Bağımlılık yoktur; Node 22 yeter.
 npm test
 ```
 
-Kurallar [AGENTS.md](AGENTS.md) dosyasındadır. Doküman sayfalarını `node scripts/aw.mjs docs` denetler.
+Kurallar [AGENTS.md](AGENTS.md) dosyasındadır. Doküman sayfalarını `node scripts/aw.mjs docs` denetler. Bir rolün metnini veya varsayılan modelini değiştirmeden önce [ölç](docs/olcme.md).

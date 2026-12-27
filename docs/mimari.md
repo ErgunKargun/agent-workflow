@@ -81,6 +81,7 @@ Kalıcı olan her şey GitHub'da olduğu için yarıda kalan iş başka bir bilg
 | `skills/` | Kurulum, PR döngüsü, sürüm ve refactor'ün adımları |
 | `templates/` | Projeye kopyalanan dosyalar |
 | `test/` | Testler. Yeni her koşulun testi vardır |
+| `evals/` | [Rolleri ölçen](olcme.md) iş, ölçütler ve sonuçlar. İçindeki hatalı kod bilerek hatalıdır |
 
 ## Başka bir model sağlayıcısı
 

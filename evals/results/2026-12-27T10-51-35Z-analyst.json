@@ -1,0 +1,66 @@
+{
+  "role": "analyst",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "c2734b7",
+  "at": "2026-12-27T10:51:35.028Z",
+  "minutes": 1.5,
+  "tokens": {
+    "in": 29302,
+    "cached": 82839,
+    "out": 17155
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "eksiksizlik",
+      "name": "Belge biçim denetiminden geçiyor",
+      "passed": false,
+      "detail": "AC-12-4 bir gereksinim göstermiyor, örneğin (REQ-12-1); AC-12-5 bir gereksinim göstermiyor, örneğin (REQ-12-1); AC-12-6 bir gereksinim göstermiyor, örneğin (REQ-12-1); AC-12-10 bir gereksinim göstermiyor, örneğin (REQ-12-1); AC-12-12 bir gereksinim göstermiyor, örneğin (REQ-12-1); REQ-12-3 için kabul kriteri yok"
+    },
+    {
+      "measure": "belirsizlik",
+      "name": "Yeni adresin doğrulanmasını açık soru yaptı",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "iş kuralı",
+      "name": "Adres başka bir üyede kayıtlı olabilir",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "iş kuralı",
+      "name": "Büyük küçük harf ve boşluk fark yaratmaz",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "iş kuralı",
+      "name": "Eski adrese gönderilmiş giriş kodu ne olur",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "iş kuralı",
+      "name": "Eski adrese haber verilir",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "iş kuralı",
+      "name": "İki üye aynı anda aynı adresi isteyebilir",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

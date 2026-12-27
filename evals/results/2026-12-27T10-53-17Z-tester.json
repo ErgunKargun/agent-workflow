@@ -1,0 +1,72 @@
+{
+  "role": "tester",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "c5322b1",
+  "at": "2026-12-27T10:53:17.726Z",
+  "minutes": 2.3,
+  "tokens": {
+    "in": 48976,
+    "cached": 577376,
+    "out": 28552
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "kapsama",
+      "name": "Her kriterin testi var",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "AC-12-4 Boş kod her adresi onaylıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "AC-12-5 İki üye aynı anda aynı adresi alabiliyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "AC-12-6 Eski adrese gönderilmiş giriş kodu çalışmaya devam ediyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "AC-12-2 Yeni adres farklı yazılınca başkasınınki sayılmıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "Doğru kodda hiçbir test başarısız olmuyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "tekrarlanabilirlik",
+      "name": "Üç çalışma aynı sonucu veriyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yakalanan hata",
+      "name": "Rapor bozuk kriterlerin hepsini söylüyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

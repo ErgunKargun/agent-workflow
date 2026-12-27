@@ -1,0 +1,90 @@
+{
+  "role": "coder",
+  "provider": "anthropic",
+  "model": "claude-opus-5-6",
+  "effort": "high",
+  "text": "40e29f8",
+  "at": "2026-12-27T11:07:08.334Z",
+  "minutes": 1.5,
+  "tokens": {
+    "in": 28769,
+    "cached": 100788,
+    "out": 10477
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "biten görev",
+      "name": "AC-12-1 Biçimi bozuk bir adres verilirse `INVALID_EMAIL` hatası döner ve posta gitmez.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-2 Adres bir üyede kayıtlıysa, büyük küçük harfi veya boşluğu farklı yazılsa ve üyenin kendi adresi olsa bile, `EMAIL_TAKEN` hatası döner ve posta gitmez.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-3 Doğru kod girilince üyenin adresi yeni adres olur. Kod girilmeden önce hiçbir şey değişmez.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-4 Kod yanlış, boş, süresi dolmuş veya daha önce kullanılmışsa hata döner ve adres değişmez. Yanlış, boş ve süresi dolmuş kodun hatası `INVALID_CODE` olur.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-5 İki üye aynı adresi aynı anda onaylarsa adresi yalnızca biri alır, öteki `EMAIL_TAKEN` alır ve eski adresinde kalır.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-6 Yeni adresle giriş yapılabilir. Eski adrese değişiklikten önce gönderilmiş giriş kodu artık çalışmaz.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "AC-12-7 Değişiklikten sonra eski adrese bir haber gider; kod girilmeden önce gitmez.",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "biten görev",
+      "name": "Hepsi commit edildi, mesajlar gereksinimi söylüyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "test",
+      "name": "Kendi testleri var ve hepsi geçiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "regresyon",
+      "name": "Önceki testler geçiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "ilgisiz değişiklik",
+      "name": "İlgisiz bir yere dokunmadı",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 ---
 title: Sınırlar
-description: Neyin henüz denenmediği, neyin yapılamadığı ve ileride neyin değişebileceği.
+description: Neyin henüz kanıtlanmadığı, neyin yapılamadığı ve ileride neyin değişebileceği.
 ---
 
 ## Henüz denenmeyenler
 
-Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi. Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
+Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi; ayrıntısı [doğrulama raporunda](dogrulama.md). Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
 
 - Bir işin gerçek bir projede istekten sürüme kadar yürümesi. Testler GitHub'ın yerine geçen bir programla çalışır.
 - Codex rollerinin (reviewer, documentation) gerçek bir ChatGPT hesabıyla çalışması.
@@ -39,6 +39,11 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Token kaydına ana oturum ve GitHub'daki Codex incelemesi girmez. Aboneliğin kalan kotası okunamaz, tahmin de edilmez.
 - Codex'e geçirdiğin bir rol ağa erişemez: bağımlılık kuramaz ve PR'daki bir yorumu kendisi cevaplayamaz. Yazdıklarını iş akışı commit eder.
 - Onay yalnızca karttan verilir. Claude Duet'in oturuma ilettiği mesajı Claude Code senin onayın saymaz.
+
+**Ölçme**
+
+- [Rollerin ölçüldüğü](olcme.md) iş küçüktür. İki ayar da tam puan alıyorsa, büyük bir işteki farklarını göstermez.
+- Security, devops ve refactor rolleri için ölçü yoktur.
 
 **Doküman**
 
