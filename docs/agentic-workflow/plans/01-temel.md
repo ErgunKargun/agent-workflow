@@ -30,20 +30,20 @@
 
 **Dosyalar:** `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.gitattributes`, `test/workflows.test.mjs`
 
-- [ ] Önce test yazılır: `every third-party action is pinned to a full commit`. `.github/workflows/` ve `templates/` içindeki her `uses:` satırında `ErgunKargun/agent-workflow` dışındaki action'lar 40 haneli commit taşır. Bugünkü `@v4` satırlarında başarısız olmalı.
-- [ ] `test` işi şu ortamlarda çalışır: Ubuntu (Node 22 ve 24), Windows (Node 24), macOS (Node 24). `actions/checkout` v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`, `actions/setup-node` v7.2.0 `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`.
-- [ ] `check` işi `if: always()` ile her durumda çalışır ve yalnızca `test` sonucu `success` ise geçer (durum 1).
-- [ ] `.gitattributes` içinde `* text=auto eol=lf` (durum 2). Dependabot, action'ları haftada bir tek PR'da toplar (durum 5).
-- [ ] `npm test` geçer, commit edilir. PR'ın CI sonucu dört ortamda yeşil olur.
+- [x] Önce test yazılır: `every third-party action is pinned to a full commit`. `.github/workflows/` ve `templates/` içindeki her `uses:` satırında `ErgunKargun/agent-workflow` dışındaki action'lar 40 haneli commit taşır. Bugünkü `@v4` satırlarında başarısız olmalı.
+- [x] `test` işi şu ortamlarda çalışır: Ubuntu (Node 22 ve 24), Windows (Node 24), macOS (Node 24). `actions/checkout` v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`, `actions/setup-node` v7.2.0 `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`.
+- [x] `check` işi `if: always()` ile her durumda çalışır ve yalnızca `test` sonucu `success` ise geçer (durum 1).
+- [x] `.gitattributes` içinde `* text=auto eol=lf` (durum 2). Dependabot, action'ları haftada bir tek PR'da toplar (durum 5).
+- [x] `npm test` geçer, commit edilir. PR'ın CI sonucu dört ortamda yeşil olur.
 
 ## Görev 2: `master` kuralı
 
 **Dosyalar:** `templates/ruleset.json`, `skills/pr-loop/SKILL.md`, `README.md`, `test/workflows.test.mjs`
 
-- [ ] Önce test yazılır: kural setindeki zorunlu denetim, `ci.yml` içinde `if: always()` taşıyan `check` işidir (durum 3); kaynağı GitHub Actions'tır (`integration_id` 15368); `bypass_actors` boştur.
-- [ ] Kurallar: silme ve force push yasak, PR zorunlu, bütün konuşmalar çözülmüş, `check` geçmiş. Varsayılan dala uygulanır (`~DEFAULT_BRANCH`).
-- [ ] Kurulum adımları beceriye ve README'ye eklenir. Commit edilir.
-- [ ] Kural seti GitHub API ile bu depoda kurulur. İzin çıkmazsa dosyayı kullanıcı içe aktarır.
+- [x] Önce test yazılır: kural setindeki zorunlu denetim, `ci.yml` içinde `if: always()` taşıyan `check` işidir (durum 3); kaynağı GitHub Actions'tır (`integration_id` 15368); `bypass_actors` boştur.
+- [x] Kurallar: silme ve force push yasak, PR zorunlu, bütün konuşmalar çözülmüş, `check` geçmiş. Varsayılan dala uygulanır (`~DEFAULT_BRANCH`).
+- [x] Kurulum adımları beceriye ve README'ye eklenir. Commit edilir.
+- [ ] Kural seti bu depoda kurulur. Bulut oturumunun buna yetkisi yok (API denemesi 403 döndü), dosyayı kullanıcı içe aktarır.
 - [ ] Kanıt: `gh api repos/ErgunKargun/agent-workflow/rules/branches/master` dört kuralı gösterir.
 
 ## Görev 3: `v1` etiketi
