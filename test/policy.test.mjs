@@ -219,7 +219,7 @@ const command = (text, role = 'coder', change = {}) => checkCommand({ config, ro
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
     'git push origin master', 'git push origin HEAD:master', 'git push origin x:refs/heads/master', 'git push origin +x', 'git push -f origin x', 'git push -uf origin x',
-    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0', 'git push origin v1', 'git push origin tag nightly', 'git push origin HEAD:tags/nightly', 'git push origin HEAD:heads/master', 'git push --no-follow-tags --follow-tags origin HEAD:x',
+    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0', 'git push origin v1', 'git push origin tag nightly', 'git push origin HEAD:tags/nightly', 'git push origin HEAD:heads/master', 'git push --no-follow-tags --follow-tags origin HEAD:x', 'git push --recurse-submodules=on-demand origin HEAD:x', 'git push --recurse-submodules only origin HEAD:x',
     'git send-pack ../o HEAD:refs/heads/master', 'git http-push https://x/y master', 'git subtree push --prefix=docs origin master',
     'git push origin $BRANCH', 'git push origin "$(git branch --show-current):x$(y)"', 'git -C /p -c a.b=c push origin master', 'npm test && git push origin master', "bash -c 'git push origin master'",
     'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr review 12 -ab "fine"', 'gh pr review -R a/b -ab fine 12', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
@@ -255,13 +255,13 @@ test('a plain push depends on the branch that is checked out', () => {
 test('a push that leaves its target to the settings of Git needs settings that are known and harmless', () => {
   const vague = ['git push', 'git push origin', 'git push -u origin HEAD', 'git push -u origin feature/x'];
   const named = 'git push -u origin HEAD:refs/heads/feature/x';
-  const exact = 'git push --no-follow-tags -u origin HEAD:refs/heads/feature/x';
+  const exact = 'git push --no-follow-tags --no-recurse-submodules -u origin HEAD:refs/heads/feature/x';
   // A target alone is not enough: Git may be set to send tags along with every push.
   for (const text of [...vague, named, `${exact} feature/x`]) {
     assert.equal(command(text), null, text);
-    assert.match(command(text, 'coder', { plain: false }).reason, /git push --no-follow-tags -u origin HEAD:refs\/heads\/<dal>/, text);
+    assert.match(command(text, 'coder', { plain: false }).reason, /git push --no-follow-tags --no-recurse-submodules -u origin HEAD:refs\/heads\/<dal>/, text);
   }
-  assert.equal(command('git push --no-follow-tags', 'coder', { plain: false })?.decision, 'deny');
+  for (const text of ['git push --no-follow-tags --no-recurse-submodules', exact.replace('--no-follow-tags ', ''), exact.replace('--no-recurse-submodules ', '')]) assert.equal(command(text, 'coder', { plain: false })?.decision, 'deny', text);
   assert.equal(command(exact, 'coder', { plain: false, branch: null }), null);
   // The settings of another folder are not known, and those that the text itself changes are not either.
   const first = ['cd /p && ', 'git config push.default upstream && ', 'git remote add --mirror=push x y; ', 'GIT_CONFIG_GLOBAL=/tmp/x ', 'export GIT_DIR=../o/.git; '];
@@ -271,8 +271,8 @@ test('a push that leaves its target to the settings of Git needs settings that a
   }
   for (const option of ['-C ../o', '-c push.default=upstream', '--git-dir=../o/.git', '--config-env=push.default=X', '--config-env push.default=X', '--namespace x', '--attr-source HEAD -c a.b=c']) {
     assert.equal(command(`git ${option} push origin feature/x`)?.decision, 'deny', option);
-    assert.equal(command(`git ${option} push --no-follow-tags origin HEAD:refs/heads/feature/x`), null, option);
-    assert.equal(command(`git ${option} push --no-follow-tags origin HEAD:refs/heads/master`)?.decision, 'deny', option);
+    assert.equal(command(`git ${option} push --no-follow-tags --no-recurse-submodules origin HEAD:refs/heads/feature/x`), null, option);
+    assert.equal(command(`git ${option} push --no-follow-tags --no-recurse-submodules origin HEAD:refs/heads/master`)?.decision, 'deny', option);
   }
 });
 
@@ -288,7 +288,7 @@ test('a short name for a Git command hides nothing', () => {
 
 test('everyday commands stay allowed', () => {
   for (const text of [
-    'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
+    'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push --recurse-submodules check origin feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
     "gh pr create --title a --body 'never gh pr merge'", 'gh pr create --title a --body b -a me', 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list', 'gh --version', 'gh pr review 12 --comment -b"always"', 'gh pr review 12 -cb "a fine idea"', 'gh search prs x', 'gh run watch 1', 'gh ruleset check master', 'gh label list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', 'gh api -X POST repos/a/b/security-advisories --input advisory.json', "gh api graphql -f query='query { viewer { login } }'",

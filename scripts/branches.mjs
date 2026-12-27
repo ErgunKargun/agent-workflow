@@ -1,7 +1,7 @@
 /** The branches of a working copy and of GitHub: what they hold, how they are checked out and how they get there. It knows nothing of work items. */
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { attempt, commitOf, currentBranch, git, locate } from './git.mjs';
+import { attempt, commitOf, currentBranch, git, locate, ONLY_THIS } from './git.mjs';
 import { writerIn } from './policy.mjs';
 import { readRuns } from './runs.mjs';
 
@@ -66,4 +66,4 @@ export async function commitFiles(root, paths, message) {
   await attempt(root, 'Dosyalar commit edilemedi', ['--literal-pathspecs', 'commit', '--quiet', '-m', message, '--', ...paths]);
 }
 
-export const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
+export const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);

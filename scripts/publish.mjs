@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { valueAt, values, withValue } from './config.mjs';
-import { attempt, git } from './git.mjs';
+import { attempt, git, ONLY_THIS } from './git.mjs';
 import { all, api, repositoryOf } from './github.mjs';
 import { SETTINGS, withOverrides } from './project.mjs';
 
@@ -27,7 +27,7 @@ async function push(root, tree, parent, branch, message) {
   if (git(root, ['ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]) !== null) return;
   const commit = git(root, ['commit-tree', tree, '-p', parent, '-m', message])?.trim();
   if (!commit) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
-  await attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', 'origin', `${commit}:refs/heads/${branch}`]);
+  await attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, 'origin', `${commit}:refs/heads/${branch}`]);
 }
 
 /**

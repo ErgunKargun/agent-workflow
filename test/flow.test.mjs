@@ -51,6 +51,9 @@ test('the branch starts at the newest default branch and holds the approved docu
   origin.put('src/b.js', 'new\n');
   origin.commit('later');
   work.put('.agentic/work/12/design.md', texts.design.replaceAll('\n', '\r\n'));
+  // Settings of the user add nothing to a push of the workflow.
+  work.git('-c', 'tag.gpgSign=false', 'tag', '-a', 'v9', '-m', 'v9');
+  work.git('config', 'push.followTags', 'true');
   ok('start 12');
   assert.equal(branch(), 'feature/REQ-12-e-posta-degistirme');
   assert.equal(recorded().state.branch, branch());
@@ -61,6 +64,7 @@ test('the branch starts at the newest default branch and holds the approved docu
   assert.equal(work.git('status', '--porcelain'), '');
   assert.equal(readFileSync(document('requirements'), 'utf8').trimEnd(), texts.requirements.trimEnd());
   assert.equal(origin.git('rev-parse', branch()), work.git('rev-parse', 'HEAD'));
+  assert.equal(origin.git('tag'), '');
 });
 
 test('new, start and pr find what an interrupted try left', (t) => {

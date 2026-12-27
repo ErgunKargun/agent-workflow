@@ -1,5 +1,6 @@
 /** The decisions behind the hooks. Everything here is pure: it gets what was read and returns what may happen. */
 import { ROLES, sameModel, withValue } from './config.mjs';
+import { ONLY_THIS } from './git.mjs';
 import { allowed } from './globs.mjs';
 import { commands, started } from './shell.mjs';
 import { BLOCKED } from './skills.mjs';
@@ -167,7 +168,7 @@ function split(args, valued) {
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
 
-const WRITE_OUT = 'Hedefi açık yaz: git push --no-follow-tags -u origin HEAD:refs/heads/<dal>';
+const WRITE_OUT = `Hedefi açık yaz: git push ${ONLY_THIS.join(' ')} -u origin HEAD:refs/heads/<dal>`;
 /** Short names behind which nobody sees what Git does. */
 const HIDING = /^!|\b(push|send-pack|http-push|subtree|commit|checkout|switch|branch|symbolic-ref|config|remote)\b/;
 
@@ -182,12 +183,13 @@ function gitProblem(args, { role, config, branch, plain, short, defaultBranch, p
   if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `${portfolio ? 'Kopyayı' : 'Sayfaları'} iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.`;
   if (verb === 'push' && role === 'refactor') return 'Dalı iş akışı gönderir. Commit et ve raporunu yaz.';
   if (verb !== 'push') return null;
-  const { flags, has, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+  const { flags, has, values, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--recurse-submodules', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
   if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
-  // Git's settings can lead even `git push origin feature` to the default branch and send tags along with any push.
-  const exact = has('--no-follow-tags') && refs.length > 0 && refs.every((ref) => ref.includes(':'));
-  if (!exact && (!plain || elsewhere)) return `Git ayarları bu push'u başka bir dala götürebilir veya yanında etiket gönderebilir. ${WRITE_OUT}`;
+  if (values('--recurse-submodules').some((value) => !['no', 'check'].includes(value))) return 'İçerideki depolar bu push ile gönderilemez.';
+  // Git's settings can lead even `git push origin feature` to the default branch and send tags or other repositories along with any push.
+  const exact = ONLY_THIS.every((flag) => has(flag)) && refs.length > 0 && refs.every((ref) => ref.includes(':'));
+  if (!exact && (!plain || elsewhere)) return `Git ayarları bu push'u başka bir dala götürebilir veya yanında etiket ya da başka bir depo gönderebilir. ${WRITE_OUT}`;
   for (const ref of refs.length ? refs : ['HEAD']) {
     if (ref.startsWith('+') || ref.startsWith(':')) return 'Zorlayarak veya silerek push yapılamaz.';
     const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
