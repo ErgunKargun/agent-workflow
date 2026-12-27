@@ -35,8 +35,8 @@ test('the agent file carries the configured model, effort, tools and turns', () 
   const text = render('coder', { ...agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] });
   const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   const fields = Object.fromEntries(header.split('\n').map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]));
-  // Windows without Git Bash offers PowerShell instead of Bash.
-  assert.deepEqual({ ...fields, description: undefined }, { name: 'coder', description: undefined, model: '"claude-opus-5-6[1m]"', effort: 'xhigh', maxTurns: '7', tools: 'Read, Bash, PowerShell' });
+  // Windows without Git Bash offers PowerShell instead of Bash. Who can start a program has to be able to stop it.
+  assert.deepEqual({ ...fields, description: undefined }, { name: 'coder', description: undefined, model: '"claude-opus-5-6[1m]"', effort: 'xhigh', maxTurns: '7', tools: 'Read, Bash, PowerShell, TaskStop' });
   assert.match(JSON.parse(fields.description), /unit tests/);
   assert.match(body, /# Coder/);
 });
