@@ -1,0 +1,2 @@
+# Windows checkouts keep the same bytes, so texts and fingerprints compare equal everywhere.
+* text=auto eol=lf
