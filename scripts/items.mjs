@@ -21,7 +21,7 @@ export const USAGE = `  aw new [fix|chore|docs] <başlık>
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
-  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
+  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
   aw debt <no> <neden>           şimdi yazılamayan dokümanı kayda geçirir; kayıt açıkken sürüm çıkmaz
@@ -66,9 +66,10 @@ async function each(entries, action) {
   return done;
 }
 
-/** What to do when half an hour of waiting brought nothing. */
-export const afterWaiting = (number, { stage, waitsFor }) => {
-  if (stage === 'REVIEWING') return `Yarım saattir sonuç gelmedi. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
+/** What to do when waiting brought nothing. */
+export const afterWaiting = (number, { stage, waitsFor, noReview }) => {
+  if (stage === 'REVIEWING' && noReview) return `Codex 15 dakikadır incelemeye başlamadı. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
+  if (stage === 'REVIEWING') return `Codex yarım saattir inceliyor, sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur: aw block ${number} Codex incelemesi bitmiyor`;
   if (stage === 'MERGED' && waitsFor === 'github') return `Yarım saattir test başlamadı. Başlat ve yeniden bekle: aw test, sonra aw wait ${number}`;
   if (stage === 'READY_TO_MERGE' && waitsFor === 'github') return 'Koşullar tamam, ama kapı yarım saattir birleştirmedi. Actions sayfasındaki kapı çalışmasının günlüğüne bak ve nedeni kullanıcıya göster.';
   return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Actions sayfasında takılan bir çalışma varsa kullanıcıya göster, yoksa yeniden bekle.' : null;
@@ -138,7 +139,7 @@ export const commands = {
   async wait([no]) {
     const project = current();
     const number = numberOf(no);
-    const stage = await wait(project, number);
+    const stage = await wait(async () => readStage(project, await readWork(project, number)));
     say(describe(await readWork(project, number), stage), afterWaiting(number, stage) ?? []);
   },
 
