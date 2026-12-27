@@ -298,6 +298,12 @@ test('knows whether the settings of Git send a push to another branch or tags al
     else assert.ok([[], ['origin'], ['origin', 'feature']].some((args) => reached(...args).some((name) => name !== 'refs/heads/feature')), setting.join(' '));
     if (setting.length) git('config', '--unset', setting[0]);
   }
+  // With these Git pushes the repositories inside this one as well.
+  for (const [name, value, wanted] of [['push.recurseSubmodules', 'on-demand', false], ['push.recurseSubmodules', 'only', false], ['push.recurseSubmodules', 'check', true], ['submodule.recurse', 'true', false], ['submodule.recurse', 'false', true]]) {
+    git('config', name, value);
+    assert.equal(pushSettings(root).plain, wanted, `${name} ${value}`);
+    git('config', '--unset', name);
+  }
   writeFileSync(join(root, '.git', 'config'), '[push]\n\tfollowTags\n[alias]\n\tsend = push origin\n[alias "Up Load"]\n\tcommand = !git push\n');
   const { plain, short } = pushSettings(root);
   assert.equal(plain, false);
