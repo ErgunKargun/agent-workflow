@@ -57,7 +57,10 @@ export async function isPublic(project) {
 export async function openIssue(project, label, { title, body }) {
   const { path, options } = placeOf(project);
   if (!await unlessMissing(api('GET', `${path}/labels/${label.name}`, {}, options))) await api('POST', `${path}/labels`, label, options);
-  return api('POST', `${path}/issues`, { title, body, labels: [label.name] }, options);
+  const issue = await api('POST', `${path}/issues`, { title, body, labels: [label.name] }, options);
+  // GitHub leaves a label out without a word when the user may not set it. Without it nobody finds the issue again.
+  if (!issue.labels.some(({ name }) => name === label.name)) throw new Error(`Kayıt açıldı ama "${label.name}" etiketi konamadı. Etiketi elle ekle: ${issue.html_url}`);
+  return issue;
 }
 
 /** The text of a file in a commit or a branch, or null when it is not there. */

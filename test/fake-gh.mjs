@@ -1,5 +1,6 @@
 /**
  * Stands in for the GitHub command in tests: a small GitHub that keeps everything in the file FAKE_GH names, see hub() in support.mjs.
+ * With `unlabelled` it leaves out the labels of new issues, as GitHub does without a word for those who may not set them.
  * Branches are those of the folder that plays "origin". `refuse` lists { on, status, times }: part of a request, the code it gets, how often.
  * `others` holds further repositories by their name, each with an `origin`, `issues`, `pulls` and so on of its own.
  * As in reality the cloud refuses GraphQL and `gh pr` and has the addresses with "ccr" in their place, which exist nowhere else.
@@ -48,7 +49,7 @@ function answer(hub, method, path, data) {
   if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => (data.state === 'all' || i.state === data.state) && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase()) && (!data.labels || i.labels?.some(({ name }) => name === data.labels))));
   if (does('GET', 'issues/\\d+')) return hub.pulls.some((p) => p.number === Number(number)) ? { ...issue(one(hub.pulls, number)), pull_request: {}, user: { login: hub.login } } : issue(one(hub.issues, number));
   if (does('POST', 'issues')) {
-    hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data, labels: (data.labels ?? []).map((name) => ({ name })) });
+    hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data, labels: hub.unlabelled ? [] : (data.labels ?? []).map((name) => ({ name })) });
     return issue(hub.issues.at(-1));
   }
   if (does('PATCH', 'issues/\\d+')) return issue(Object.assign(one(hub.issues, number), data));

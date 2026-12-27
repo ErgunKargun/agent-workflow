@@ -18,6 +18,9 @@ export function find(name, env = process.env) {
 /** The variables of this computer without its keys, for a program that needs none of them. */
 export const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/token|secret|password|credential|api_?key/i.test(name)));
 
+/** The variables of this program without some of them, whose letter case does not matter on Windows. */
+export const without = (names, env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name.toUpperCase())));
+
 /** Ends a program together with everything it started and waits until all of it is gone. */
 async function end(child) {
   if (WINDOWS) return void spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
