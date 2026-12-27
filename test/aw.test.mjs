@@ -191,7 +191,7 @@ test('run hands the task to Codex and records the run', (t) => {
   const [run] = runs();
   assert.deepEqual([run.role, run.session, run.model, run.effort, run.problem, run.usage.output_tokens], ['reviewer', 's1', 'gpt-6.3-astra', 'max', null, 3]);
   assert.ok(run.endedAt);
-  assert.deepEqual([run.write, run.until], [[], run.startedAt + defaults.agents.reviewer.timeoutMinutes * 60_000]);
+  assert.deepEqual([run.write, run.until], [[], run.startedAt + (defaults.agents.reviewer.timeoutMinutes + 10) * 60_000]);
   assert.match(aw('runs').text, /\| reviewer \| codex-\w+ \| gpt-6\.3-astra \| max \| 1 dakika \| bitti \|/);
 });
 

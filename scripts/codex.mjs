@@ -4,12 +4,16 @@ import { run } from './run.mjs';
 /** With one of these Codex would bill the API instead of using the subscription. */
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
 const subscription = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !KEYS.includes(name.toUpperCase())));
+const LATE = 'Codex\'in süresi doldu';
 const lastLine = (text) => text.trim().split('\n').at(-1).slice(0, 500);
 
-/** Why Codex cannot run these models, one sentence per reason. Nothing is sent to a model. */
-export async function codexProblems(wanted) {
+/**
+ * Why Codex cannot run these models, one sentence per reason. Nothing is sent to a model.
+ * @param within how long this may take at most, in milliseconds
+ */
+export async function codexProblems(wanted, within = Infinity) {
   const env = subscription();
-  const [login, list] = await Promise.all([run('codex', ['login', 'status'], { env, timeoutMs: 30_000 }), run('codex', ['debug', 'models'], { env, timeoutMs: 60_000 })]);
+  const [login, list] = await Promise.all([run('codex', ['login', 'status'], { env, timeoutMs: Math.min(30_000, within) }), run('codex', ['debug', 'models'], { env, timeoutMs: Math.min(60_000, within) })]);
   if (login.missing) return ['Codex kurulu değil: npm install -g @openai/codex'];
   const account = `${login.stdout}${login.stderr}`;
   if (login.code !== 0) return ['Codex\'te giriş yapılmamış: codex login (bulutta: codex login --device-auth)'];
@@ -50,18 +54,21 @@ export function readEvents(text) {
 
 /**
  * @param prompt the instructions of the role and its task
+ * @param deadline when the role has to be over, with everything that happens here
  * @returns {Promise<{ text: string, usage: object | null, problem: string | null }>} with a problem the text must not be used
  */
-export async function runCodex({ prompt, model, effort, writes, cwd, timeoutMs }) {
-  const [blocked] = await codexProblems([{ model, effort }]);
+export async function runCodex({ prompt, model, effort, writes, cwd, deadline }) {
+  const left = () => Math.max(1, deadline - Date.now());
+  const [blocked] = await codexProblems([{ model, effort }], left());
+  if (Date.now() >= deadline) return { text: '', usage: null, problem: LATE };
   if (blocked) return { text: '', usage: null, problem: blocked };
   const { code, stdout, stderr, timedOut } = await run('codex', [
     'exec', '--model', model, '--effort', effort, '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral',
     '--ignore-user-config', '--ignore-rules', '--web-search', 'disabled', '--no-subagents', '--json', '-',
-  ], { cwd, input: prompt, timeoutMs, env: subscription() });
+  ], { cwd, input: prompt, timeoutMs: left(), env: subscription() });
   const { text, usage, problem } = readEvents(stdout);
   const missing = () => {
-    if (timedOut) return 'Codex\'in süresi doldu';
+    if (timedOut) return LATE;
     if (code !== 0 || !usage) return `Codex işi bitirmeden kapandı (kod ${code}): ${lastLine(stderr) || 'açıklama yok'}`;
     return text ? null : 'Codex boş cevap verdi';
   };

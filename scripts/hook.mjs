@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { ROLES, values } from './config.mjs';
-import { currentBranch, locate, pushesByName } from './git.mjs';
+import { currentBranch, locate, pushSettings } from './git.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, inspect, news, readRun, readRuns, saveRun } from './runs.mjs';
@@ -161,7 +161,7 @@ const handlers = {
       if (reason) return deny(reason);
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
-    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), byName: /\bpush\b/.test(text) && pushesByName(place.root), defaultBranch: project.defaultBranch });
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch });
     if (decision) return decide(decision);
     const refused = checkTool(tool, call);
     if (refused) return deny(refused);

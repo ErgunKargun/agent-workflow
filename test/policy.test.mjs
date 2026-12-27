@@ -72,9 +72,11 @@ test('one writing role at a time in one working copy', () => {
   assert.equal(start('tester', [working({ id: 'a1', role: 'coder', startedAt: 0 }, other)]), null);
   assert.match(spawn({ config: other, call: { subagent_type: 'tester' }, runs: [run], now: 30 * MINUTE }).reason, /coder.*a1/s);
   // A record that does not say what its role may do is no proof that it only reads or is over.
-  for (const limits of [{}, { until: null }]) assert.match(start('tester', [{ id: 'a1', role: 'security', root: '/p', startedAt: 0, ...limits }], 61 * MINUTE).reason, /security.*a1/s);
+  for (const limits of [{}, { until: null }]) assert.match(start('tester', [{ id: 'a1', role: 'security', root: '/p', startedAt: 0, ...limits }], 600 * MINUTE).reason, /security.*a1/s);
   // A session that ended abruptly leaves its run open; it stops counting when its time is over.
-  assert.equal(start('tester', [run], 61 * MINUTE), null);
+  // Until then a command of the role may still be running, ten minutes at most.
+  assert.match(start('tester', [run], 69 * MINUTE).reason, /coder.*a1/s);
+  assert.equal(start('tester', [run], 71 * MINUTE), null);
 });
 
 test('a manual role asks the user first', () => {
@@ -148,19 +150,26 @@ test('each role writes only its own files, and nobody the settings or git data',
   assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
 });
 
-const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', byName: true, defaultBranch: 'master', ...change });
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', ...change });
 
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
     'git push origin master', 'git push origin HEAD:master', 'git push origin x:refs/heads/master', 'git push origin +x', 'git push -f origin x', 'git push -uf origin x',
-    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0', 'git push origin v1', 'git push origin tag nightly', 'git push origin HEAD:tags/nightly', 'git push origin HEAD:heads/master',
+    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0', 'git push origin v1', 'git push origin tag nightly', 'git push origin HEAD:tags/nightly', 'git push origin HEAD:heads/master', 'git push --no-follow-tags --follow-tags origin HEAD:x',
+    'git send-pack ../o HEAD:refs/heads/master', 'git http-push https://x/y master', 'git subtree push --prefix=docs origin master',
     'git push origin $BRANCH', 'git push origin "$(git branch --show-current):x$(y)"', 'git -C /p -c a.b=c push origin master', 'npm test && git push origin master', "bash -c 'git push origin master'",
-    'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
-    'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b',
+    'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr review 12 -ab "fine"', 'gh pr review -R a/b -ab fine 12', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
+    'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b', 'gh auth status -at',
+    'gh gist create .env', 'gh ssh-key add key.pub', 'gh cache delete --all', 'gh run delete 1', 'gh label delete hold', 'gh ruleset delete 1', 'gh agent-task create x', 'gh shortcut 12',
     'gh api -X PUT repos/a/b/pulls/12/merge', 'gh api --method=PUT /repos/a/b/pulls/12/merge', 'gh api repos/a/b/pulls/12/merge -XPUT', 'gh api repos/a/b/rulesets --input x.json', 'gh api -X DELETE repos/a/b/branches/master/protection',
     'gh api repos/a/b/merges -f base=master -f head=x', 'gh api -X PATCH repos/a/b/git/refs/heads/master -f sha=1', 'gh api -X PUT repos/a/b/contents/a.js -f message=x', 'gh api repos/a/b/actions/workflows/release.yml/dispatches -f ref=master',
     'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
-    "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json',
+    "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json', "gh api graphql --input body.json -f query='{ viewer { login } }'",
+    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { id } mergePullRequest # resolveReviewThread\n (input: {}) { id } }'",
+    "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } b: mergePullRequest( # why\n input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"#\"}) { id } mergePullRequest,(input: {}) { id } }'", "gh api graphql -f query='mutation M { ...F } fragment F on Mutation { mergePullRequest (,input: {}) { id } }'",
+    "gh api graphql -f query='mutation M($x: ID!) { closeIssue(input: $x) { id } }'", "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"\"\"a \" # b\"\"\"}) { id } mergePullRequest(input: {}) { id } }'", "gh api graphql -f query='mutation { __typename }'",
+    "Q='mutation { mergePullRequest(input: {}) { id } }'; gh api graphql -f query=\"$Q\"", 'gh api graphql -f query="query { viewer { login } } ${Q}"', "gh api graphql -f query='{ viewer { login } }' -f query='mutation { mergePullRequest(input: {}) { id } }'",
     'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1",
   ]) for (const role of ['orchestrator', 'coder', 'devops', 'security']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
 });
@@ -171,6 +180,7 @@ test('a plain push depends on the branch that is checked out', () => {
   for (const branch of ['master', 'main', null]) for (const text of ['git push', 'git push -u origin HEAD', 'git push origin @']) assert.equal(command(text, 'coder', { branch })?.decision, 'deny', `${text} on ${branch}`);
   // Another branch or repository may be checked out by the time the push runs.
   for (const text of ['git checkout master && git push', 'git switch - ; git push', 'cd ../other && git push', 'git -C ../other push', 'git --git-dir=../o/.git push origin HEAD']) assert.equal(command(text)?.decision, 'deny', text);
+  for (const start of ['git branch -M master', 'gh pr checkout 12', 'git symbolic-ref HEAD refs/heads/master']) for (const text of ['git push', 'git push origin HEAD']) assert.equal(command(`${start} && ${text}`)?.decision, 'deny', `${start} && ${text}`);
   assert.equal(command('git push && git checkout master'), null);
   assert.equal(command('git push origin main')?.decision, 'deny');
   assert.equal(command('git push origin trunk', 'coder', { defaultBranch: 'trunk' })?.decision, 'deny');
@@ -178,32 +188,47 @@ test('a plain push depends on the branch that is checked out', () => {
 
 test('a push that leaves its target to the settings of Git needs settings that are known and harmless', () => {
   const vague = ['git push', 'git push origin', 'git push -u origin HEAD', 'git push -u origin feature/x'];
-  const exact = 'git push -u origin HEAD:refs/heads/feature/x';
-  for (const text of vague) {
+  const named = 'git push -u origin HEAD:refs/heads/feature/x';
+  const exact = 'git push --no-follow-tags -u origin HEAD:refs/heads/feature/x';
+  // A target alone is not enough: Git may be set to send tags along with every push.
+  for (const text of [...vague, named, `${exact} feature/x`]) {
     assert.equal(command(text), null, text);
-    assert.match(command(text, 'coder', { byName: false }).reason, /HEAD:refs\/heads\/<dal>/, text);
+    assert.match(command(text, 'coder', { plain: false }).reason, /git push --no-follow-tags -u origin HEAD:refs\/heads\/<dal>/, text);
   }
-  assert.equal(command(exact, 'coder', { byName: false, branch: null }), null);
+  assert.equal(command('git push --no-follow-tags', 'coder', { plain: false })?.decision, 'deny');
+  assert.equal(command(exact, 'coder', { plain: false, branch: null }), null);
   // The settings of another folder are not known, and those that the text itself changes are not either.
   const first = ['cd /p && ', 'git config push.default upstream && ', 'git remote add --mirror=push x y; ', 'GIT_CONFIG_GLOBAL=/tmp/x ', 'export GIT_DIR=../o/.git; '];
   for (const start of first) {
-    for (const text of vague) assert.equal(command(start + text)?.decision, 'deny', start + text);
+    for (const text of [...vague, named]) assert.equal(command(start + text)?.decision, 'deny', start + text);
     assert.equal(command(start + exact), null, start);
   }
-  for (const option of ['-C ../o', '-c push.default=upstream', '--git-dir=../o/.git', '--config-env=push.default=X', '--config-env push.default=X', '--namespace x']) {
+  for (const option of ['-C ../o', '-c push.default=upstream', '--git-dir=../o/.git', '--config-env=push.default=X', '--config-env push.default=X', '--namespace x', '--attr-source HEAD -c a.b=c']) {
     assert.equal(command(`git ${option} push origin feature/x`)?.decision, 'deny', option);
-    assert.equal(command(`git ${option} push origin HEAD:refs/heads/feature/x`), null, option);
-    assert.equal(command(`git ${option} push origin HEAD:refs/heads/master`)?.decision, 'deny', option);
+    assert.equal(command(`git ${option} push --no-follow-tags origin HEAD:refs/heads/feature/x`), null, option);
+    assert.equal(command(`git ${option} push --no-follow-tags origin HEAD:refs/heads/master`)?.decision, 'deny', option);
   }
+});
+
+test('a short name for a Git command hides nothing', () => {
+  const short = { st: 'status --short', p: 'push', done: '!npm test && git push origin master', co: 'checkout', ci: 'commit -v', up: '!./send.sh' };
+  for (const [text, meant] of [['git p origin master', 'git push'], ['git -C ../o p', 'git push'], ['git done', '!npm test'], ['git up', '!./send.sh'], ['git co master && git push', 'git checkout'], ['git ci -m x', 'git commit']]) {
+    const { decision, reason } = command(text, 'coder', { short });
+    assert.equal(decision, 'deny', text);
+    assert.ok(reason.includes(meant), `${text}: ${reason}`);
+  }
+  for (const text of ['git st', 'git log p', 'git toString']) assert.equal(command(text, 'coder', { short }), null, text);
 });
 
 test('everyday commands stay allowed', () => {
   for (const text of [
     'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
-    "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
+    "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list', 'gh --version', 'gh pr review 12 --comment -b"always"', 'gh pr review 12 -cb "a fine idea"', 'gh search prs x', 'gh run watch 1', 'gh ruleset check master', 'gh label list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', "gh api graphql -f query='query { viewer { login } }'",
-    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
+    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version',
+    "gh api graphql -f query='query($owner: String!, $n: Int = 1) { repository(owner: $owner, name: \"mutation (\") { id } }' -f owner=a", "gh api graphql -f query='{ viewer { login } }'",
+    "gh api graphql -f query='mutation Done($id: ID!) { a: resolveReviewThread(input: {threadId: $id}) { clientMutationId } addComment(input: {subjectId: $id, body: \"mergePullRequest(input: x) costs 5$ # really\"}) { clientMutationId } }' -f id=x", 'codex login status', 'claude --version', 'npm test', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
   ]) assert.equal(command(text), null, text);
 });
 
