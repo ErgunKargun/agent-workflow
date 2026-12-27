@@ -1,6 +1,6 @@
 /** What several tests need: throwaway projects and stand-ins for the programs the workflow calls. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -9,9 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 export const CONFIG = '.agentic/config.json';
 
+/** On the Windows machines of GitHub the usual place is on a slow disk. */
+const PLACE = (process.platform === 'win32' && process.env.RUNNER_TEMP) || tmpdir();
+
 /** A folder that is gone after the test. The space in its name is there on purpose. */
 export function folder(t) {
-  const path = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw test ')));
+  const path = realpathSync.native(mkdtempSync(join(PLACE, 'aw test ')));
   t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
   return path;
 }
@@ -25,10 +28,12 @@ export async function waitFor(ready) {
 /** Whether the program with this number still runs. */
 export function alive(pid) {
   try {
-    return process.kill(Number(pid), 0);
+    process.kill(Number(pid), 0);
   } catch {
     return false;
   }
+  // One that has ended keeps its number until the system collects it.
+  return process.platform === 'win32' || /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim());
 }
 
 export function workcopy(root) {
