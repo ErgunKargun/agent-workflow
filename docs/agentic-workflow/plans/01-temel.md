@@ -13,7 +13,7 @@
 ## Genel kısıtlar
 
 - Bağımlılık eklenmez.
-- `master`'a doğrudan push yapılmaz. Reddedilen push denemesi bu depoda değil, test deposunda yapılır.
+- `master`'a doğrudan push yapılmaz. Deneme amaçlı push da yapılmaz.
 - Zorunlu denetimin adı `check` olarak kalır; `line` ve `line-server` aynı adı kullanıyor.
 - Üçüncü taraf action'lar tam commit ile yazılır, sürümü yanında yorum olarak durur.
 - Kural setinde atlama yetkisi olan kimse bulunmaz, gereken onay sayısı sıfırdır.
@@ -46,7 +46,16 @@
 - [ ] Kural seti bu depoda kurulur. Bulut oturumunun buna yetkisi yok (API denemesi 403 döndü), dosyayı kullanıcı içe aktarır.
 - [ ] Kanıt: `gh api repos/ErgunKargun/agent-workflow/rules/branches/master` dört kuralı gösterir.
 
-## Görev 3: `v1` etiketi
+## Görev 3: bu deponun kapısı
+
+**Dosyalar:** `.github/workflows/review-gate.yml`, `.github/workflows/ci.yml`, `test/workflows.test.mjs`
+
+- [x] Önce test yazılır: `the gate of this repository is a fixed commit and waits for its CI`.
+- [x] Kapı, projelerin bugün kullandığı `e80775dacb40c1d55d717064fbbd414c99f72672` commit'ine sabitlenir. Böylece bir PR kapıyı değiştirse de kendi değişikliğiyle değerlendirilmez.
+- [x] Kapının birleştirmesi başka iş akışı başlatmaz, bu yüzden `ci.yml` elle de başlatılabilir olur ve kapı onu birleştirmeden sonra `master`'da çalıştırır.
+- [ ] Kapı `master`'a girince çalışmaya başlar, bu yüzden bu PR'ı kullanıcı birleştirir. Kanıt: 2. adımın PR'ını `github-actions[bot]` birleştirir.
+
+## Görev 4: `v1` etiketi
 
 - [ ] Etiket `e80775dacb40c1d55d717064fbbd414c99f72672` commit'ine konur (durum 4). Dayanak: `line` ve `line-server` bu commit'i kullanıyor. Birleştirme yolu `line-server`'ın 1 numaralı PR'ında bir önceki commit ile çalıştı; aradaki tek fark Codex özetini okuyan bölümdür ve o bölüm bu deponun 2 numaralı PR'ındaki gerçek özetle doğru karar verdi.
 - [ ] Bulut oturumu etiket gönderemiyor, komutları kullanıcı çalıştırır.

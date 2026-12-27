@@ -1,6 +1,6 @@
 # Kişisel ajan geliştirme sistemi: tasarım
 
-**Durum:** 27 Aralık 2026'da onaylandı. Onaydan sonra Duet üzerinden onay seçeneği eklendi (bölüm 6).
+**Durum:** 27 Aralık 2026'da onaylandı. Onaydan sonra Duet üzerinden onay seçeneği eklendi (bölüm 6). Aynı gün verdiğin iki kararla ayrı test deposu yerine `line` ve `line-server` kullanılır, bu deponun PR'larını da kapı birleştirir (bölüm 16).
 
 ## 1. Özet
 
@@ -35,14 +35,13 @@ Sırası gelince her birinin komutunu veya bağlantısını hazırlayacağım.
 3. `v1` etiketini bilgisayarından göndermek, çünkü bulut oturumu etiket gönderemiyor. `master` korumasını buradan kuramazsam hazırladığım kural dosyasını GitHub ayarlarından içe aktarmak.
 4. `gh` için dar yetkili bir GitHub anahtarı oluşturmak (bölüm 12). Production yayını olan projede GitHub'da kendini onaylayıcı yapmak.
 5. Mintlify hesabı açıp depoyu bağlamak.
-6. Denemeler için public bir `agent-workflow-sandbox` deposu açmak.
-7. Geliştirme oturumlarında eforu `max` seçmek. Bu değer ayar dosyasına yazılamıyor (bölüm 5).
+6. Geliştirme oturumlarında eforu `max` seçmek. Bu değer ayar dosyasına yazılamıyor (bölüm 5).
 
 ## 2. Amaç ve sınırlar
 
 **Amaç.** Tek başına geliştirdiğin projelerde gereksinim, mimari ve production kararı sende kalsın. Aradaki iş senin takibine gerek kalmadan ve kanıtlı biçimde ilerlesin.
 
-**Başarı ölçütü.** İstediğin 15 senaryo bir test deposunda çalışır ve sonuçları bağlantılarıyla raporlanır. Bir iş bilgisayarda başlayıp bulutta bitebilir.
+**Başarı ölçütü.** İstediğin 15 senaryo `line` ve `line-server` projelerinde çalışır ve sonuçları bağlantılarıyla raporlanır. Bir iş bilgisayarda başlayıp bulutta bitebilir.
 
 **İlk sürümde olmayanlar**
 
@@ -485,18 +484,18 @@ Codex'te giriş yoksa başka modele geçilmez. Doküman için `docs-debt` Issue'
 
 ## 16. Uygulama sırası
 
-Adımların ayrıntılı planı `plans/` klasöründedir; her adımın planı o adıma gelince yazılır. Her adım en az bir PR'dır. Bu depodaki PR'lar kuralları belirlediği için onları sen birleştirirsin. `v1` etiketi 6. adıma kadar eski commit'te kalır.
+Adımların ayrıntılı planı `plans/` klasöründedir; her adımın planı o adıma gelince yazılır. Her adım en az bir PR'dır. PR'ları kapı birleştirir: Codex son commit'i temiz bulmuş ve bütün denetimler geçmiş olmalı. İki istisnayı sen birleştirirsin: kapıyı bu depoya getiren 1. adım, ve kuralları belirleyen bir dosyaya (`.github/`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`) dokunan PR'lar. `v1` etiketi 6. adıma kadar eski commit'te kalır.
 
-1. **Temel.** Eksik `v1` etiketi, `line` projesinin kullandığı `e80775d` commit'ine konur. Önce orada gerçekten çalıştığını kayıtlarından doğrularım. `master` koruması kurulur, iş akışlarındaki action'lar commit'e sabitlenir. *Kanıt:* `@v1` çözülür, `master`'ın etkin kuralları GitHub'dan okunur. Reddedilen push, gerçek depo riske girmesin diye test deposunda denenir.
+1. **Temel.** Eksik `v1` etiketi, `line` projesinin kullandığı `e80775d` commit'ine konur. Önce orada gerçekten çalıştığını kayıtlarından doğrularım. `master` koruması kurulur, iş akışlarındaki action'lar commit'e sabitlenir. *Kanıt:* `@v1` çözülür, `master`'ın etkin kuralları GitHub'dan okunur. Gerçek depolara deneme amaçlı push yapılmaz.
 2. **Ayar ve roller.** Ayar okuma ve doğrulama, on rol, alt ajan üretimi, model kontrolü, Codex bağdaştırıcısı, `aw doctor`. *Kanıt:* üç işletim sisteminde testler, senaryo 13.
 3. **İş kaydı ve onay.** Issue kaydı, onay kartı, aşama hesabı, devam etme, Duet üzerinden onayın denenmesi. *Kanıt:* senaryo 1-5 ve 14.
 4. **Kapı, test ve güvenlik.** Yeni kapı koşulları, `acceptance`, `security`, `post-merge`, `release`. *Kanıt:* senaryo 6-8 ve 15.
 5. **Doküman, portföy ve refactor.** Mintlify sitesi, portföy akışı, zamanlama, beceri kaydı. *Kanıt:* senaryo 9-12.
-6. **Uçtan uca doğrulama.** 15 senaryo test deposunda baştan çalıştırılır, ardından gerçek pilot olarak `line` güncellenir. Sonuç raporu yazılır ve `v1` ilerletilir.
+6. **Uçtan uca doğrulama.** 15 senaryo `line` ve `line-server` projelerinde çalıştırılır. Bunlar gerçek projeler olduğu için bilerek bozulan her şey geçici bir dalda ve taslak PR'da kalır, `master`'a girmez. Sonuç raporu yazılır ve `v1` ilerletilir.
 
 **Geri dönüş.** Projeden `.agentic/config.json` silinince kancalar durur. Kapının yeni koşulları tek girişle kapanır.
 
-**Uygulayıcıya bırakılanlar.** Dosyaların iç yapısı, `aw` çıktılarının biçimi, taslak belgelerin yerel klasörü, tarayıcıların sürümü, test deposunun içeriği.
+**Uygulayıcıya bırakılanlar.** Dosyaların iç yapısı, `aw` çıktılarının biçimi, taslak belgelerin yerel klasörü, tarayıcıların sürümü.
 
 ## 17. Kabul senaryoları
 
@@ -504,7 +503,7 @@ Adımların ayrıntılı planı `plans/` klasöründedir; her adımın planı o 
 |---|---|---|---|
 | 1 | Yeni istek keşfi başlatır | Oturum talimatı, `aw new` | Konuşma kaydı ve açılan Issue |
 | 2 | Eksik istek odaklı soru getirir | Orchestrator talimatı | Değerlendirme: soru sorar, dosya değiştirmez |
-| 3 | Onaylı gereksinim tasarım planı üretir | Designer geçerli onay olmadan başlamaz | Kanca testi ve test deposu |
+| 3 | Onaylı gereksinim tasarım planı üretir | Designer geçerli onay olmadan başlamaz | Kanca testi ve gerçek iş |
 | 4 | Onaylı tasarımdan sonra özellik dalı açılır | `aw start` | Dalın kökü `master`'ın ucuyla aynı |
 | 5 | Kod bitince `master`'a PR açılır | coder, `aw pr` | PR bağlantısı |
 | 6 | Geçerli Codex bulgusu düzeltilir, denetimler yinelenir | PR döngüsü | Bilerek konan hata, düzeltme commit'i, ikinci inceleme |

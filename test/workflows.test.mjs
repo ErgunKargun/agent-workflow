@@ -13,6 +13,20 @@ test('every third-party action is pinned to a full commit', () => {
   for (const { file, action, ref } of uses.filter((u) => u.action !== 'ErgunKargun/agent-workflow')) assert.match(ref, /^[0-9a-f]{40}$/, `${action} in ${file}`);
 });
 
+test('the gate of this repository is a fixed commit and waits for its CI', () => {
+  const [gate, ci] = [read('.github/workflows/review-gate.yml'), read('.github/workflows/ci.yml')];
+  assert.match(gate, /uses: ErgunKargun\/agent-workflow@[0-9a-f]{40}\n/);
+  // With one of these names wrong it would wait for ever, or merge and leave the default branch untested.
+  const [, awaited] = /^ {4}workflows: \[(.+)\]$/m.exec(gate);
+  assert.equal(/^name: (.+)$/m.exec(ci)[1], awaited);
+  const [, job] = /^ {10}required-check: (.+)$/m.exec(gate);
+  assert.match(ci, new RegExp(`^  ${job}:$`, 'm'));
+  assert.match(gate, /^ {10}after-merge: ci\.yml$/m);
+  assert.match(ci, /^ {2}workflow_dispatch:$/m);
+  // A pull request must not bring its own gate, so none of these events runs the file from its branch.
+  assert.doesNotMatch(gate, /^ {2}(pull_request\w*|push):/m);
+});
+
 test('the rule on the default branch waits for the CI job and nobody can bypass it', () => {
   const { rules, bypass_actors, conditions, enforcement } = JSON.parse(read('templates/ruleset.json'));
   const parameters = (type) => rules.find((rule) => rule.type === type).parameters;
