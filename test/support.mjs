@@ -126,6 +126,16 @@ export function standIns(t, plans) {
   return env;
 }
 
+/** Lets this process itself find the stand-ins until the test is over. */
+export function useStandIns(t, plans) {
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
+    Object.assign(process.env, before);
+  });
+  Object.assign(process.env, standIns(t, plans));
+}
+
 export const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
 export const AW = fileURLToPath(new URL('../scripts/aw.mjs', import.meta.url));
 export const MAIN = { model: 'claude-opus-5-6', effort: { level: 'max' } };

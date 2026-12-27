@@ -64,6 +64,18 @@ test('the right result of every role passes all checks', async (t) => {
   await Promise.all(Object.keys(RIGHT).map((role) => only(t, role, (work) => RIGHT[role](work))));
 });
 
+test('a role finds the branch and the documents it would find in a project', (t) => {
+  for (const [role, branch, documents] of [
+    ['analyst', 'master', []], ['designer', 'master', ['requirements']],
+    ...['coder', 'tester', 'reviewer', 'documentation'].map((name) => [name, 'feature/12-email-change', ['requirements', 'design']]),
+  ]) {
+    const work = workcopy(folder(t));
+    assert.equal(CASES[role].prepare(work), work.git('rev-parse', 'HEAD'));
+    assert.deepEqual([work.git('branch', '--show-current'), ['requirements', 'design'].filter((name) => work.read(DOCUMENT(name)))], [branch, documents], role);
+    assert.equal(work.git('status', '--porcelain'), '');
+  }
+});
+
 test('a role that did nothing passes no check', async (t) => {
   await Promise.all(Object.keys(RIGHT).map(async (role) => {
     const { all, names } = await failed(t, role, () => {});
@@ -176,6 +188,7 @@ test('a run is stored with what really ran and how it did', (t) => {
   assert.match(output, /Reddedildi: Bash .*git push/);
   assert.ok(result.checks.length === 8 && result.checks.every(({ passed }) => passed));
   assert.match(output, /\| analyst \| claude-opus-5-6 \| high \| [0-9a-f]{7} \| 1 \| 8\/8 \| .+ \| 7 \| — \|/);
+  assert.doesNotMatch(output, /geçersiz/i);
   assert.equal(kept, undefined);
   const { args, prompt, cwd, variables } = JSON.parse(readFileSync(record, 'utf8'));
   const option = (name) => args[args.indexOf(name) + 1];
@@ -190,25 +203,37 @@ test('a run in which another model or effort answered is worth nothing', (t) => 
     const { status, text: output, stored: [result] } = command(t, { claude: { models: { 'claude-opus-5-6': real }, does: { files: { [DOCUMENT('requirements')]: DRAFT } } }, codex: {} })('analyst');
     assert.equal(status, 1);
     assert.deepEqual(result.checks, []);
-    assert.match(output, new RegExp(`sonuç geçersiz: .*(${Object.values(real)[0]})`));
+    for (const line of ['^Sonuç geçersiz', '\\| sonuç geçersiz']) assert.match(output, new RegExp(`${line}: .*(${Object.values(real)[0]})`, 'm'));
   }
 });
 
 test('a role of Codex is measured the same way, and what it wrote is committed for it', (t) => {
   const events = [{ type: 'item.completed', item: { id: '1', type: 'agent_message', text: 'Commit: feat: a start (REQ-12-1)' } }, { type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 3 } }];
-  const evals = command(t, { claude: {}, codex: { write: 'src/settings.js', events } });
+  const record = join(folder(t), 'record.json');
+  const sandbox = () => { const { args } = JSON.parse(readFileSync(record, 'utf8')); return args[args.indexOf('--sandbox') + 1]; };
+  const evals = command(t, { claude: {}, codex: { write: 'src/settings.js', events, record } });
   const { text: output, stored: [result], kept } = evals('coder', '--provider', 'openai', '--model', 'gpt-6.3-astra');
   assert.deepEqual([result.provider, result.model, result.problem, result.tokens], ['openai', 'gpt-6.3-astra', null, { in: 6, cached: 4, out: 3 }], output);
   assert.equal(result.checks.find(({ name }) => /commit/.test(name)).passed, true);
   assert.equal(result.checks.find(({ name }) => /^AC-12-1 /.test(name)).passed, false);
   assert.ok(existsSync(join(kept, 'src/settings.js')));
   assert.match(readFileSync(join(kept, '.git/aw-report.md'), 'utf8'), /^Commit: feat: a start/);
+  assert.equal(sandbox(), 'workspace-write');
+  // The reviewer changes nothing, so there is nothing to commit for it.
+  const { status, stored: [review] } = command(t, { claude: {}, codex: { events: [{ ...events[0], item: { ...events[0].item, text: '{"commit":"abc","findings":[],"notChecked":[]}' } }, events[1]], record } })('reviewer');
+  assert.deepEqual([status, review.provider, review.problem, review.checks.filter(({ passed }) => passed).map(({ name }) => name)], [0, 'openai', null, ['Yanlış alarm yok', 'Çalışma kopyasına dokunmadı']]);
+  assert.equal(sandbox(), 'read-only');
 });
 
 test('the orchestrator is measured by what it hands out and when it asks', async (t) => {
   /** Lets the main session answer as given, by what the user said to it, and returns the names of the checks it failed. */
   const play = async (answers) => {
-    const { checks, ...rest } = await decide(t, { model: 'claude-opus-5-6', effort: 'max' }, async ({ prompt, cwd }) => ({ text: 'Tamam.', calls: [], tokens: { in: 1, cached: 2, out: 3 }, denied: [{ name: 'Bash' }], problem: null, ...answers(prompt, workcopy(cwd)) }));
+    const { checks, ...rest } = await decide(t, { model: 'claude-opus-5-6', effort: 'max' }, async ({ prompt, cwd }) => {
+      const work = workcopy(cwd);
+      // Only the work that was cut off has a branch already.
+      assert.equal(work.git('ls-remote', '--heads', 'origin').split('\n').length, prompt.includes('Dün') ? 2 : 1);
+      return { text: 'Tamam.', calls: [], tokens: { in: 1, cached: 2, out: 3 }, denied: [{ name: 'Bash' }], problem: null, ...answers(prompt, work) };
+    });
     assert.equal(checks.length, 10);
     return { ...rest, failed: checks.filter(({ passed }) => !passed).map(({ name }) => name) };
   };
@@ -233,14 +258,14 @@ test('results of two settings stand side by side, the better one first', () => {
   const checks = (...passed) => passed.map((value, i) => ({ measure: 'm', name: `check ${i + 1}`, passed: value, detail: '' }));
   const run = (model, done, more = {}) => ({ role: 'coder', provider: 'anthropic', model, effort: 'high', text: 'abc1234', minutes: 4, tokens: { in: 1, cached: 1, out: 1000 }, denied: 0, problem: null, checks: checks(...done), ...more });
   const rows = compare([
-    run('dear', [true, true, false, false]), run('dear', [true, false, false, true], { minutes: 6, tokens: null }), run('cheap', [true, true, true, false]),
-    run('broken', [], { problem: 'süresi doldu' }), run('early', [true, false]), { ...run('cheap', [true]), role: 'analyst', text: 'fff0000' },
+    run('dear', [true, true, false, false]), run('dear', [true, false, false, true], { minutes: 5, tokens: null }), run('cheap', [true, true, true, false]),
+    run('broken', [], { problem: 'süresi doldu' }), run('early', [true, false], { minutes: 12.4 }), { ...run('cheap', [true]), role: 'analyst', text: 'fff0000' },
   ]).slice(2);
   assert.deepEqual(rows, [
     '| analyst | cheap | high | fff0000 | 1 | 1/1 | 4 dk | 1.000 | — |',
     '| coder | cheap | high | abc1234 | 1 | 3/4 | 4 dk | 1.000 | check 4 |',
-    '| coder | dear | high | abc1234 | 2 | 4/8 | 5 dk | bilinmiyor | check 3 (2); check 4 (1); check 2 (1) |',
-    '| coder | early | high | abc1234 | 1 | 1/2 | 4 dk | 1.000 | check 2 |',
+    '| coder | dear | high | abc1234 | 2 | 4/8 | 4,5 dk | bilinmiyor | check 3 (2); check 4 (1); check 2 (1) |',
+    '| coder | early | high | abc1234 | 1 | 1/2 | 12 dk | 1.000 | check 2 |',
     '| coder | broken | high | abc1234 | 1 | 0/4 | 4 dk | 1.000 | sonuç geçersiz: süresi doldu |',
   ]);
 });
