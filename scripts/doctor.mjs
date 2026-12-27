@@ -21,7 +21,7 @@ async function github(root) {
   const repository = root && repositoryOf(root);
   try {
     await api('GET', repository ? `repos/${repository}` : 'user');
-    return { name: `GitHub (${repository ?? 'giriş'})`, problems: [] };
+    return root && !repository ? { name: 'GitHub', problems: ['bu projenin origin adresi GitHub\'da değil; PR ve birleştirme çalışmaz'] } : { name: `GitHub (${repository ?? 'giriş'})`, problems: [] };
   } catch (error) {
     return { name: 'GitHub', problems: [`${error.message}. Giriş için: gh auth login`] };
   }

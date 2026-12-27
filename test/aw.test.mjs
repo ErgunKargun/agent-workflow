@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { repositoryOf } from '../scripts/github.mjs';
 import { readSession, saveSession } from '../scripts/project.mjs';
 import { begin, readRuns, saveRun } from '../scripts/runs.mjs';
 import { clone, CONFIG, folder, standIns, workcopy } from './support.mjs';
@@ -253,7 +254,23 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
   for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(high\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
-  assert.match(project(t, null).aw('doctor').text, /✗ Proje ayarı\n.*aw init/);
+  const elsewhere = project(t, null);
+  elsewhere.work.git('remote', 'set-url', 'origin', elsewhere.origin.root);
+  assert.match(elsewhere.aw('doctor').text, /✗ GitHub\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
+});
+
+test('only an address on GitHub names a repository there', (t) => {
+  const { root, git } = workcopy(folder(t));
+  git('init', '-q');
+  assert.equal(repositoryOf(root), null);
+  for (const [address, expected] of [
+    ['https://github.com/o/r', 'o/r'], ['https://github.com/o/my.app.git', 'o/my.app'], ['https://user:key@github.com/o/r.git/', 'o/r'],
+    ['git@github.com:o/r.git', 'o/r'], ['git@github.com-work:o/r.git', 'o/r'], ['ssh://git@ssh.github.com:443/o/r.git', 'o/r'],
+    ['https://gitlab.com/o/r.git', null], ['https://github.com.example.org/o/r', null], ['https://example.org/github.com/o/r/x', null], ['/home/me/o/r', null], ['C:\\code\\o\\r', null],
+  ]) {
+    git('config', 'remote.origin.url', address);
+    assert.equal(repositoryOf(root), expected, address);
+  }
 });
 
 test('an unknown command shows the usage', (t) => {

@@ -40,7 +40,7 @@ async function push(root, tree, parent, branch, message) {
 export async function publish(project) {
   const { root, commit: parent, defaultBranch: base, environment, overrides } = project;
   const repository = repositoryOf(root);
-  if (!parent || !repository) throw new Error('GitHub\'daki varsayılan dal okunamadı, bu yüzden PR açılamaz.');
+  if (!parent || !repository) throw new Error('GitHub\'daki varsayılan dal okunamadı, bu yüzden PR açılamaz. Nedeni için: aw doctor');
   const { config: old } = withOverrides(project, {});
   const changes = values(overrides).filter(([path, value]) => !same(valueAt(old, path), value)).map(([path, value]) => ({
     // A value the project has in the section of this environment would win over one in the shared part.

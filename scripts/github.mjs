@@ -2,10 +2,11 @@
 import { git } from './git.mjs';
 import { run } from './run.mjs';
 
-/** The repository "origin" points to, as "owner/name", or null. */
+/** The repository on GitHub "origin" points to, as "owner/name", or null. */
 export function repositoryOf(root) {
-  const address = git(root, ['config', '--get', 'remote.origin.url'])?.trim();
-  return /[/:]([\w.-]+\/[\w.-]+?)(\.git)?\/?$/.exec(address ?? '')?.[1] ?? null;
+  const address = git(root, ['config', '--get', 'remote.origin.url'])?.trim() ?? '';
+  // "github.com-work" is the usual name for a second account in the settings of SSH.
+  return /^(?:[\w+]+:\/\/)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?:-[\w-]+)?(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address)?.[1] ?? null;
 }
 
 /**
