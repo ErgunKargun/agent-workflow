@@ -14,7 +14,7 @@ Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumla
 - Portföy PR'ının gerçek sitede açılması.
 - Zamanlanmış refactor görevinin claude.ai'de kendiliğinden çalışması.
 
-Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
+Bunlar tamamlanana kadar rolleri küçük bir işle dene. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
 
 ## Bilinen sınırlar
 

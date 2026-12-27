@@ -6,7 +6,7 @@
 
 **Yaklaşım:** Bütün roller aynı küçük işi yapar: bir üyelik kitaplığında e-posta adresini değiştirme. İşin her aşamasının doğru sonucu depoda durur. Bir rolün doğru sonucu, sıradaki rolün girdisidir. Sonucu başka bir model değil, kod puanlar.
 
-**Kullanılanlar:** 2-5. adımın modülleri, `claude -p`, Codex CLI, `agent-workflow-sandbox` test deposu, `line`.
+**Kullanılanlar:** 2-5. adımın modülleri, `claude -p`, Codex CLI, `line` ve `line-server`.
 
 **Tasarım:** [design.md](../design.md), bölüm 14, 16 ve 17.
 
@@ -73,16 +73,23 @@ Bu yüzden iki sağlayıcıyı da aynı ölçüyle çalıştıran tek bir betik 
 
 - [x] `docs/dogrulama.md`: 15 senaryonun her biri için ne denendi, hangi parça gerçekti, ne eksik. Görev 5 ve 6 bittikçe tamamlanır.
 
-## Görev 5: test deposu (seninle)
+## Görev 5: `line` ve `line-server` (seninle)
 
-`agent-workflow-sandbox` deposunu sen açarsın, sistemi orada `setup` becerisi kurar. Sıra tasarımın 17. bölümündeki tablodur. Bir iş 1-5. ve 8-10. senaryoyu baştan sona geçer; 6, 7, 14 ve 15 aynı iş üzerinde bilerek konan hata, bozuk test, kapatılan oturum ve açıklı bağımlılıkla denenir. 11-13 ayrı komutlardır. `v1` yeni action'ları içermediği için iş akışları orada `@master` ile yazılır.
+Ayrı bir test deposu açılmaz; denemeler bu iki projede yapılır. İkisi de kullanılan projeler olduğu için şu sınırlar geçerlidir:
 
-- [ ] Reddedilen doğrudan push, 15 senaryo, onaysız `production` ortamı.
+- Sistemi kuran PR'ı sen birleştirirsin. İş akışları, `v1` ilerleyene kadar `master`'ın denenmiş commit'ine sabitlenir.
+- Bilerek konan hata, bozuk test ve açıklı paket geçici bir dalda ve taslak PR'da kalır. Bu PR'lar birleşmez, deneme bitince kapanır.
+- `line` kendi sürümünü CI'da çıkarır ve `master`'a giren değişiklik yeni sürüm yayımlayabilir. Orada `release.enabled` kapalı kalır, ilk iş gerçekten istediğin küçük bir değişiklik olur.
+- `line-server` özeldir. GitHub orada dal kuralı, CodeQL ve production onayı sunmaz; `aw doctor` bunu not olarak yazar.
+- Senaryo 7'nin kaydı yalnızca varsayılan dalda açılır. `master` bilerek bozulmaz: kayıt, ilk gerçek hatada görülür; o zamana kadar kanıtı testtir.
+
+- [ ] İki projede sistem kurulur, `aw doctor` temizdir.
+- [ ] Her projede küçük bir iş 1-5. ve 8. senaryoyu geçer. 9 ve 10, projenin dokümanı ve sürümü varsa denenir.
+- [ ] 6, 14 ve 15: gerçek Codex bulgusu, kapatılan oturum, geçici PR'da açıklı paket. 11-13 ayrı komutlardır.
 - [ ] Onay kartı masaüstü uygulamasında ve bulutta görünür. Duet'ten gelen mesaj denenir.
 - [ ] Gerçek Codex rolü (reviewer, documentation) çalışır.
 
-## Görev 6: pilot ve `v1`
+## Görev 6: rapor ve `v1`
 
-- [ ] `line`: sistem kurulur, iş akışları `master`'ın denenmiş commit'ine sabitlenir, küçük bir iş baştan sona gider. `line` kendi sürümünü CI'da çıkardığı için `release.enabled` kapalı kalır.
 - [ ] Rapor tamamlanır, `docs/sinirlar.md` ve `README.md` güncellenir.
-- [ ] `v1` ilerletilir. Etiketi sen gönderirsin. `setup` becerisindeki deneme projesi cümleleri kalkar.
+- [ ] `v1` ilerletilir. Etiketi sen gönderirsin. `setup` becerisindeki `v1` cümlesi kalkar.

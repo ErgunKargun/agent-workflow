@@ -174,8 +174,8 @@
 ## Görev 7: kanıt
 
 - [ ] Actions'ta: bu deponun PR'ında dört iş gerçek çalıştırıcıda geçer.
-- [ ] Deneme deposunda senaryo 8: onaylı ve testli PR kendiliğinden birleşir, `post-merge` başlar.
-- [ ] Deneme deposunda senaryo 6: Codex bulgusu düzelir, denetimler yeniden çalışır.
-- [ ] Deneme deposunda senaryo 7: bozulan test `defect` kaydı açar, `aw fix` ile düzelir, ikinci kayıt açılmaz.
-- [ ] Deneme deposunda senaryo 15: açığı bilinen bir paket birleştirmeyi durdurur.
-- [ ] Deneme deposunda sürüm: kart, etiket ve GitHub sürümü; korumasız `production` ortamında durma.
+- [ ] Gerçek projede senaryo 8: onaylı ve testli PR kendiliğinden birleşir, `post-merge` başlar.
+- [ ] Gerçek projede senaryo 6: Codex bulgusu düzelir, denetimler yeniden çalışır.
+- [ ] Gerçek projede senaryo 7: bozulan test `defect` kaydı açar, `aw fix` ile düzelir, ikinci kayıt açılmaz.
+- [ ] Gerçek projede senaryo 15: açığı bilinen bir paket birleştirmeyi durdurur.
+- [ ] Gerçek projede sürüm: kart, etiket ve GitHub sürümü; korumasız `production` ortamında durma.

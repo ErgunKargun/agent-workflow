@@ -3,7 +3,7 @@ title: Doğrulama raporu
 description: 15 senaryonun her birinde ne denendi, hangi parça gerçekti ve ne eksik.
 ---
 
-Durum tarihi: 27 Aralık 2026. Sistemin parçaları denendi, ama **hiçbir iş gerçek GitHub'da istekten sürüme kadar henüz yürümedi.** Bu yüzden rolleri şimdilik yalnızca deneme projesine kur.
+Durum tarihi: 27 Aralık 2026. Sistemin parçaları denendi, ama **hiçbir iş gerçek GitHub'da istekten sürüme kadar henüz yürümedi.** İlk işler `line` ve `line-server` projelerinde yürüyecek.
 
 ## Kanıtın türü
 
@@ -43,7 +43,7 @@ Durum tarihi: 27 Aralık 2026. Sistemin parçaları denendi, ama **hiçbir iş g
 
 Hepsi senin hesabınla yapılır:
 
-1. Herkese açık `agent-workflow-sandbox` deposunu açarsın; sistem oraya kurulur. `v1` yeni action'ları henüz içermediği için iş akışları orada `master` sürümünü kullanır.
-2. Bir iş istekten sürüme kadar yürür. Aynı iş üzerinde bilerek bir hata, bozuk bir test ve açığı bilinen bir paket denenir.
+1. Sistem `line` ve `line-server` projelerine kurulur. `v1` yeni action'ları henüz içermediği için iş akışları `master`'ın denenmiş commit'ine sabitlenir. Kuran PR'ları sen birleştirirsin.
+2. Her projede küçük bir iş istekten birleştirmeye kadar yürür. Bilerek konan hata, bozuk test ve açığı bilinen paket yalnızca geçici bir daldaki taslak PR'da denenir ve birleşmez.
 3. Kart masaüstü uygulamasında ve bulutta gösterilir, reviewer ve documentation ChatGPT hesabınla çalışır.
-4. Gerçek pilot olarak `line` güncellenir. Bu rapor tamamlanır ve `v1` ilerler.
+4. Bu rapor tamamlanır ve `v1` ilerler.
