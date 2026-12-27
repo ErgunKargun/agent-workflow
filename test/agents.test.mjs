@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { instructions, render, writeAgents } from '../scripts/agents.mjs';
+import { resolve, ROLES, withValue } from '../scripts/config.mjs';
+
+const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
+const configured = (path, value) => resolve({ defaults, project: path ? withValue({ version: 1 }, path, value) : { version: 1 }, environment: 'local' }).config;
+const agents = configured().agents;
+
+function repository(t) {
+  const root = mkdtempSync(join(tmpdir(), 'aw-agents-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', root]);
+  const file = (role) => join(root, '.claude', 'agents', `${role}.md`);
+  return { root, file, read: (role) => readFileSync(file(role), 'utf8'), write: (config) => writeAgents(root, join(root, '.git', 'info', 'exclude'), config) };
+}
+
+test('every role has instructions and the orchestrator text fits into a hook', () => {
+  for (const role of ROLES) assert.ok(instructions(role, agents[role]).length > 900, role);
+  // A hook may add 10,000 characters; the state of the session needs some of them.
+  assert.ok(instructions('orchestrator', agents.orchestrator).length <= 7000);
+});
+
+test('the roles share the common rules and learn where they may write', () => {
+  assert.match(instructions('coder', agents.coder), /Never push to the default branch[\s\S]*You may change files that match[\s\S]*!\.github\/\*\*/);
+  assert.match(instructions('security', agents.security), /You may not change any file/);
+  assert.doesNotMatch(instructions('orchestrator', agents.orchestrator), /You are one role/);
+});
+
+test('the agent file carries the configured model, effort, tools and turns', () => {
+  const text = render('coder', { ...agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] });
+  const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  const fields = Object.fromEntries(header.split('\n').map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]));
+  // Windows without Git Bash offers PowerShell instead of Bash.
+  assert.deepEqual({ ...fields, description: undefined }, { name: 'coder', description: undefined, model: '"claude-opus-5-6[1m]"', effort: 'xhigh', maxTurns: '7', tools: 'Read, Bash, PowerShell' });
+  assert.match(JSON.parse(fields.description), /unit tests/);
+  assert.match(body, /# Coder/);
+});
+
+test('writes the enabled Claude roles, and git does not see them', (t) => {
+  const { root, file, write } = repository(t);
+  assert.deepEqual(write(configured()), { errors: [] });
+  assert.deepEqual(ROLES.filter((role) => existsSync(file(role))), ['analyst', 'designer', 'coder', 'tester', 'security', 'devops']);
+  assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '-uall'], { encoding: 'utf8' }), '');
+  const exclude = readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8');
+  write(configured());
+  assert.equal(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8'), exclude);
+});
+
+test('a changed setting rewrites the file and a disabled role loses it', (t) => {
+  const { file, read, write } = repository(t);
+  write(configured());
+  write(configured('agents.coder.effort', 'max'));
+  assert.match(read('coder'), /\neffort: max\n/);
+  write(configured('agents.coder.enabled', false));
+  assert.equal(existsSync(file('coder')), false);
+});
+
+test('a file written by hand is kept and reported', (t) => {
+  const { root, file, read, write } = repository(t);
+  mkdirSync(join(root, '.claude', 'agents'), { recursive: true });
+  writeFileSync(file('coder'), '---\nname: coder\ndescription: mine\n---\nMine.\n');
+  writeFileSync(file('refactor'), '---\nname: refactor\ndescription: mine\n---\nMine.\n');
+  const { errors } = write(configured());
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /\.claude\/agents\/coder\.md/);
+  assert.match(read('coder'), /Mine/);
+  assert.match(read('refactor'), /Mine/);
+});

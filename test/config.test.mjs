@@ -56,6 +56,8 @@ test('names every wrong field instead of guessing', () => {
   wrong({ agents: { coder: { effort: 'hgih' } } }, 'agents.coder.effort');
   wrong({ agents: { coder: { provider: 'mistral' } } }, 'agents.coder.provider');
   wrong({ agents: { coder: { timeoutMinutes: 0, retries: 1.5, enabled: 'yes' } } }, 'enabled', 'timeoutMinutes', 'retries');
+  // Without a list a role would get every tool, and no role may start another agent.
+  for (const tools of [[], ['Read', 'Agent'], ['Read\nmodel: opus'], 'Read']) wrong({ agents: { coder: { tools } } }, 'agents.coder.tools');
   wrong({ agents: { coder: null } }, 'agents.coder');
   wrong({ agents: [] }, 'agents');
   wrong({ local: 'x' }, 'local');

@@ -8,6 +8,8 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
 const oneOf = (...values) => (value) => values.includes(value) || `şunlardan biri olmalı: ${values.join(', ')}`;
 const flag = (value) => typeof value === 'boolean' || 'true veya false olmalı';
 const whole = (min, max) => (value) => (Number.isInteger(value) && value >= min && value <= max) || `${min} ile ${max} arasında bir tam sayı olmalı`;
+// An empty list would give a role every tool. A role never starts another agent.
+const tools = (value) => (Array.isArray(value) && value.length > 0 && value.every((v) => /^[A-Za-z][\w*-]*$/.test(v) && !['Agent', 'Task'].includes(v))) || 'araç adlarından oluşan, boş olmayan bir liste olmalı; Agent içeremez';
 const texts = (value) => (Array.isArray(value) && value.every((v) => typeof v === 'string' && v !== '')) || 'metinlerden oluşan bir liste olmalı';
 
 function model(value, { provider }) {
@@ -28,7 +30,7 @@ const ROLE = {
   provider: oneOf('anthropic', 'openai'), model, effort: oneOf(...EFFORTS), enabled: flag,
   mode: (value, _settings, role) => oneOf('auto', 'manual', ...(role === 'refactor' ? ['scheduled'] : []))(value),
   schedule: (value, _settings, role) => (role === 'refactor' ? oneOf('weekly', 'monthly')(value) : 'yalnızca refactor rolü zamanlanabilir'),
-  tools: texts, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), approval,
+  tools, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), approval,
 };
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);
