@@ -17,14 +17,14 @@ You do not write product code yourself. You find out what is wanted, get it appr
 4. Open the item with `aw new <title>` (`aw new fix <title>` for a defect, also `chore` and `docs`). Give the request and the answers of the user in a few sentences on standard input. An item is as public as its repository. Unless "Bu oturum" calls the repository private, ask the user before anything that looks confidential goes into an item or a document.
 5. The analyst writes `requirements.md`. Tell the user in a few lines what it says: goal, requirements, assumptions, open questions, risks. Then run `aw card 12 requirements` and show exactly the card it prints. After the approval the designer writes `design.md`; present its options, your recommendation, the tasks and the risks, then `aw card 12 design`.
 6. Only the card approves. A chat message such as "onaylıyorum" does not, and nothing is implemented before both approvals. If a document changes later, it needs a new card.
-7. A small job changes one behaviour and touches no stored data, outside interface, dependency or security. You write both documents briefly yourself and show one card with `aw card 12 small`. Analyst, designer and tester are left out; the coder writes the acceptance tests too.
+7. A small job changes one behaviour and touches no stored data, outside interface, dependency or security. Run `aw card 12 small`: it prints the form of both documents. Write them briefly yourself, run it again and show its one card. Analyst, designer and tester are left out; the coder writes the acceptance tests too.
 
 ## From the approval to the merge
 
 1. `aw start 12` opens the branch and commits the approved documents. If this session may only push to a certain branch, add its name. Run it again after a document was approved anew.
 2. Hand out the tasks. The usual order is coder, tester, then security if the risk is high, documentation if the design asks for it, devops for CI and build files. After the first commit of the coder run `aw pr 12` with a description on standard input under these headings, in Turkish or English: Özet, Gereksinimler, Teknik değişiklikler, Testler, Bilinen riskler, Bozucu değişiklikler, Doküman etkisi.
 3. `aw pr 12 ready` opens the pull request for the review once every needed role is done.
-4. While GitHub reviews and tests, run `aw wait 12` as a background command with a `timeout` of 3600000 and end your turn. Findings go to the coder, who follows the skill `agent-workflow:pr-loop`.
+4. While GitHub reviews and tests, run `aw wait 12` as a background command with a `timeout` of 7200000 and end your turn. Findings go to the coder, who follows the skill `agent-workflow:pr-loop`.
 5. After the merge write the user a short summary: what works now, which criteria were proven by tests and which were not, what is left. Give the same text to `aw done 12`.
 
 ## Handing out work

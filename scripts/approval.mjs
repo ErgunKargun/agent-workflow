@@ -1,7 +1,7 @@
 /** The way from a draft on disk to an approval in the record. `aw card` prepares the card; only the hooks show it and write the answer down. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROVE, card, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
+import { APPROVE, card, example, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
 import { currentBranch } from './git.mjs';
 import { changeSession, readSession } from './project.mjs';
@@ -40,7 +40,7 @@ export async function prepareCard(project, session, number, kind) {
   const small = kind === 'small';
   const texts = { requirements: readDocument(project.root, number, 'requirements'), design: readDocument(project.root, number, 'design') };
   const absent = names.filter((name) => texts[name] === null).map((name) => pathOf(number, name));
-  if (absent.length) throw new Error(`Önce yazılmalı: ${absent.join(', ')}`);
+  if (absent.length) throw new Error([`Önce yazılmalı: ${absent.join(', ')}`, ...(small ? Object.entries(example(number)).map(([name, text]) => `\nKüçük işte ${name}.md örneği:\n\n${text}`) : [])].join('\n'));
   const requirements = readRequirements(texts.requirements ?? '', number, { small });
   const problems = [
     ...(names.includes('requirements') ? requirements.problems.map((problem) => `requirements.md: ${problem}`) : []),

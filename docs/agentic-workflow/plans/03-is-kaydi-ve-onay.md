@@ -14,7 +14,11 @@
 
 - `PreToolUse` kancası `AskUserQuestion` kartının metnini ve seçeneklerini `ask` ile birlikte `updatedInput` vererek değiştirebiliyor. Modelin önceden doldurduğu cevap bu sırada düşüyor.
 - Cevap `PostToolUse` kancasına `tool_response.answers` içinde, sorunun metniyle geliyor. Kapatılan kart `PostToolUse` üretmiyor.
-- Rolün token sayısı `agent_transcript_path` dosyasındaki `usage` alanlarından okunabiliyor. Aynı mesaj birden çok satırda geçebiliyor.
+- Rolün token sayısı `agent_transcript_path` dosyasındaki `usage` alanlarından okunabiliyor. Aynı mesaj birden çok satırda geçebiliyor. Toplam, Claude Code'un oturum sonunda bildirdiğiyle birebir aynı.
+- API hatasıyla biten rol `SubagentStop` değil `StopFailure` üretiyor.
+- Biten bir role yeni mesaj gönderilirse başlatma denetimi çalışmıyor. Bu yüzden ilk aracında yeniden denetleniyor.
+- Bulutta açılan Issue ve PR'ın yazarı GitHub'da depo sahibi olarak görünüyor.
+- Taslak PR özel depoda her planda açılamıyor; GitHub 422 döndürüyor.
 
 ## Genel kısıtlar
 
@@ -47,8 +51,8 @@
 - `approvals(record) → { requirements: boolean, design: boolean }`: parmak izi bugünkü metne aitse geçerlidir. Tasarım onayı ayrıca o günkü gereksinim metnine bağlıdır; gereksinim değişirse o da düşer.
 - `approve(record, documents, at) → record`
 
-- [ ] Testler: `a record survives being written and read`, `an edit on github.com with other line endings keeps the approval`, `any other change of the text ends it`, `a changed requirement also ends the approval of the design`, `anything unknown or damaged is no record`, `a document with our own marks is refused`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a record survives being written and read`, `an edit on github.com with other line endings keeps the approval`, `any other change of the text ends it`, `a changed requirement also ends the approval of the design`, `anything unknown or damaged is no record`, `a document with our own marks is refused`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 2: belgeler ve kart
 
@@ -57,9 +61,9 @@
 **Arayüz:**
 
 - `readRequirements(text, number, { small }) → { problems: string[], ids: string[], counts }`
-- `readDesign(text, number, requirements, { small }) → { problems: string[], size, risk, docs, tasks }`
-- `card({ number, title, url, documents, requirements, design }) → { question, header, options, multiSelect }`
-- `CARD = /^Onay kartı #(\d+)/`: orchestrator'ın kart istediğini belli eden metin.
+- `readDesign(text, ids, { small }) → { problems: string[], size, risk, docs, tasks }`: `ids` gereksinim numaralarıdır.
+- `card({ kind, number, title, url, requirements, design }) → { question, header, options, multiSelect }`: `kind` `requirements`, `design` veya `small` olur.
+- `example(number) → { requirements, design }`: küçük işin en kısa geçerli belgeleri. `aw card` belge yokken bunu gösterir.
 
 **Kurallar**
 
@@ -68,8 +72,8 @@
 - Küçük olmayan işte rol talimatındaki başlıkların hepsi aranır.
 - Kart, sayıları belgeden kendisi hesaplar. Açık soru varsa sayısı görünür. Küçük işte atlanan adımları yazar.
 
-- [ ] Testler: `counts what a requirements document holds`, `names every gap between requirements and criteria`, `ignores examples in code blocks`, `the design covers every requirement`, `a risky job is never small`, `the card says what is approved and what is left out`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `counts what a requirements document holds`, `names every gap between requirements and criteria`, `ignores examples in code blocks`, `the design covers every requirement`, `a risky job is never small`, `the card says what is approved and what is left out`, `the example for a small job passes as one`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 3: aşama
 
@@ -82,8 +86,8 @@
 
 Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPLETED'ı hesaplar. POST_MERGE_TESTING, RELEASE_READY, DEPLOYING 4. adımda; DOCUMENTING ve PORTFOLIO_UPDATING 5. adımda eklenir. O zamana kadar birleşen iş `aw done` ile kapanır.
 
-- [ ] Testler: tablodaki her satır için bir durum, `an unreadable record is blocked, never ready`, `open threads come before a missing review`, `a closed pull request asks the user`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `every stage follows from what is on GitHub` (her aşama için bir durum), `an unreadable record is blocked, never ready`, `what needs work comes before what only takes time`, `a closed pull request asks the user`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 4: GitHub'daki kayıt
 
@@ -92,50 +96,52 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 **Arayüz:**
 
 - `api(method, path, data)`: hata `status` taşır. Okuma isteği bağlantı hatasında artan aralıkla dört kez denenir, yazma isteği denenmez.
-- `withLock(folder, name, action)`: aynı bilgisayardaki yazmaları sıraya koyar; sahibi ölmüş kilit bir dakika sonra düşer.
+- `withLock(folder, name, action)`: aynı bilgisayardaki yazmaları sıraya koyar. Sahibi kapanmış kilit hemen, diğerleri on dakika sonra düşer.
 - `readWork(project, number) → work`, `listWork(project) → work[]`, `createWork(project, { type, title, request }) → work`, `changeWork(project, number, change) → work`: değiştirmeden hemen önce yeniden okur.
 - `readFacts(project, work) → facts`: PR, inceleme, açık yorum, denetim. Açık yorumlar bulutta Claude'un REST adresinden, bilgisayarda GraphQL'den okunur. Anahtar "Checks" iznini vermiyorsa denetimler Actions işlerinden okunur.
 - `syncRuns(project, number)`: bu bilgisayardaki çalışmaları kayda ekler; ulaşamazsa sonraki komutta yeniden dener.
+- `createWork`, `gh` hesabı deponun sahibi değilse Issue açmadan durur. Yoksa açılan kayıt hiç sayılmazdı. `aw doctor` da bunu denetler.
+- Kapının baktığı denetimlerin adı ayarda `checks` alanındadır.
 
-- [ ] Testler: `only an issue of the owner is a record`, `a second try finds the item it made`, `two roles that end together are both kept`, `runs that could not be written follow later`, `checks are read from Actions when the key may not read them`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `only an issue of the owner is a record`, `a second try finds the item it made`, `two roles that end together are both kept`, `runs that could not be written follow later, without what went wrong`, `checks are read from Actions when the key may not read them`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 5: onay kartı ve rol koşulları
 
-**Dosyalar:** `scripts/approval.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `hooks/hooks.json`, `test/policy.test.mjs`, `test/hook.test.mjs`
+**Dosyalar:** `scripts/approval.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `scripts/runs.mjs`, `hooks/hooks.json`, `test/policy.test.mjs`, `test/hook.test.mjs`, `test/card.test.mjs`, `test/roles.test.mjs`
 
 **Kurallar**
 
 - `aw card` belgeyi kayda yazar ve kartı oturum dosyasına koyar. Kanca kartı açmadan önce kaydı yeniden okur; metin aynıysa soruyu ve seçenekleri kendisi yazar.
-- `aw card` olmadan "Onayla" seçeneği taşıyan kart reddedilir.
+- Seçeneklerinden birinde "onayla" veya "approve" geçen her soru onay kartı sayılır. `aw card` ile hazırlanmamışsa reddedilir. Kanca çalışamazsa soru kartı hiç açılmaz.
 - Cevap "Onayla" ise ve metin hâlâ aynıysa kanca onayı yazar. Başka her cevap değişiklik isteğidir.
 - Onay isteyen rol için: oturumda seçili iş, geçerli onay, çalışma kopyasında onaylanan metnin aynısı, `designer` dışındakiler için kayıttaki dal, dolmamış deneme sınırı.
 - Küçük işte coder kabul testlerini de yazabilir.
 - Kaydı `aw` dışında değiştirmek (`gh issue edit --body`, bağlantı araçları) ve kancayı elle çalıştırmak reddedilir. Issue kapatmak, deneme sınırını sıfırlamak, işi iptal etmek ve başka oturumun işini devralmak sana sorulur.
 
-- [ ] Testler: `the card shows what aw prepared, whatever the model wrote`, `an answer counts only for the text it was given to`, `a card that only looks like one is refused`, `a role starts only on the approved text and branch`, `a role that keeps failing is not started again`.
+- [ ] Testler: `the card shows what aw prepared, whatever the main session wrote`, `an answer counts only for the text it was given to`, `a card that only looks like one is refused, other questions pass`, `a role starts only on the approved text and the branch of the work item`, `a role that keeps failing is not started again`, `a role that goes on after its end is checked like one that starts`.
 - [ ] Yazılır, testler geçer. Gerçek oturumda ucuz bir modelle: onay, değişiklik isteği, kapatılan kart. Commit edilir.
 
 ## Görev 6: iş komutları
 
-**Dosyalar:** `scripts/flow.mjs`, `scripts/aw.mjs`, `roles/orchestrator.md`, `roles/coder.md`, `test/flow.test.mjs`, `README.md`, `design.md`
+**Dosyalar:** `scripts/flow.mjs`, `scripts/items.mjs` (iş komutları), `scripts/cli.mjs` (ortak yardımcılar), `scripts/aw.mjs`, `scripts/doctor.mjs`, `roles/orchestrator.md`, `roles/coder.md`, `test/flow.test.mjs`, `test/items.test.mjs`, `README.md`, `design.md`
 
 | Komut | İş |
 |---|---|
-| `aw new [fix\|chore\|docs] <başlık>` | İş açar ve oturuma seçer; isteğin özetini standart girdiden okur. Depo herkese açıksa bunu söyler |
+| `aw new [fix\|chore\|docs] <başlık>` | İş açar ve oturuma seçer; isteğin özetini standart girdiden okur. Deponun görünürlüğü daha oturum başında söylenir, çünkü iş açıldıktan sonra geç olurdu |
 | `aw card <no> <requirements\|design\|small>` | Belgeyi denetler, kayda yazar, kartı hazırlar |
 | `aw start <no> [dal]` | Onaylı iş için güncel varsayılan daldan dal açar, onaylanan belgeleri ilk commit yapar |
 | `aw pr <no>` | Dalı gönderir, taslak PR'ı açar veya bulur; açıklamayı standart girdiden okur ve yedi başlığı arar |
 | `aw pr <no> ready` | Gereken roller bittiyse ve her şey gönderildiyse PR'ı incelemeye açar |
 | `aw status [no]` | Açık işleri veya bir işin aşamasını, nedenini ve kimden ne beklendiğini gösterir |
-| `aw resume <no>` | İşi oturuma alır, dala geçer, eksik belgeleri kayıttan yazar, sıradaki adımı söyler |
-| `aw wait <no>` | Aşama değişene kadar bekler (arka plan için) |
+| `aw resume <no> [--takeover]` | İşi oturuma alır, dala geçer, eksik belgeleri kayıttan yazar, sıradaki adımı söyler. Başka oturumun bitmemiş rolü varsa `--takeover` ister |
+| `aw wait <no>` | Sıra GitHub'dan çıkana kadar bekler, yarım saat haber gelmezse bırakır (arka plan için) |
 | `aw usage <no>` | Rollerin modelini, süresini ve token sayısını gösterir; okunamayan değer "bilinmiyor" olur |
 | `aw block <no> [neden]` | İşi durdurur; neden yazılmazsa sürdürür |
 | `aw retry <no> <rol>` | Deneme sayısını sıfırlar |
 | `aw done <no>`, `aw cancel <no>` | Birleşen işi özetiyle kapatır; işi iptal eder |
 
-- [ ] Testler: `the branch starts at the newest default branch and holds the approved documents`, `start, pr and new find what an interrupted try left`, `resume never overwrites a draft`, `ready names the roles that are missing`, `another session's unfinished role stops resume`, `status shows the stage of every open item`.
+- [ ] Testler: `the branch starts at the newest default branch and holds the approved documents`, `new, start and pr find what an interrupted try left`, `an item is continued where it was left, and a draft is never overwritten`, `a pull request is opened for review only when everything is there`, `the unfinished role of another session stops resume`, `status shows the stage of every open item`.
 - [ ] Orchestrator talimatı ve README güncellenir. Oturum başındaki metin 10.000 karakteri aşmaz.
 - [ ] Gerçek konuşma: istekten onaya, daldan taslak PR'a kadar (GitHub yerine deneme programı). İkinci oturum aynı işi sürdürür; Issue, dal ve PR sayısı değişmez (senaryo 14).
 - [ ] Commit edilir.

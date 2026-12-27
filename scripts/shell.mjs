@@ -18,9 +18,20 @@ function plain(words) {
   return plain(rest);
 }
 
+/** The files that `tee`, `sed -i` and `perl -i` write. */
+function changed([name, ...args]) {
+  const words = args.filter((a) => a && !a.startsWith('-'));
+  if (name === 'tee') return words;
+  if (!/^(g?sed|perl)$/.test(name) || !args.some((a) => /^(-[^-IM]*i|--in-place)/.test(a))) return [];
+  // The script is the first word, unless an option brings it along.
+  const scripts = args.filter((_, i) => /^(-[a-zA-Z]*[ef]|--expression|--file)$/.test(args[i - 1]));
+  if (scripts.length) return words.filter((word) => !scripts.includes(word));
+  return args.some((a) => /^--(expression|file)=/.test(a)) ? words : words.slice(1);
+}
+
 /**
  * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
- * A substitution leaves "$()" in the word it was part of.
+ * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
  * @returns {{ argv: string[], writes: string[] }[] | null} null when the text cannot be read, for example an open quote
  */
 export function commands(text) {
@@ -29,16 +40,35 @@ export function commands(text) {
   let waiting = []; // Here-documents whose text starts after the next line break.
   const fail = () => { throw new SyntaxError('unreadable shell text'); };
   const nested = (inner) => found.push(...(commands(inner) ?? fail()));
+  const values = new Map(); // What the variables hold, null when that cannot be known.
+  const known = (word) => word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, braced, bare) => values.get(braced ?? bare) ?? all);
 
-  function finish({ words, writes }) {
-    const argv = plain(words);
+  /** Follows the variables. Whatever else touches one, such as "read" or "for", makes it unknown. */
+  function remember(words, argv) {
+    if (argv.length) {
+      if (['source', '.', 'eval'].includes(argv[0])) values.clear();
+      for (const word of words) if (values.has(word.replace(/\+?=[^]*$/, ''))) values.set(word.replace(/\+?=[^]*$/, ''), null);
+      return;
+    }
+    for (const word of words.filter((w) => ASSIGNMENT.test(w))) {
+      const [, name, value] = /^(\w+)(\+?=[^]*)$/.exec(word);
+      values.set(name, values.has(name) || !value.startsWith('=') ? null : known(value.slice(1)));
+    }
+  }
+
+  function finish({ words: [first = '', ...rest], writes: files }) {
+    // A command that comes out of a variable falls apart into words.
+    const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
+    const argv = plain([...start, ...rest.map(known)].filter((word, i) => word || i));
+    const writes = files.map(known);
+    remember([first, ...rest], argv);
     const [name, ...args] = argv;
     if (SHELLS.has(name)) {
       const flag = args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a));
       if (flag >= 0 && args[flag + 1] !== undefined) return nested(args[flag + 1]);
     }
     if (name === 'eval') return nested(args.join(' '));
-    if (argv.length || writes.length) found.push({ argv, writes: name === 'tee' ? [...writes, ...args.filter((a) => !a.startsWith('-'))] : writes });
+    if (argv.length || writes.length) found.push({ argv, writes: [...writes, ...changed(argv)] });
   }
 
   /** Commands inside double quotes or an unquoted here-document. */

@@ -213,8 +213,9 @@ test('settings change only from the main session and only with the consent of th
 test('the record is written by aw and by the approval card only', () => {
   for (const text of [
     'gh issue edit 12 --body-file x.md', 'gh issue edit 12 -b x', 'gh api -X PATCH repos/a/b/issues/12 -f body=x', "gh issue create --title x --body '<!-- agent-workflow:state {} -->'",
-    "gh api repos/a/b/issues -f title=x -f 'body=<!-- agent-workflow:state {} -->'", 'node /p/scripts/hook.mjs', "echo '{}' | node \"C:/p/scripts/hook.mjs\"",
+    "gh api repos/a/b/issues -f title=x -f 'body=<!-- agent-workflow:state {} -->'", 'node /p/scripts/hook.mjs', "echo '{}' | node \"C:/p/scripts/hook.mjs\"", 'cd /p/scripts; node hook.mjs < x', 'cd /p/scripts; node ./hook.mjs < x',
   ]) assert.equal(command(text, 'orchestrator')?.decision, 'deny', text);
+  assert.equal(command('node src/hook.mjs', 'orchestrator'), null);
   assert.equal(command('gh issue edit 12 --title x', 'orchestrator'), null);
   assert.equal(command('gh issue comment 12 --body x', 'orchestrator'), null);
   assert.equal(command('gh issue close 12', 'orchestrator')?.decision, 'ask');
@@ -227,7 +228,7 @@ test('work items move only from the main session, and the user decides about the
     assert.equal(command(text, 'orchestrator'), null, text);
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
   }
-  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/]]) {
+  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/], ['cd /p/scripts && node aw.mjs cancel 12', /#12/], ['AW=/p/scripts/aw.mjs; node "$AW" cancel 12', /#12/], ['aw(){ node /p/scripts/aw.mjs "$@"; }; aw cancel 12', /#12/]]) {
     const { decision, reason } = command(text, 'orchestrator');
     assert.equal(decision, 'ask', text);
     assert.match(reason, expected);
@@ -237,6 +238,7 @@ test('work items move only from the main session, and the user decides about the
 });
 
 test('names the files that a command writes', () => {
+  assert.deepEqual(writtenFiles("sed -i 's/a/b/' src/a.js && cd sub && sed -i 's/a/b/' b.js"), ['src/a.js']);
   assert.deepEqual(writtenFiles('npm test > out.log 2>&1; echo x >> "$LOG"; ls > /dev/null; ls > NUL'), ['out.log']);
   assert.deepEqual(writtenFiles('echo a > one; cd sub && echo b > two; echo c > /abs/three; echo d > C:\\\\x'), ['one', '/abs/three', 'C:\\x']);
   assert.deepEqual(writtenFiles("echo 'open"), []);

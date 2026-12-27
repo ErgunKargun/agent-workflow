@@ -240,20 +240,26 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
 ```json
 {
   "v": 1,
-  "size": "normal",
+  "type": "feature",
   "branch": "feature/REQ-12-e-posta-degistirme",
   "approvals": {
     "requirements": { "sha256": "9f2c...", "at": "2026-12-27T10:15:00Z" },
-    "design": { "sha256": "41ab...", "at": "2026-12-27T11:02:00Z" }
+    "design": { "sha256": "41ab...", "requirements": "9f2c...", "at": "2026-12-27T11:02:00Z" }
   },
-  "runs": [{ "role": "coder", "model": "claude-opus-5-6", "effort": "high", "minutes": 14, "tokens": null, "env": "local" }],
+  "runs": [{
+    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "startedAt": 1798343070372, "minutes": 14, "failed": false,
+    "tokens": { "in": 20727, "cached": 87749, "out": 3051 }, "env": "local"
+  }],
+  "retried": {},
   "blocked": null
 }
 ```
 
-Rol başlarken `runs` listesine girer, bitince süresi yazılır. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Kapı, tanımadığı bir `v` sürümünü okunamaz kabul eder ve bekler.
+Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
 
-`aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
+Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
+
+`aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve sonraki komutta eklenir. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
 | Belge | Başlıklar |
 |---|---|
@@ -264,10 +270,10 @@ Her görev ilgili gereksinimi, dosyaları, sırasını, testini, riskini ve biti
 
 ### Onay nasıl kaydedilir
 
-1. `aw`, belgenin SHA-256 parmak izini içeren kart sorusunu üretir. Satır sonu farkları parmak izini etkilemez.
-2. Kanca, kartı açılmadan önce denetler. Soru belgenin güncel metnine ait değilse veya cevap önceden doldurulmuşsa kart açılmaz.
-3. "Onayla" dersen kanca onayı parmak iziyle birlikte Issue'ya yazar. Orchestrator'ın bu kaydı kendisinin yazması engellenir.
-4. Metin sonradan değişirse parmak izi tutmaz ve onay kendiliğinden düşer.
+1. `aw card` belgeyi denetler, Issue'ya yazar ve kartı hazırlar. Karttaki sayıları (gereksinim, kabul kriteri, varsayım, risk, açık soru) belgeden kendisi sayar.
+2. Orchestrator kartı açmak isteyince kanca Issue'yu yeniden okur. Metin aynıysa soruyu ve seçenekleri kendisi yazar; orchestrator'ın yazdığı soru veya önceden doldurduğu cevap sana ulaşmaz. Metin değişmişse veya hazırlanmış kart yoksa "Onayla" seçenekli soru açılmaz.
+3. "Onayla" dersen ve metin o sırada da değişmemişse kanca onayı SHA-256 parmak iziyle Issue'ya yazar. Başka her cevap değişiklik isteği sayılır. Orchestrator'ın bu kaydı kendisinin yazması engellenir.
+4. Metin sonradan değişirse parmak izi tutmaz ve onay kendiliğinden düşer. Satır sonu farkları parmak izini etkilemez.
 
 ### Duet üzerinden onay
 
@@ -317,7 +323,7 @@ Aşama saklanmaz, GitHub'daki gerçeklerden hesaplanır: geçerli onay, dal, PR,
 
 Orchestrator inceleme ve CI sonucunu arka planda bekler. Oturum kapanırsa sonuç GitHub'da kalır; sonraki oturum açık işleri başta gösterir.
 
-Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar.
+Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. `aw resume` işin dalına geçer ve eksik belgeleri Issue'dan yazar; bu kopyada değişmiş bir belgenin veya commit edilmemiş dosyaların üzerine yazmaz. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar. Bir oturum aynı anda tek işte çalışır.
 
 ## 7. Birleştirme kapısı
 
@@ -529,7 +535,9 @@ Bu bulut oturumunda, geçici klasörlerde Claude Code 2.1.358, Codex CLI 0.180.0
 - Kanca bir rolün başlamasını engelleyebiliyor ve alt ajanın gerçek modelini görüyor. Kancanın kendisi çökerse de rol başlamıyor.
 - Rol dosyası açık oturumda değişince yeni hâli sonraki mesajda çalışıyor.
 - Buluttan açılan PR GitHub'da senin adınla görünüyor. Sahip kontrolü bu yüzden iki ortamda da geçerli.
-- Soru kartının cevabı kancaya ulaşıyor. Bunu komut satırında denedim; masaüstü ve bulut arayüzünde 3. adımda denenecek.
+- Soru kartının cevabı kancaya ulaşıyor ve kanca kartın metnini değiştirebiliyor. Bunu komut satırında denedim; masaüstü ve bulut arayüzünde 3. adımda denenecek.
+- Kancanın yazdığı token sayısı, Claude Code'un oturum sonunda bildirdiğiyle aynı.
+- Taslak PR özel depoda her planda açılamıyor. `aw` bunu fark ederse dalı gönderir ve PR'ı roller bitince normal PR olarak açar.
 - Var olmayan Claude modeli hata veriyor, başka modele geçilmiyor.
 - `codex` CLI, `gpt-6.3-astra` için `max` ve `high` eforu listeliyor. Yazma korumaları bulutta çalışıyor.
 - `mint validate` ve `mint broken-links` hesap olmadan çalışıyor.

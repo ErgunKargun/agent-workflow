@@ -14,7 +14,8 @@ test('a request goes from the card to a draft pull request', (t) => {
   assert.match(opened, /İş açıldı: #1\n/);
   assert.equal(session().work, 1);
   assert.match(ok('status 1'), /DISCOVERY[^]*Beklenen: orchestrator[^]*analyst/);
-  fails('card 1 requirements', /Önce yazılmalı: \.agentic\/work\/1\/requirements\.md/);
+  fails('card 1 requirements', /Önce yazılmalı: \.agentic\/work\/1\/requirements\.md\n$/);
+  fails('card 1 small', /design\.md\n[^]*REQ-1-1[^]*size: small/);
 
   const texts = documents(1);
   const approve = (kind) => {

@@ -37,11 +37,20 @@ Kapının ayarları `action.yml` içindedir: `reviewer`, `required-check`, `max-
 
 ## Roller (yapım aşamasında)
 
-> Onay kartı henüz yok. Gereksinim ve tasarım onayı isteyen roller (designer, coder, tester, reviewer, security, documentation, devops) bu yüzden başlamaz. Kart gelene kadar `aw init` komutunu yalnızca deneme projesinde çalıştır. Bütün plan: [tasarım](docs/agentic-workflow/design.md).
+> İstekten birleştirmeye kadar olan yol çalışır. Yeni kapı koşulları, sürüm, doküman ve portföy adımları henüz yok. Sistem gerçek bir projede denenene kadar `aw init` komutunu yalnızca deneme projesinde çalıştır. Bütün plan: [tasarım](docs/agentic-workflow/design.md).
 
 `.agentic/config.json` bulunan projede konuştuğun oturum orchestrator olur ve işi on role dağıtır. Her rolün modeli, eforu ve yazabildiği dosyalar ayardan gelir. Ayardan sapan bir rol durdurulur; sistem onun yerine başka model seçmez. Bu dosyanın olmadığı projelerde hiçbir şey değişmez.
 
-**Gerekenler:** Node 22, Git 2.29, Claude Code 2.1.345, `gh` ve Codex rolleri için `codex login` yapılmış Codex CLI. Daha yenileri de olur.
+Bir iş şöyle ilerler:
+
+1. İsteğini yazarsın. Orchestrator depoyu okur, eksikleri sorar ve işi GitHub Issue olarak açar.
+2. Gereksinimler yazılır ve **onay kartı** gelir. Onaylarsan tasarım yazılır, onun da kartı gelir. Yalnızca karttaki "Onayla" onay sayılır; sohbete yazmak saymaz. Metin sonradan değişirse onay düşer ve yeni kart gelir.
+3. Güncel varsayılan daldan iş dalı açılır. Coder ve tester çalışır, taslak PR açılır, gereken roller bitince incelemeye gider.
+4. Codex inceler, CI çalışır, koşullar tamamsa kapı birleştirir. Orchestrator sana ne yapıldığını özetler ve Issue'yu kapatır.
+
+Onaylar ve ilerleme Issue'da durduğu için işe başka bir bilgisayarda veya bulutta kaldığı yerden devam edebilirsin. Issue ve belgeler deponun görünürlüğünü taşır: public depoda herkes okur.
+
+**Gerekenler:** Node 22, Git 2.29, Claude Code 2.1.345, deponun sahibi olan hesapla giriş yapılmış `gh` ve Codex rolleri için `codex login` yapılmış Codex CLI. Daha yenileri de olur.
 
 Orchestrator `max` eforla çalışır, ama Claude Code bu değeri oturumlar arasında saklamaz. Her yeni oturumda bir kez `/effort max` yaz; yazmazsan rol başlamaz ve bunu sana hatırlatır. `xhigh` yeterliyse ayarda `agents.orchestrator.effort` değerini `xhigh` yap.
 
@@ -54,6 +63,11 @@ Orchestrator'a söyleyebileceklerin:
 | "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
 | "Security ajanını kapat" | `aw config set agents.security.enabled false` |
 | "Bu ayar kalıcı olsun" | `aw config publish`: PR açar, onu sen birleştirirsin |
+| "İşler ne durumda?" | `aw status`: açık işler, aşamaları ve kimden ne beklendiği |
+| "12 numaradan devam et" | `aw resume 12` |
+| "12'yi şimdilik durdur" | `aw block 12 <neden>`; sürdürmek için `aw block 12` |
+| "12'den vazgeç" | `aw cancel 12`: Issue ve açık PR kapanır, dal durur |
+| "Bu iş ne kadar kullandı?" | `aw usage 12`: rollerin modeli, süresi ve token sayısı |
 | "Hangi roller çalıştı?" | `aw runs` |
 
 - `aw config set` izin sorar, yalnızca o oturumda geçerlidir ve çalışmayan bir modeli kaydetmez.

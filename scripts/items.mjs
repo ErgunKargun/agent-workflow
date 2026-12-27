@@ -16,7 +16,7 @@ export const USAGE = `  aw new [fix|chore|docs] <başlık>
   aw pr <no> ready               gereken roller bittiyse PR'ı incelemeye açar
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
-  aw wait <no>                   GitHub bir sonuç verene kadar, en çok yarım saat bekler
+  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
   aw usage <no>                  rollerin modelini, süresini ve token sayısını gösterir
   aw block <no> [neden]          işi durdurur; neden yazılmazsa sürdürür
   aw retry <no> <rol>            rolün deneme sayısını sıfırlar
@@ -52,7 +52,8 @@ async function each(entries, action) {
 /** What to do when half an hour of waiting brought nothing. */
 export const afterWaiting = (number, { stage, waitsFor }) => {
   if (stage === 'REVIEWING') return `Yarım saattir sonuç gelmedi. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
-  return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Yeniden bekle.' : null;
+  if (stage === 'READY_TO_MERGE' && waitsFor === 'github') return 'Koşullar tamam, ama kapı yarım saattir birleştirmedi. Actions sayfasındaki kapı çalışmasının günlüğüne bak ve nedeni kullanıcıya göster.';
+  return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Actions sayfasında takılan bir çalışma varsa kullanıcıya göster, yoksa yeniden bekle.' : null;
 };
 
 const amount = (number) => (number ?? 'bilinmiyor').toLocaleString('tr');

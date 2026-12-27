@@ -200,16 +200,17 @@ export async function openPull(project, number, { title, text = '', ready = fals
   return { number: opened.number, url: opened.html_url, found: false };
 }
 
-/** Waits while GitHub is at work on an item, until something changes. It looks once a minute, for half an hour. */
+/** Waits as long as GitHub is at work on an item. It looks once a minute and gives up after half an hour without news. */
 export async function wait(project, number, { pause = () => sleep(MINUTE), times = 30 } = {}) {
   const read = async () => readStage(project, await readWork(project, number));
-  const first = await read();
-  for (let i = 0; first.waitsFor === 'github' && i < times; i++) {
+  let last = await read();
+  for (let unchanged = 0; last.waitsFor === 'github' && unchanged < times;) {
     await pause();
-    const now = await read().catch((error) => { if (!error.passing) throw error; return first; });
-    if (now.stage !== first.stage || now.why !== first.why) return now;
+    const now = await read().catch((error) => { if (!error.passing) throw error; return last; });
+    unchanged = now.stage === last.stage && now.why === last.why ? unchanged + 1 : 0;
+    last = now;
   }
-  return first;
+  return last;
 }
 
 /** Closes an item whose pull request is merged, with a summary for the user. */

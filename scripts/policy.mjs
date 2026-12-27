@@ -188,11 +188,11 @@ function ghProblem(args) {
   return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
 }
 
-/** The script of this plugin that a command runs, with its arguments. */
+/** The script of this plugin that a command runs, with its arguments. Behind a "cd" its name stands alone. */
 function ownScript([name, ...args]) {
   if (name === 'aw') return { script: 'aw', own: args };
   const at = args.findIndex((a) => !a.startsWith('-'));
-  const script = name === 'node' ? /(?:^|[\\/])scripts[\\/](aw|hook)\.mjs$/.exec(args[at] ?? '')?.[1] : undefined;
+  const script = name === 'node' ? /(?:^|[\\/]scripts[\\/]|^scripts[\\/]|^\.[\\/])(aw|hook)\.mjs$/.exec(args[at] ?? '')?.[1] : undefined;
   return { script, own: args.slice(at + 1) };
 }
 

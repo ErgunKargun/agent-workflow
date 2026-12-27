@@ -141,7 +141,7 @@ test('usage shows what was read and never guesses', (t) => {
   assert.match(text, /girdi 1\.200, önbellekten 30\.000, çıktı 4\.500\. 2 çalışmanınki bilinmiyor/);
 });
 
-test('waiting ends when GitHub has news', async (t) => {
+test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   const { work, github, env, ok, texts, recorded } = onItem(t);
   ok('start 12');
   const { branch } = recorded().state;
@@ -153,7 +153,13 @@ test('waiting ends when GitHub has news', async (t) => {
   const still = await wait(place, 12, { times: 3, pause: () => looks.push(1) });
   assert.deepEqual([still.stage, still.waitsFor, looks.length], ['REVIEWING', 'github', 3]);
   assert.match(afterWaiting(12, still), /@codex review[^]*aw block 12/);
-  assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /Yeniden bekle/);
+  assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
+  assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
+
+  // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
+  const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: [{ name: 'check', status: 'completed', conclusion: 'success' }] })];
+  const ready = await wait(place, 12, { times: 2, pause: () => (sleeps.shift() ?? (() => {}))() });
+  assert.deepEqual([ready.stage, ready.waitsFor, sleeps.length], ['READY_TO_MERGE', 'github', 0]);
 
   // An answer that never comes does not end the wait. News does.
   const steps = [{ refuse: [{ on: `commits/${sha}/status`, status: 502 }] }, { refuse: [], threads: [false] }];

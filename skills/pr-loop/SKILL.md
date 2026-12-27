@@ -15,6 +15,8 @@ One agent writes, another reviews, and a small GitHub Action merges. The writer 
 4. If the reviewer does not start by itself after a push, comment `@codex review` once.
 5. After five rounds without a clean result, stop and tell the user what is still disputed.
 
+In a project with roles the orchestrator hands the findings to the coder, who does step 3. The orchestrator waits with `aw wait`.
+
 The gate merges when the reviewer found nothing in the latest commit, all checks are green and no thread is open. It asks a person instead when a pull request changes `.github/`, `AGENTS.md`, `CLAUDE.md` or `LICENSE`. The `hold` label stops it. Never weaken a test, a rule or the gate to get through.
 
 ## Set up a repository
@@ -30,7 +32,7 @@ The gate merges when the reviewer found nothing in the latest commit, all checks
 
 With `.agentic/config.json` on the default branch, the main session becomes an orchestrator that hands work to roles with fixed models. Do this only when the user asks for the roles.
 
-The approval card does not exist yet. Roles that need an approval (designer, coder, tester, reviewer, security, documentation, devops) do not start without it, so tell the user to use a trial project for now.
+The system has not run in a real project yet, so tell the user to use a trial project for now.
 
 1. In the project run `node "${CLAUDE_PLUGIN_ROOT}/scripts/aw.mjs" init`. It adds two files and changes nothing that is there.
 2. Run the same command with `doctor` and show the user what it reports.

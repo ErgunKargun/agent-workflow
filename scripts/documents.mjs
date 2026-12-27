@@ -5,6 +5,8 @@ export const HEADINGS = {
   requirements: ['Amaç ve kullanıcılar', 'Bugünkü davranış', 'Gereksinimler', 'Kabul kriterleri', 'İş kuralları', 'Güvenlik', 'Performans', 'Veri', 'Dış entegrasyonlar', 'Eşzamanlılık', 'Uyumluluk', 'Hata ve sınır durumları', 'Kısıtlar', 'Varsayımlar', 'Açık sorular', 'Riskler', 'Kapsam dışı', 'Bitiş tanımı'],
   design: ['Etkilenen parçalar', 'Seçenekler ve kararlar', 'Arayüz ve veri değişikliği', 'Geçiş ve geri alma', 'Görevler', 'Bağımlılık etkisi', 'Doküman etkisi', 'Risk düzeyi'],
 };
+/** The heading each kind of entry is written under. Elsewhere an entry is only mentioned. */
+const HOMES = { REQ: 'Gereksinimler', AC: 'Kabul kriterleri', BR: 'İş kuralları' };
 const VALUES = { size: ['small', 'normal'], risk: ['normal', 'high'], docs: ['yes', 'no'] };
 
 /** The lines that count: examples in code blocks are none. */
@@ -26,20 +28,26 @@ const heading = (line) => {
   return marks ? { level: marks.length, name: name.replace(/^\d+[.)]\s*/, '').toLocaleLowerCase('tr') } : null;
 };
 
-/** The lines below a heading, up to the next one of the same or a higher level. */
+/** The lines below a heading, up to the next one of the same or a higher level. The title of the document may have the name of a section. */
 function section(lines, name) {
-  const start = lines.findIndex((line) => heading(line)?.name === name.toLocaleLowerCase('tr'));
-  if (start < 0) return [];
-  const end = lines.findIndex((line, i) => i > start && heading(line)?.level <= heading(lines[start]).level);
-  return lines.slice(start + 1, end < 0 ? lines.length : end);
+  const found = lines.flatMap((line, at) => (heading(line)?.name === name.toLocaleLowerCase('tr') ? [{ at, level: heading(line).level }] : []));
+  const start = found.find(({ level }) => level > 1) ?? found[0];
+  if (!start) return [];
+  const end = lines.findIndex((line, i) => i > start.at && heading(line)?.level <= start.level);
+  return lines.slice(start.at + 1, end < 0 ? lines.length : end);
 }
 
-/** How many points a section makes. "yok" is none, a text without a list is one. */
+/** How many points a section makes. "yok" is none, also with a reason in brackets. A text without a list is one. */
 function count(lines) {
   const items = lines.map((line) => /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1]).filter(Boolean);
   const texts = items.length ? items : [lines.join(' ').trim()].filter(Boolean);
-  return texts.filter((text) => !/^yok\W*$/i.test(text)).length;
+  return texts.filter((text) => !/^yok\s*(\([^()]*\))?[^\p{L}\p{N}]*$/iu.test(text)).length;
 }
+
+const entriesIn = (lines) => lines.flatMap((line) => {
+  const [, id, kind, item, rest] = /^\s*[-*+]\s+\**((REQ|AC|BR)-(\d+)-\d+)\b(.*)$/.exec(line) ?? [];
+  return id ? [{ id, kind, item: Number(item), rest }] : [];
+});
 
 function missingHeadings(lines, wanted) {
   const found = new Set(lines.map((line) => heading(line)?.name));
@@ -55,15 +63,13 @@ function missingHeadings(lines, wanted) {
 export function readRequirements(text, number, { small = false } = {}) {
   const lines = linesOf(text);
   const problems = small ? [] : missingHeadings(lines, HEADINGS.requirements);
-  const entries = lines.flatMap((line) => {
-    const [, id, kind, item, rest] = /^\s*[-*+]\s+\**((REQ|AC|BR)-(\d+)-\d+)\b(.*)$/.exec(line) ?? [];
-    return id ? [{ id, kind, item: Number(item), rest }] : [];
-  });
-  const of = (kind) => entries.filter((entry) => entry.kind === kind);
+  const of = (kind) => entriesIn(section(lines, HOMES[kind])).filter((entry) => entry.kind === kind);
+  const entries = Object.keys(HOMES).flatMap(of);
   const ids = of('REQ').map(({ id }) => id);
   if (ids.length === 0) problems.push(`Hiç gereksinim yok. Biçimi: "- REQ-${number}-1 ..."`);
   for (const { id, item } of entries) if (item !== number) problems.push(`${id} başka bir işin numarasını taşıyor; bu iş #${number}`);
   for (const id of new Set(entries.map((entry) => entry.id).filter((id, i, all) => all.indexOf(id) !== i))) problems.push(`${id} iki kez yazılmış`);
+  for (const { id, kind } of entriesIn(lines)) if (!entries.some((entry) => entry.id === id)) problems.push(`${id} "${HOMES[kind]}" başlığı altında yazılmamış`);
   const covered = new Set();
   for (const { id, rest } of of('AC')) {
     const named = rest.match(/REQ-\d+-\d+/g) ?? [];
@@ -98,9 +104,15 @@ export function readDesign(text, ids, { small = false } = {}) {
   const named = new Set(tasks.join('\n').match(/REQ-\d+-\d+/g));
   for (const id of ids.filter((wanted) => !named.has(wanted))) problems.push(`${id} hiçbir görevde geçmiyor`);
   for (const id of [...named].filter((name) => !ids.includes(name))) problems.push(`Görevlerdeki ${id} gereksinimlerde yok`);
-  const titles = tasks.filter((line) => heading(line)).length;
+  const titles = tasks.filter((line) => heading(line) || /^\*\*[^*]+\*\*:?\s*$/.test(line)).length;
   return { problems, ...values, tasks: (small ? 0 : titles) || count(tasks.filter((line) => !heading(line))) };
 }
+
+/** The shortest documents that pass as a small job. */
+export const example = (number) => ({
+  requirements: `## Gereksinimler\n\n- REQ-${number}-1 Tek cümlelik gereksinim.\n\n## Kabul kriterleri\n\n- AC-${number}-1 (REQ-${number}-1) [test] Durum, işlem ve görülecek sonuç.\n\n## Varsayımlar\n\nyok\n\n## Açık sorular\n\nyok\n\n## Riskler\n\nyok\n`,
+  design: `---\nsize: small\nrisk: normal\ndocs: no\n---\n\n## Görevler\n\n- Değişen dosya, yapılacak iş, testi ve bitiş koşulu (REQ-${number}-1).\n`,
+});
 
 export const pathOf = (number, name) => `.agentic/work/${number}/${name}.md`;
 

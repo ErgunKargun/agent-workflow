@@ -24,7 +24,7 @@ const step = (stage, waitsFor, why, next) => ({ stage, waitsFor, why, next });
 /** What is missing before the work on the branch may go on, or null. */
 function beforeTheBranch({ number, record, approved, branch, pull }) {
   if (!approved.requirements) {
-    if (record.requirements === null) return step('DISCOVERY', 'orchestrator', 'Gereksinimler henüz yazılmadı.', 'Eksikleri kullanıcıya sor, sonra analyst rolünü başlat.');
+    if (record.requirements === null) return step('DISCOVERY', 'orchestrator', 'Gereksinimler henüz yazılmadı.', `Eksikleri kullanıcıya sor, sonra analyst rolünü başlat. Küçük işse: aw card ${number} small`);
     return step('DISCOVERY', 'user', 'Gereksinimlerin bugünkü metni onaylı değil.', `aw card ${number} requirements`);
   }
   if (!approved.design) {
