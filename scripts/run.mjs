@@ -51,7 +51,7 @@ export function run(name, args, { cwd, input = '', timeoutMs, env = process.env 
   if (!program) return Promise.resolve({ ...result, missing: true });
   // Windows starts the scripts that npm installs only through its shell, which would interpret special characters.
   const script = WINDOWS && /\.(cmd|bat)$/i.test(program);
-  if (script && args.some((arg) => !/^[\w.,:=@/\\[\]-]+$/.test(arg))) throw new Error(`Bu argüman Windows'ta güvenle aktarılamaz: ${args.join(' ')}`);
+  if (script && args.some((arg) => !/^[\w.,:=@*/\\[\]-]+$/.test(arg))) throw new Error(`Bu argüman Windows'ta güvenle aktarılamaz: ${args.join(' ')}`);
   return new Promise((resolve) => {
     // On other systems the program leads its own group, so that ending the group ends all of it.
     // The shell gets one line, which is what Node makes of the arguments anyway. Handed over apart they make it print a warning.
