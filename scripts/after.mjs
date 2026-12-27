@@ -56,7 +56,7 @@ async function releaseOf(hub, branch, { sha, at }, production) {
   const last = await latestRelease(hub);
   const out = Boolean(last) && await contains(hub, last.commit, sha);
   if (out && !production) return { state: 'done', tag: last.tag, url: last.url, out };
-  const runs = await runsOf(hub, RELEASE, { branch, created: `>=${at}` }) ?? [];
+  const runs = await runsOf(hub, RELEASE, { branch, created: `${at}..*` }) ?? [];
   const run = out ? runs.find(({ display_title: title }) => title === last.tag) : runs[0];
   if (!run) return out ? { state: 'lost', tag: last.tag, url: last.url, out } : { state: 'none', out };
   const state = run.status === 'waiting' ? 'waiting' : run.status !== 'completed' ? 'running' : run.conclusion !== 'success' ? 'failed' : out ? 'done' : 'none';
@@ -69,7 +69,7 @@ async function releaseOf(hub, branch, { sha, at }, production) {
  * @returns what `stageOf` needs from then on. `others` are the records that belong to other items, `release` is null for an item that needs none
  */
 export async function readAfter(hub, branch, { number, record }, { merged }, { release }) {
-  const runs = await runsOf(hub, TESTS, { branch, created: `>=${merged.at}` });
+  const runs = await runsOf(hub, TESTS, { branch, created: `${merged.at}..*` });
   const [tests, records, out] = await together([
     // Another merge may have come a moment earlier, and its run a moment later.
     verdict(runs, (run) => contains(hub, run.head_sha, merged.sha)), listRecords(hub),

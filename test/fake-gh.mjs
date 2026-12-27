@@ -67,7 +67,7 @@ function answer(hub, method, path, data) {
   if (does('GET', 'actions/runs/\\d+/jobs')) return { jobs: page(one(hub.runs.map((r) => ({ ...r, number: r.id })), part).jobs) };
   if (does('GET', 'actions/workflows/[\\w.-]+/runs')) {
     const runs = hub.workflows?.[part] ?? (() => { throw new Refusal(404); })();
-    return { workflow_runs: page(runs.filter((r) => (!data.branch || r.head_branch === data.branch) && (!data.created || r.created_at >= data.created.slice(2)) && (!data.head_sha || r.head_sha === data.head_sha)).map((r) => ({ ...r, html_url: url('actions/runs', r.id) }))) };
+    return { workflow_runs: page(runs.filter((r) => (!data.branch || r.head_branch === data.branch) && (!data.created || r.created_at >= /^(.+)\.\.\*$/.exec(data.created)[1]) && (!data.head_sha || r.head_sha === data.head_sha)).map((r) => ({ ...r, html_url: url('actions/runs', r.id) }))) };
   }
   if (does('POST', 'actions/workflows/[\\w.-]+/dispatches')) {
     if (!hub.workflows?.[part]) throw new Refusal(404);
