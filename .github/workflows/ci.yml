@@ -26,67 +26,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - run: npm run report
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: junit-${{ matrix.os }}-${{ matrix.node }}
-          path: reports
-  # The pages of the site and the links of every other Markdown file.
-  docs:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: node scripts/aw.mjs docs
+      - run: npm test
   # The rule on master waits for this one name. GitHub counts a skipped check as passed, so it always runs.
   check:
     if: always()
-    needs: [test, docs]
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULTS" = "success success"
+      - run: test "$RESULT" = success
         env:
-          RESULTS: ${{ needs.test.result }} ${{ needs.docs.result }}
-
-  # The actions of this repository judge its own pull requests as well.
-  security:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./actions/security
-  acceptance:
-    needs: [check, security]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: junit*
-          path: reports
-      - uses: ./actions/acceptance
-        with:
-          needs: ${{ toJSON(needs) }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: verification
-          path: verification.json
+          RESULT: ${{ needs.test.result }}

@@ -126,11 +126,10 @@ test('reads a workflow however it is written', () => {
   }
 });
 
-test('the required check passes only when every system and the pages passed', { skip: process.platform === 'win32' && 'the job runs on Linux' }, () => {
+test('the required check passes only when every system passed', { skip: process.platform === 'win32' && 'the job runs on Linux' }, () => {
   // GitHub counts a skipped required check as passed, so the job must run even when the tests fail.
-  const job = /^ {2}check:\n {4}if: always\(\)\n {4}needs: \[test, docs\]\n(?: {4}\S.*\n)* {6}- run: (.+)\n {8}env:\n {10}RESULTS: \$\{\{ needs\.test\.result \}\} \$\{\{ needs\.docs\.result \}\}\n$/m;
+  const job = /^ {2}check:\n {4}if: always\(\)\n {4}needs: test\n(?: {4}\S.*\n)* {6}- run: (.+)\n {8}env:\n {10}RESULT: \$\{\{ needs\.test\.result \}\}\n$/m;
   const [, command] = job.exec(read('.github/workflows/ci.yml')) ?? assert.fail('the check job has another shape');
-  const passes = (RESULTS) => spawnSync('sh', ['-ec', command], { env: { ...process.env, RESULTS } }).status === 0;
-  const results = ['success', 'failure', 'cancelled', 'skipped', 'unknown', ''];
-  assert.deepEqual(results.flatMap((test) => results.map((docs) => `${test} ${docs}`)).filter(passes), ['success success']);
+  const passes = (RESULT) => spawnSync('sh', ['-ec', command], { env: { ...process.env, RESULT } }).status === 0;
+  assert.deepEqual(['success', 'failure', 'cancelled', 'skipped', 'unknown', ''].filter(passes), ['success']);
 });

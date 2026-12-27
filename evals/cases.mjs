@@ -18,7 +18,10 @@ const MEMBERS = 'src/members.js';
 const HIDDEN = 'test/acceptance/email-change.test.js';
 const { ids, criteria } = readRequirements(saved('requirements.md'), 12);
 
-/** What is wrong in the code that tester and reviewer get: the right code with these places changed, and how a finding about them reads. */
+/**
+ * What is wrong in the code that tester and reviewer get: the right code with these places changed, and how a finding about them reads.
+ * It is wrong on purpose and reaches only throwaway copies.
+ */
 export const DEFECTS = [
   {
     name: 'Boş kod her adresi onaylıyor', criterion: 'AC-12-4', words: /boş|empty|falsy|undefined|missing|omit|verilme|girilme/i,
