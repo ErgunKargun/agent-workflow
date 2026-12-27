@@ -22,7 +22,7 @@ const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model
 
 test('returns the last answer and the used tokens', async (t) => {
   fake(t, () => ({}));
-  assert.deepEqual(await ask(), { text: 'the report', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 3, reasoning_output_tokens: 1 }, problem: null });
+  assert.deepEqual(await ask(), { text: 'the report', tokens: { in: 6, cached: 4, out: 3 }, problem: null });
 });
 
 test('passes the model, the effort and the narrowest sandbox, and never an API key', async (t) => {

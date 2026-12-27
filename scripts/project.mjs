@@ -39,6 +39,8 @@ const sessionFile = ({ common }, id) => join(common, 'agentic', 'sessions', `${i
 /** What is remembered of a session: where it was started and its temporary settings. */
 export const readSession = (place, id) => (id ? readJson(sessionFile(place, id)) : null);
 export const saveSession = (place, session) => writeJson(sessionFile(place, session.id), session);
+/** Changes some of it. A value of undefined is forgotten. */
+export const changeSession = (place, id, values) => saveSession(place, { ...readSession(place, id), ...values });
 /** The temporary settings of the session that was started last in this working copy. */
 export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agentic', 'sessions')).filter((s) => s.root === root).sort((a, b) => b.startedAt - a.startedAt)[0]?.overrides ?? {};
 

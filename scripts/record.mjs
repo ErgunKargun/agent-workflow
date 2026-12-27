@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 /** What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself. */
 export const EMPTY = { v: 1, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
 
-const TITLES = { request: 'İstek', requirements: 'Gereksinimler', design: 'Tasarım' };
+const TITLES = { request: 'İstek', requirements: 'Gereksinimler', design: 'Tasarım', summary: 'Özet' };
 const SECTIONS = Object.keys(TITLES);
 const MARK = /^\s*<!-- (\/?agent-workflow:[^\n]*?) -->\s*$/;
 /** GitHub refuses more than 65,536 characters. */
@@ -18,7 +18,7 @@ export const fingerprint = (text) => createHash('sha256').update(plain(text)).di
 /** The text of the issue. */
 export function render(record) {
   const lines = [`<!-- agent-workflow:state ${JSON.stringify(record.state).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')} -->`, '> Bu kaydı agent-workflow tutar. Aşağıdaki metin elle değişirse onayı düşer.'];
-  for (const name of SECTIONS.filter((section) => record[section] !== null)) {
+  for (const name of SECTIONS.filter((section) => record[section] != null)) {
     const text = plain(record[name]);
     if (text.split('\n').some((line) => MARK.test(line))) throw new Error(`${TITLES[name]} metninde kaydın kendi işareti geçiyor (<!-- agent-workflow:... -->). O satırı değiştir.`);
     lines.push('', `# ${TITLES[name]}`, `<!-- agent-workflow:${name} -->`, '', text, '', `<!-- /agent-workflow:${name} -->`);
@@ -41,7 +41,7 @@ export function parse(body) {
     return null;
   }
   if (state?.v !== EMPTY.v || !Array.isArray(state.runs) || !state.approvals || typeof state.approvals !== 'object' || Array.isArray(state.approvals)) return null;
-  const record = { state, request: null, requirements: null, design: null };
+  const record = { state, request: null, requirements: null, design: null, summary: null };
   let next = 0; // Sections come in a fixed order and each at most once.
   for (let i = 0; i < rest.length; i += 2) {
     const [start, end] = [rest[i], rest[i + 1]];

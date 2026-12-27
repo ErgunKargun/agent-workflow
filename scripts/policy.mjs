@@ -1,5 +1,5 @@
 /** The decisions behind the hooks. Everything here is pure: it gets what was read and returns what may happen. */
-import { ROLES, sameModel } from './config.mjs';
+import { ROLES, sameModel, withValue } from './config.mjs';
 import { allowed } from './globs.mjs';
 import { commands } from './shell.mjs';
 
@@ -10,6 +10,8 @@ const ask = (reason) => ({ decision: 'ask', reason });
 const HELPERS = new Set(['Explore', 'Plan', 'web-fetch', 'claude-code-guide']);
 const APPROVAL = { requirements: 'gereksinim', design: 'tasarım' };
 const MINUTE = 60_000;
+/** What only aw and the approval card write into an issue. */
+const RECORD = 'agent-workflow:state';
 
 const writes = (config, role) => role !== 'orchestrator' && config.agents?.[role]?.write?.length > 0;
 
@@ -18,20 +20,37 @@ const writerIn = (config, runs, root, now) => runs
   .filter((run) => run.root === root && !run.endedAt && writes(config, run.role) && now - run.startedAt <= config.agents[run.role].timeoutMinutes * MINUTE)
   .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
 
+/** Why the work item a session is on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
+function workProblem({ approval, retries }, role, work) {
+  // The analyst writes the text that gets approved, so it needs an open item but no approval.
+  if (approval.length === 0 && role !== 'analyst') return null;
+  if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
+  if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
+  const { number, open, blocked, approvals, differs, branch, current, failures } = work;
+  if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
+  if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
+  const missing = approval.filter((name) => !approvals[name]);
+  if (missing.length) return `${role} rolü için geçerli ${missing.map((name) => APPROVAL[name]).join(' ve ')} onayı yok. Karttan alınır: aw card ${number} ${missing[0]}`;
+  const other = approval.filter((name) => differs.includes(name));
+  if (other.length) return `Bu kopyadaki ${other.map((name) => `${name}.md`).join(' ve ')} onaylanan metin değil. Onaylananı almak için: aw resume ${number}. Değişikliği onaylatmak için: aw card ${number} ${other[0]}`;
+  if (approval.includes('design') && !branch) return `#${number} için dal açılmadı: aw start ${number}`;
+  if (approval.includes('design') && current !== branch) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
+  return failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number} ${role}` : null;
+}
+
 /**
  * Whether a role may start, whichever program runs it.
- * @param approvals which documents have a valid approval, or null when that cannot be read
+ * @param work the work item the session is on
  * @param runs roles that were started, with id, role, root, startedAt and endedAt
  */
-export function checkStart({ config, errors, role, runs, root, now, approvals }) {
+export function checkStart({ config, errors, role, runs, root, now, work }) {
   if (errors.length) return deny(`Ayar geçersiz, bu yüzden hiçbir rol başlamaz:\n- ${errors.join('\n- ')}`);
   if (role === 'orchestrator') return deny('orchestrator ana oturumdur, ayrıca başlatılamaz.');
   if (!ROLES.includes(role)) return deny(`"${role ?? 'belirtilmemiş'}" kayıtlı bir rol değil. Kayıtlı roller: ${ROLES.slice(1).join(', ')}.`);
   const settings = config.agents[role];
   if (!settings.enabled) return deny(`${role} rolü kapalı. Kullanıcı isterse açılır: aw config set agents.${role}.enabled true`);
-  if (settings.approval.length && !approvals) return deny(`Onay kaydı okunamıyor. ${role} rolü onay olmadan başlamaz.`);
-  const missing = settings.approval.filter((name) => !approvals[name]).map((name) => APPROVAL[name]);
-  if (missing.length) return deny(`${role} rolü için geçerli ${missing.join(' ve ')} onayı yok.`);
+  const problem = workProblem(settings, role, work);
+  if (problem) return deny(problem);
   const writer = writes(config, role) && writerIn(config, runs, root, now);
   if (writer) return deny(`${writer.role} hâlâ çalışıyor görünüyor (${writer.id}). Aynı kopyada tek rol yazabilir; bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
   return settings.mode === 'manual' ? ask(`${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`) : null;
@@ -75,6 +94,9 @@ export function checkRun({ config, errors, run, runs, model, effort, now }) {
   const writer = writes(config, run.role) && writerIn(config, runs, run.root, now);
   return writer && writer.id !== run.id ? `${writer.role} bu kopyada daha önce yazmaya başladı (${writer.id}). ${run.role}, o bitince yeniden başlatılmalı.` : null;
 }
+
+/** The settings that count for a run. In a small job no tester works, so the coder writes the acceptance tests too. */
+export const settingsFor = (config, { role, small }) => (small && role === 'coder' ? withValue(config, 'agents.coder.write', config.agents.coder.write.filter((rule) => rule !== '!**/acceptance/**')) : config);
 
 /** Why a role may not write this file, or null. The path is given from the root of the working copy with "/". */
 export function checkWrite({ config, role, path }) {
@@ -155,6 +177,7 @@ function ghApiProblem(args) {
 function ghProblem(args) {
   const { rest, has } = split(args, ['-R', '--repo']);
   const [area, verb] = rest;
+  if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && has('-b', '--body', '-F', '--body-file'))) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
   if (area === 'api') return ghApiProblem(args);
   if (area === 'pr' && verb === 'merge') return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
   if (area === 'pr' && verb === 'review' && has('-a', '--approve')) return 'Ajan bir PR\'ı onaylayamaz.';
@@ -165,12 +188,21 @@ function ghProblem(args) {
   return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
 }
 
-/** Arguments of this plugin's own command, or null when another program runs. */
-function ownArguments([name, ...args]) {
-  if (name === 'aw') return args;
-  const script = args.findIndex((a) => !a.startsWith('-'));
-  return name === 'node' && /(^|[\\/])scripts[\\/]aw\.mjs$/.test(args[script] ?? '') ? args.slice(script + 1) : null;
+/** The script of this plugin that a command runs, with its arguments. */
+function ownScript([name, ...args]) {
+  if (name === 'aw') return { script: 'aw', own: args };
+  const at = args.findIndex((a) => !a.startsWith('-'));
+  const script = name === 'node' ? /(?:^|[\\/])scripts[\\/](aw|hook)\.mjs$/.exec(args[at] ?? '')?.[1] : undefined;
+  return { script, own: args.slice(at + 1) };
 }
+
+/** Commands that change something. Everybody may look. */
+const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'block', 'retry', 'done', 'cancel'];
+/** Commands the user decides about, with the question they get. */
+const QUESTIONS = {
+  cancel: (number) => `#${number} işi iptal edilsin mi? Issue ve açık PR'ı kapanır.`,
+  retry: (number, role) => `#${number} işinde ${role} yeniden denensin mi? Deneme sınırı dolmuştu.`,
+};
 
 function problem(argv, context) {
   let [name, ...args] = argv;
@@ -179,12 +211,18 @@ function problem(argv, context) {
     name = args.shift()?.split('/').at(-1).replace(/@.*$/, '');
   }
   if (name === 'git') return deny(gitProblem(args, context));
-  if (name === 'gh') return deny(ghProblem(args));
+  if (name === 'gh') {
+    const refused = ghProblem(args);
+    return refused === null && args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : deny(refused);
+  }
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
-  const own = ownArguments(argv);
-  if (!own) return null;
-  const [verb, action] = own;
-  if (context.role !== 'orchestrator') return ['run', 'init'].includes(verb) || (['config', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
+  const { script, own } = ownScript(argv);
+  if (!script) return null;
+  if (script === 'hook') return deny('Kancayı yalnızca Claude Code çalıştırır.');
+  const [verb, action, ...more] = own;
+  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
+  if (Object.hasOwn(QUESTIONS, verb)) return ask(QUESTIONS[verb](action, more[0]));
+  if (verb === 'resume' && own.includes('--takeover')) return ask(`#${action} işini bu oturum devralsın mı? Başka bir oturumda bir rol hâlâ çalışıyor olabilir.`);
   if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
   if (verb !== 'config' || !action) return null;
   return ask(action === 'publish' ? 'Bu oturumun geçici ayarını kalıcı yapan PR açılsın mı?' : `Bu oturumun ayarı değişsin mi? ${own.slice(2).join(' ')}`);
@@ -220,6 +258,7 @@ export function writtenFiles(text) {
 export function checkTool(name, input) {
   if (!name.startsWith('mcp__')) return null;
   const tool = name.split('__').at(-1);
+  if (JSON.stringify(input ?? {}).includes(RECORD) || (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.method !== 'create' && input?.body !== undefined)) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
   if (/merge_pull_request|auto_merge/.test(tool)) return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
   if (input?.event === 'APPROVE') return 'Ajan bir PR\'ı onaylayamaz.';
   if (/push_files|create_or_update_file|delete_file/.test(tool)) return 'Dosyalar iş dalında commit edilir, GitHub üzerinden doğrudan yazılmaz.';

@@ -4,14 +4,15 @@ import { approvals, approve, EMPTY, fingerprint, parse, render } from '../script
 
 const RECORD = {
   state: { ...EMPTY, type: 'fix', branch: 'fix/REQ-12-x', blocked: 'a --> b <i>' },
-  request: 'E-posta değişsin.', requirements: '## Gereksinimler\n\n- REQ-12-1 Ölçü "tek".', design: '---\nsize: normal\n---\n\n```html\n<!-- a comment -->\n```',
+  request: 'E-posta değişsin.', requirements: '## Gereksinimler\n\n- REQ-12-1 Ölçü "tek".', design: '---\nsize: normal\n---\n\n```html\n<!-- a comment -->\n```', summary: null,
 };
 const approved = (record, ...documents) => approve(record, documents, '2026-12-27T10:15:00Z');
 
 test('a record survives being written and read', () => {
   assert.deepEqual(parse(render(RECORD)), RECORD);
-  const fresh = { state: EMPTY, request: 'x', requirements: null, design: null };
+  const fresh = { state: EMPTY, request: 'x', requirements: null, design: null, summary: null };
   assert.deepEqual(parse(render(fresh)), fresh);
+  assert.deepEqual(parse(render({ ...RECORD, summary: 'Bitti.' })), { ...RECORD, summary: 'Bitti.' });
   // The state stays out of sight on github.com, whatever it holds.
   assert.match(render(RECORD), /^<!-- agent-workflow:state [^>]* -->\n/);
 });

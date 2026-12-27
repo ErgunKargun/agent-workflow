@@ -1,7 +1,8 @@
 /** The record of every role that worked in this repository, whichever program ran it. */
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
-import { checkChanges } from './policy.mjs';
+import { checkChanges, settingsFor } from './policy.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -9,10 +10,32 @@ export const readRun = (folder, id) => readJson(file(folder, id));
 export const readRuns = (folder) => readFolder(join(folder, 'runs'));
 export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 
-/** A role that starts now, together with the state of the files it finds. */
-export const begin = ({ id, role, session, root }) => ({
-  id, role, session, root, startedAt: Date.now(), endedAt: null, model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false,
+/**
+ * A role that starts now, together with the state of the files it finds.
+ * @param work the number of the work item it belongs to
+ * @param small whether that item is a small job
+ */
+export const begin = ({ id, role, session, root, work = null, small = false }) => ({
+  id, role, session, root, work, small, startedAt: Date.now(), endedAt: null, earlier: 0, model: null, effort: null, tokens: null, before: snapshot(root), corrections: 0, problem: null, told: false,
 });
+
+/** A role that had finished and goes on. Its time and its files are judged from here; `earlier` keeps the time it already used. */
+export const goOn = (run) => ({ ...begin(run), earlier: run.earlier + run.endedAt - run.startedAt, tokens: run.tokens });
+
+/** What a role used, added up from its transcript, or null when that cannot be read. A message can stand on several lines; the last one counts. */
+export function tokensOf(transcript) {
+  const messages = new Map();
+  try {
+    for (const line of readFileSync(transcript, 'utf8').split('\n').filter(Boolean)) {
+      const { type, message } = JSON.parse(line);
+      if (type === 'assistant' && message?.usage) messages.set(message.id, message.usage);
+    }
+  } catch {
+    return null;
+  }
+  const sum = (name) => [...messages.values()].reduce((all, usage) => all + (usage[name] ?? 0), 0);
+  return messages.size ? { in: sum('input_tokens') + sum('cache_creation_input_tokens'), cached: sum('cache_read_input_tokens'), out: sum('output_tokens') } : null;
+}
 
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 
@@ -23,7 +46,7 @@ const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 export function inspect(project, run) {
   const changes = changedSince(run.root, run.before, project.defaultBranch);
   if (!changes) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
-  const foreign = checkChanges({ config: project.config, run, runs: readRuns(project.folder), paths: Object.keys(changes) });
+  const foreign = checkChanges({ config: settingsFor(project.config, run), run, runs: readRuns(project.folder), paths: Object.keys(changes) });
   if (foreign.length === 0) return { problem: null };
   const files = foreign.slice(0, 20).map((path) => `${path} (${KIND[changes[path]]})`).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
   return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };

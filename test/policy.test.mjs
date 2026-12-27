@@ -21,9 +21,11 @@ test('write rules: the last match counts and letter case does not', () => {
   assert.equal(allowed([], 'a.js'), false);
 });
 
+/** A work item that is ready for every role. */
+const WORK = { number: 12, open: true, blocked: null, approvals: { requirements: true, design: true }, differs: [], branch: 'feature/x', current: 'feature/x', failures: {} };
 const spawn = (change = {}) => checkSpawn({
   config, errors: [], call: { subagent_type: 'analyst', prompt: 'x' }, caller: { model: 'claude-opus-5-6[1m]', effort: 'max' },
-  runs: [], root: '/p', now: 0, approvals: { requirements: true, design: true }, ...change,
+  runs: [], root: '/p', now: 0, work: WORK, ...change,
 });
 
 test('starts a registered role from the main session', () => {
@@ -49,11 +51,31 @@ test('read-only helpers of Claude Code may run whatever the settings say', () =>
   for (const type of ['Explore', 'Plan', 'web-fetch', 'claude-code-guide']) assert.equal(spawn({ errors: ['x'], caller: { model: 'claude-sonnet-5-6', effort: 'low' }, call: { subagent_type: type } }), null, type);
 });
 
-test('a role waits for its approvals, and an unreadable approval is none', () => {
-  assert.equal(spawn({ approvals: { requirements: true, design: false }, call: { subagent_type: 'designer' } }), null);
-  assert.match(spawn({ approvals: { requirements: true, design: false }, call: { subagent_type: 'coder' } }).reason, /tasarım/);
-  assert.match(spawn({ approvals: null, call: { subagent_type: 'coder' } }).reason, /okunamıyor/);
-  assert.equal(spawn({ approvals: null }), null);
+test('a role starts only on an open work item with the approvals, the text and the branch it needs', () => {
+  const reason = (role, change) => spawn({ call: { subagent_type: role }, work: change && { ...WORK, ...change } })?.reason ?? null;
+  assert.match(reason('coder', null), /aw new/);
+  assert.match(reason('analyst', null), /aw new/);
+  assert.match(reason('coder', { problem: 'HTTP 500' }), /okunamıyor.*HTTP 500/);
+  assert.match(reason('coder', { open: false }), /kapalı/);
+  assert.match(reason('coder', { blocked: 'Codex girişi yok.' }), /durduruldu: Codex girişi yok\..*aw block 12/);
+
+  // The analyst writes the text that gets approved. The designer needs the first approval and no branch yet.
+  assert.equal(reason('analyst', { approvals: { requirements: false, design: false }, differs: ['requirements', 'design'], branch: null, current: 'master' }), null);
+  assert.match(reason('designer', { approvals: { requirements: false, design: false } }), /gereksinim onayı yok.*aw card 12 requirements/);
+  assert.equal(reason('designer', { approvals: { requirements: true, design: false }, differs: ['design'], branch: null, current: 'master' }), null);
+  assert.match(reason('designer', { differs: ['requirements'] }), /requirements\.md onaylanan metin değil.*aw resume 12.*aw card 12 requirements/);
+  assert.match(reason('coder', { approvals: { requirements: true, design: false } }), /tasarım onayı yok.*aw card 12 design/);
+  assert.match(reason('coder', { approvals: { requirements: false, design: false } }), /gereksinim ve tasarım onayı yok/);
+  assert.match(reason('coder', { differs: ['design'] }), /design\.md onaylanan metin değil/);
+  assert.match(reason('coder', { branch: null }), /aw start 12/);
+  assert.match(reason('coder', { current: 'master' }), /feature\/x dalında.*master.*aw resume 12/);
+  assert.match(reason('coder', { current: null }), /hiçbir dal/);
+});
+
+test('a role that keeps failing is not started again', () => {
+  const start = (failures) => spawn({ call: { subagent_type: 'coder' }, work: { ...WORK, failures } });
+  assert.equal(start({ coder: 2, tester: 9 }), null);
+  assert.match(start({ coder: 3 }).reason, /3 kez.*aw retry 12 coder/);
 });
 
 test('one writing role at a time in one working copy', () => {
@@ -74,9 +96,9 @@ test('a manual role asks the user first', () => {
 });
 
 test('a Codex role passes the same checks before it starts', () => {
-  const start = (change) => checkStart({ config, errors: [], role: 'documentation', runs: [], root: '/p', now: 0, approvals: { requirements: true, design: true }, ...change });
+  const start = (change) => checkStart({ config, errors: [], role: 'documentation', runs: [], root: '/p', now: 0, work: WORK, ...change });
   assert.equal(start(), null);
-  assert.match(start({ approvals: null }).reason, /okunamıyor/);
+  assert.match(start({ work: null }).reason, /aw new/);
   assert.match(start({ errors: ['x'] }).reason, /geçersiz/);
   assert.match(start({ runs: [{ id: 'a1', role: 'coder', root: '/p', startedAt: 0 }] }).reason, /coder/);
   assert.equal(start({ role: 'nobody' }).decision, 'deny');
@@ -186,6 +208,32 @@ test('settings change only from the main session and only with the consent of th
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
   assert.equal(command('aw run documentation', 'orchestrator', { config: settings(['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
+});
+
+test('the record is written by aw and by the approval card only', () => {
+  for (const text of [
+    'gh issue edit 12 --body-file x.md', 'gh issue edit 12 -b x', 'gh api -X PATCH repos/a/b/issues/12 -f body=x', "gh issue create --title x --body '<!-- agent-workflow:state {} -->'",
+    "gh api repos/a/b/issues -f title=x -f 'body=<!-- agent-workflow:state {} -->'", 'node /p/scripts/hook.mjs', "echo '{}' | node \"C:/p/scripts/hook.mjs\"",
+  ]) assert.equal(command(text, 'orchestrator')?.decision, 'deny', text);
+  assert.equal(command('gh issue edit 12 --title x', 'orchestrator'), null);
+  assert.equal(command('gh issue comment 12 --body x', 'orchestrator'), null);
+  assert.equal(command('gh issue close 12', 'orchestrator')?.decision, 'ask');
+  for (const [name, input] of [['mcp__github__issue_write', { method: 'update', body: 'x' }], ['mcp__github__update_issue', { body: '' }], ['mcp__github__create_issue', { body: '<!-- agent-workflow:state {} -->' }]]) assert.ok(checkTool(name, input), name);
+  for (const [name, input] of [['mcp__github__issue_write', { method: 'create', body: 'x' }], ['mcp__github__update_issue', { labels: ['x'] }], ['mcp__github__add_issue_comment', { body: 'x' }]]) assert.equal(checkTool(name, input), null, name);
+});
+
+test('work items move only from the main session, and the user decides about the rest', () => {
+  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw block 12 x', 'aw done 12']) {
+    assert.equal(command(text, 'orchestrator'), null, text);
+    assert.equal(command(text, 'coder')?.decision, 'deny', text);
+  }
+  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/]]) {
+    const { decision, reason } = command(text, 'orchestrator');
+    assert.equal(decision, 'ask', text);
+    assert.match(reason, expected);
+    assert.equal(command(text, 'coder')?.decision, 'deny', text);
+  }
+  for (const text of ['aw status', 'aw status 12', 'aw usage 12', 'aw wait 12']) assert.equal(command(text, 'coder'), null, text);
 });
 
 test('names the files that a command writes', () => {
