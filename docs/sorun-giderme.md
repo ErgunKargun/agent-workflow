@@ -1,0 +1,85 @@
+---
+title: Sorun giderme
+description: Bir şey durduğunda ne yazar, ne demektir, ne yapılır.
+---
+
+Önce iki komut: `aw doctor` kurulumu, `aw status 12` işi denetler ve sıradaki adımı yazar. Orchestrator'a "Kurulumu kontrol et" veya "İşler ne durumda?" demen de aynı şeydir.
+
+## Rol başlamıyor
+
+| Yazan | Ne yapılır |
+|---|---|
+| Ana oturumun eforu ..., ayarda ... yazıyor | `/effort max` yaz. Bu her yeni oturumda bir kez gerekir |
+| Ana oturum ... ile çalışıyor, ayarda ... yazıyor | `/model claude-opus-5-6` yaz |
+| Ana oturumun modeli okunamıyor | Claude Code eski: `claude update` |
+| ... için geçerli ... onayı yok | Belge değişmiş veya onaylanmamış. Yeni kart iste |
+| Bu kopyadaki ... onaylanan metin değil | Onaylanan metni almak için `aw resume 12`, değişikliği onaylatmak için yeni kart |
+| ... hâlâ çalışıyor görünüyor | Bitmesini bekle. Oturum kapandığı için yarıda kaldıysa `aw runs end <kimlik>` |
+| ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>` |
+| ... rolünün dosyası ayarla aynı değildi ve yeniden yazıldı | Bir mesaj daha yaz; Claude Code yeni dosyayı o zaman okur |
+| Ayar geçersiz | Satırda hangi alanın neden yanlış olduğu yazar. Düzeltme PR ile gelir |
+| agent-workflow kancası çalışamadı | Nedeni aynı satırda. GitHub'a ulaşılamıyorsa bir süre sonra yeniden dene |
+
+Rol "... ile çalışmalıydı, çalışan model: ..." diye durduysa istek başka bir modele gitmiştir. Sonuç kullanılmaz ve sistem model seçmez. Aynı rolü yeniden deneyebilir veya başka bir modeli kendin seçebilirsin: `aw config set agents.<rol>.model <ad>`.
+
+Alt ajanlar hiçbir projede başlamıyorsa bilgisayarda Node bulunamıyordur. `node --version` 22 veya üstünü göstermeli.
+
+## Sistem hiç açılmıyor
+
+- Oturum projenin klasöründe başlamalı. Birden çok depolu bir bulut oturumu üst klasörde açılır ve sistem orada çalışmaz; oturumu tek depoyla başlat.
+- `.agentic/config.json` varsayılan dalda olmalı. Onu ekleyen PR birleşmeden sistem açılmaz.
+- Bulutta eklenti hesabında açık olmalı: [claude.ai/customize/plugins](https://claude.ai/customize/plugins). Eklenti yeni oturumda görünür.
+
+## PR birleşmiyor
+
+`aw status 12` ilk eksik koşulu yazar. Ayrıntı, Actions sayfasındaki "Review gate" çalışmasının günlüğündedir: her açık PR için bir satır.
+
+| Durum | Ne yapılır |
+|---|---|
+| İnceleme gelmiyor | Codex ayarlarında proje bağlı ve otomatik inceleme açık mı? `aw wait` yarım saat bekler, sonra PR'a bir kez `@codex review` yazılmasını önerir |
+| "acceptance" başarısız | Çalışmanın özetinde kriter kriter tablo var. Testin adında kriterin numarası olmalı: `AC-12-1` |
+| "security" başarısız | Özet, paketi ve düzeltilmiş sürümü yazar. Tarama bitmediyse "tamamlanamadı" yazar; o zaman işi yeniden çalıştır |
+| Bir iş "action.yml" bulunamadı veya "unable to find version" diyor | İş akışında yazan `ErgunKargun/agent-workflow` sürümü o action'ı içermiyor. Hangileri olduğunu `aw doctor` yazar |
+| Açığın düzeltilmiş sürümü yok | Kilit dosyasının yanına süreli bir istisna yazılabilir, örneği aşağıda. O dosyayı değiştiren PR'ı sen birleştirirsin |
+| Kapı sana soruyor | PR'daki yorumda nedeni yazar. Uygunsa GitHub'da sen birleştir |
+| "check" hiç çalışmadı | Zorunlu işin adı ile `checks` ayarı aynı mı? |
+
+Bilinen bir açık için istisna, `osv-scanner.toml` dosyasında. Süresi bitince açık yeniden durdurur:
+
+```toml
+[[IgnoredVulns]]
+id = "GHSA-xxxx-xxxx-xxxx"
+effectiveUntil = 2027-03-01
+reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
+```
+
+## Birleştirmeden sonra
+
+- **Testler başlamadı:** `aw test`. İş akışı yoksa `aw init` ekler.
+- **Hata kaydı açıldı:** düzeltme aynı işin onayına dayanır, `aw fix 12 <kayıt>` dalını açar. Hata ortamdan geldiyse `aw test` ile yeniden dene; testler geçince kayıt kendiliğinden kapanır.
+- **Sürüm kartı gelmiyor:** `aw release` engelleri tek tek yazar.
+- **Production başarısız:** sürüm geçerli kalır. Çalışmanın sayfasında projenin geri alma adımları gösterilir.
+
+## Codex
+
+| Yazan | Ne yapılır |
+|---|---|
+| Codex kurulu değil | `npm install -g @openai/codex` |
+| Codex'te giriş yapılmamış | `codex login`, bulutta `codex login --device-auth` |
+| Codex aboneliğinle değil, ücretli bir yolla giriş yapmış | `codex logout`, sonra `codex login` ve ChatGPT hesabı |
+| Codex'te ... modeli yok | Satırda olanlar yazar. Hangisinin kullanılacağına sen karar verirsin |
+
+## GitHub
+
+- **gh ... hesabıyla çalışıyor:** işi yalnızca deponun sahibi açabilir. `gh auth switch` ile hesabı değiştir.
+- **Kural veya CodeQL yok:** özel depoda ücretli GitHub planı ister. O depoda dalı yalnızca kancalar ve kapı korur.
+- **Bir yetki eksik:** [anahtarın izinlerini](kurulum.md) karşılaştır. Süresi dolmuş da olabilir.
+
+## Doküman
+
+- **Sayfalar denetlenemedi:** Mintlify'ın aracı indirilemedi veya çalışmadı. Node 22.20 ve npm'e erişim gerekir. Denetim olmadan doküman commit edilmez.
+- **Kırık bağlantı eskiden beri var:** denetim bütün siteye bakar, bu yüzden eski bir hata da durdurur. Bağlantıyı düzelt veya dokümanı kayda geçir: `aw debt 12 <neden>`.
+
+## İş kaydı bozulduysa
+
+Kayıt, Issue'nun gövdesindedir ve elle değiştirilmez. Okunamıyorsa hiçbir rol başlamaz ve kapı bekler. GitHub'da Issue'nun düzenleme geçmişini aç ve son sağlam metni geri yükle.

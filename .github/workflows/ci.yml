@@ -32,16 +32,28 @@ jobs:
         with:
           name: junit-${{ matrix.os }}-${{ matrix.node }}
           path: reports
+  # The pages of the site and the links of every other Markdown file.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/aw.mjs docs
   # The rule on master waits for this one name. GitHub counts a skipped check as passed, so it always runs.
   check:
     if: always()
-    needs: test
+    needs: [test, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$RESULT" = success
+      - run: test "$RESULTS" = "success success"
         env:
-          RESULT: ${{ needs.test.result }}
+          RESULTS: ${{ needs.test.result }} ${{ needs.docs.result }}
 
   # The actions of this repository judge its own pull requests as well.
   security:

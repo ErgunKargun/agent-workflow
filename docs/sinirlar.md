@@ -1,0 +1,55 @@
+---
+title: Sınırlar
+description: Neyin henüz denenmediği, neyin yapılamadığı ve ileride neyin değişebileceği.
+---
+
+## Henüz denenmeyenler
+
+Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi. Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
+
+- Bir işin gerçek bir projede istekten sürüme kadar yürümesi. Testler GitHub'ın yerine geçen bir programla çalışır.
+- Codex rollerinin (reviewer, documentation) gerçek bir ChatGPT hesabıyla çalışması.
+- Onay kartının masaüstü uygulamasında ve bulut arayüzünde gösterilmesi.
+- Production yayını.
+
+Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
+
+## Bilinen sınırlar
+
+**Koruma**
+
+- Ajanlar GitHub'da senin adınla çalışır. Kancalar yanlışlıkla veya kandırılarak sıra atlamayı durdurur, ama bilerek dolanan bir ajanı GitHub senden ayırt edemez. Kesin sınır, ajanın anahtarında olmayan yetkilerdir: production onayı ve dal koruması.
+- Kanca bir komutu okur, çalıştırılan programın içine bakmaz. Rolün değiştirdiği dosyalar bu yüzden bitişte ayrıca denetlenir.
+- GitHub'daki otomatik Codex incelemesinin modeli ve eforu dışarıdan görülemez. Codex ayarlarından bakabilirsin.
+
+**GitHub**
+
+- Kişisel hesapta özel depo ücretli plan olmadan dal kuralı, CodeQL ve production onayı sunmaz. O depoda production yayını yapılmaz.
+- Herkese açık depoda iş kaydı, gereksinimler ve tasarım da herkese açıktır.
+- Bir işin iki belgesi birlikte 65.536 karakteri geçemez. Geçerse iş bölünür.
+- Dependabot PR'ları bir işe bağlı olmadığı için birleştirme sana kalır.
+
+**Oturumlar ve kota**
+
+- `max` efor saklanamadığı için her yeni oturumda `/effort max` gerekir.
+- Bir oturum tek işte çalışır, aynı kopyada tek rol yazar.
+- Token kaydına ana oturum ve GitHub'daki Codex incelemesi girmez. Aboneliğin kalan kotası okunamaz, tahmin de edilmez.
+- Onay yalnızca karttan verilir. Claude Duet'in oturuma ilettiği mesajı Claude Code senin onayın saymaz.
+
+**Doküman**
+
+- Projede birden çok Mintlify sitesi varsa yalnızca köke en yakın olanı denetlenir.
+- Sayfaların denetimi iş akışında yapılır. Elle değiştirdiğin sayfaları projenin CI'ı kendiliğinden denetlemez; `aw docs` bunu yapar.
+- Mintlify, Türkçe harf taşıyan bir başlığa verilen iç bağlantıyı kırık sayabilir. Sayfaya bağlantı ver.
+
+**Kapsam dışı**
+
+- Yayından sonra sistemi izleyen bir operasyon ajanı, çok kişilik ekip ve kullanım paneli yoktur.
+- Çalışan sağlayıcılar Claude ve ChatGPT abonelikleridir. API anahtarıyla çalışılmaz.
+
+## İleride değişebilecekler
+
+- **API ile çalışan ajanlar.** Yeni bir sağlayıcı, `scripts/codex.mjs` ile aynı işi yapan bir dosya ve `provider` için yeni bir değer ister. Rol metinleri, onaylar ve kapı aynı kalır. API ayrıca ücretlendirildiği için bu ayrı bir kararındır.
+- **Başka bir orkestrasyon ortamı.** Roller düz metindir, iş kaydı GitHub'dadır, aşama GitHub'daki durumdan hesaplanır. Taşınacak olan yalnızca rolü başlatan ve denetleyen kısımdır: `scripts/hook.mjs` ve `scripts/aw.mjs`.
+- **Ekip kullanımı.** Bugün yalnızca depo sahibinin açtığı iş ve verdiği onay geçerlidir. Başkalarının onaylaması için kimin neyi onaylayabileceği tasarlanmalıdır.
+- **Kayıt biçimi.** Her iş kaydı bir sürüm numarası taşır. Biçim değişirse eski kayıt okunamaz sayılır ve hiçbir şey başlamaz; geçiş, açık işler bittikten sonra yapılmalıdır.

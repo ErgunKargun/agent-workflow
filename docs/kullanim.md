@@ -1,0 +1,135 @@
+---
+title: Kullanım
+description: Ne söyleyebilirsin, iş hangi yoldan geçer, hangi komut ne yapar.
+---
+
+Projede bir oturum aç ve isteğini yaz. Komut bilmen gerekmez; aşağıdaki `aw` komutlarını orchestrator çalıştırır. İstersen sen de çalıştırabilirsin.
+
+## Ne söyleyebilirsin
+
+| Sen dersin | Ne olur | Komut |
+|---|---|---|
+| "İşler ne durumda?" | Açık işler, aşamaları ve kimden ne beklendiği | `aw status` |
+| "12 numaradan devam et" | İşin dalı ve belgeleri bu oturuma gelir | `aw resume 12` |
+| "12'yi şimdilik durdur" | Hiçbir adım başlamaz. "Sürdür" deyince devam eder | `aw block 12 <neden>`, `aw block 12` |
+| "12'den vazgeç" | Issue ve açık PR kapanır, dal durur | `aw cancel 12` |
+| "Birleşen 12'de şu bozuk" | Hata kaydı açılır, sonra düzeltecek dal | `aw defect 12 <başlık>`, `aw fix 12 <kayıt>` |
+| "Testleri yeniden çalıştır" | Birleştirmeden sonraki testler yeniden başlar | `aw test` |
+| "Sürüm çıkaralım" | Sürümün içindekiler, engeller ve önerilen numara | `aw release` |
+| "Bu iş ne kadar kullandı?" | Rollerin modeli, süresi ve token sayısı | `aw usage 12` |
+| "Hangi roller çalıştı?" | Son çalışmalar ve sonuçları | `aw runs` |
+| "Ajanları göster" | Roller, modelleri ve eforları | `aw agents` |
+| "Hangi beceriler var?" | Açık mı, kim kullanır, kurulu mu | `aw skills` |
+| "Coder'ın eforunu max yap" | Yalnızca bu oturumda geçerli olur | `aw config set agents.coder.effort max` |
+| "Bu ayar kalıcı olsun" | PR açılır, onu sen birleştirirsin | `aw config publish` |
+| "Kurulumu kontrol et" | Eksikler ve nasıl tamamlanacağı | `aw doctor` |
+
+Ayarı değiştiren, işten vazgeçen veya deneme sınırını kaldıran komutlar çalışmadan önce sana sorulur.
+
+## Onay
+
+Kart yalnızca belgenin o anki metnini onaylar. "Onayla" dışındaki her cevap değişiklik isteğidir. Metin sonradan değişirse onay kendiliğinden düşer ve yeni kart gelir. İki onay da geçerli olmadan kod yazan hiçbir rol başlamaz.
+
+Tek davranışı değiştiren, veriye, dış arayüze, bağımlılığa ve güvenliğe dokunmayan iş **küçüktür**. Onda iki belge kısa yazılır ve tek kart gelir. Analyst, designer ve tester çalışmaz; inceleme, denetimler ve birleştirme koşulları aynen uygulanır.
+
+Belgede bir kriterin sonundaki işaret, neyle doğrulanacağını söyler:
+
+| İşaret | Ne zaman aranır |
+|---|---|
+| `[test]` | Birleştirmeden önce, adında kriterin numarası geçen bir testle |
+| `[post-merge]` | Birleştirmeden sonraki geniş testlerde |
+| `[elle]` | Sürümden önce sen denersin ve kartla cevaplarsın |
+
+## İş nerede
+
+`aw status 12` bir aşama ve sıradaki adımı yazar. Aşama hiçbir yerde saklanmaz, her seferinde GitHub'daki durumdan hesaplanır.
+
+| Aşama | Anlamı | Beklenen |
+|---|---|---|
+| DISCOVERY | Gereksinimler yazılıyor veya onayını bekliyor | orchestrator, sen |
+| REQUIREMENTS_APPROVED, DESIGNING | Tasarım yazılıyor veya onayını bekliyor | orchestrator, sen |
+| DESIGN_APPROVED, IMPLEMENTING | Dal açılıyor, kod yazılıyor | orchestrator |
+| PR_OPEN | Taslak PR açık, roller çalışıyor | orchestrator |
+| REVIEWING, CI_VALIDATION | Codex inceliyor, denetimler çalışıyor | GitHub |
+| CHANGES_REQUESTED | Bulgular düzeltiliyor. Beş turdan sonra sana sorulur | orchestrator, sen |
+| READY_TO_MERGE | Koşullar tamam. Kuralları belirleyen dosya varsa sen birleştirirsin | GitHub, sen |
+| MERGED, POST_MERGE_TESTING | Geniş testler çalışıyor veya hata bulundu | GitHub, orchestrator |
+| DOCUMENTING | Doküman eksik | orchestrator |
+| RELEASE_READY, DEPLOYING | Sürüm veya production için kararın gerekiyor | sen |
+| COMPLETED | İş bitti | |
+| BLOCKED, FAILED | Bir engel var veya deneme sınırı doldu. Nedeni yazar | sen |
+
+Onaylar ve ilerleme Issue'da durduğu için işe başka bir bilgisayarda veya bulutta kaldığı yerden devam edebilirsin. Issue ve belgeler deponun görünürlüğünü taşır: herkese açık depoda herkes okur.
+
+Bir oturum tek işte çalışır. İki işi aynı anda yürütmek için ikinci oturumu `Worktree` açık başlat.
+
+## Birleştirme
+
+Kapı bir PR'ı ancak son commit'i için bütün koşullar tamamsa birleştirir. Şunlardan biri varsa beklerler:
+
+- Codex'in temiz sonucu son commit'e ait değil, bir denetim yeşil değil veya açık bir yorum var.
+- PR taslak, bir fork'tan geliyor veya `hold` etiketi taşıyor.
+- PR onayladığın bir işe bağlı değil. Dependabot PR'ları da bu yüzden sana gelir.
+- Daldaki belgeler onayladığın metin değil veya bir kriterin geçen testi yok.
+- Bağımlılıkta yüksek düzeyde bir açık veya commit'lerde gizli bilgi var.
+- Tasarım doküman istiyor, ama PR'da doküman yok.
+- Kuralları belirleyen bir dosya değişiyor: `.github/`, `.claude/`, `.agentic/config.json`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` ve güvenlik taramasının istisna dosyaları.
+- GitHub'dan bir bilgi okunamıyor.
+
+Yalnızca kapının kurulu olduğu projede iş kaydı, doküman ve kabul kriteri koşulları aranmaz.
+
+## Doküman
+
+Tasarım doküman istiyorsa documentation rolü sayfaları aynı dalda günceller. Rol commit yapamaz: sayfalar önce Mintlify'ın iki denetiminden geçer, diğer Markdown dosyalarında kırık bağlantı aranır. Sorun varsa hiçbir şey commit edilmez ve liste role geri verilir. Doküman o anda yazılamıyorsa `aw debt` bunu kayda geçirir; PR birleşebilir, ama kayıt kapanana kadar sürüm çıkmaz.
+
+`aw docs` aynı denetimi istediğin zaman yapar.
+
+## Sürüm ve production
+
+Sürüm kartı ancak engel yoksa gelir: son commit'in testleri ve güvenlik taraması geçmiş, security rolü o commit'e bakmış, açık hata, eksik doküman ve bekleyen elle kontrol kalmamış olmalı. Etiketi ve GitHub sürümünü iş akışı oluşturur. Çıkan sürüm geri alınmaz, etiketi taşınmaz; hata yeni sürümle düzelir.
+
+Production kapalı gelir. [Ayardan](ayarlar.md) açılırsa iş akışı sürümden sonra durur ve GitHub'daki sayfasında onayını bekler. Yayın başarısız olursa projenin yazdığı geri alma adımları aynı sayfada gösterilir. Önceki sürüme dönmek için o sürümün çalışmasını GitHub'da yeniden başlatırsın.
+
+## Bütün komutlar
+
+`aw`, eklentideki `scripts/aw.mjs` dosyasıdır; tam yolunu orchestrator bilir. Terminalde `node <yol>/scripts/aw.mjs` olarak çalışır.
+
+```text
+Kullanım:
+  aw init                        sistemin eksik dosyalarını bu projeye ekler, var olana dokunmaz
+  aw doctor                      kurulumu, GitHub ayarlarını ve modelleri denetler
+  aw ruleset                     varsayılan dalı koruyan kural dosyasını yazar; GitHub'da kullanıcı içe aktarır
+  aw agents                      rolleri, modellerini ve eforlarını gösterir
+  aw skills [ad]                 becerileri gösterir: açık mı, kim ne zaman kullanır, kurulu mu
+  aw config                      geçerli ayarı gösterir
+  aw config set <yol> <değer>    ayarı bu oturum için değiştirir, örneğin agents.coder.effort max
+                                 (birbirine bağlı ayarlar için birden çok yol ve değer yazılabilir)
+  aw config publish              oturumun ayarını kalıcı yapan PR'ı açar
+  aw run <rol>                   Codex rolünü çalıştırır; görevi standart girdiden okur
+  aw runs                        rollerin son çalışmalarını gösterir
+  aw runs end <kimlik>           yarıda kalmış bir çalışmanın kaydını kapatır
+
+İşler:
+  aw new [fix|chore|docs] <başlık>
+                                 iş açar; isteğin özetini standart girdiden okur
+  aw card <no> <requirements|design|small|manual>
+                                 belgeyi denetler, kayda yazar ve onay kartını hazırlar; manual, birleşen işte
+                                 yalnızca kullanıcının bakabileceği kriterleri sorar
+  aw start <no> [dal]            onaylı işin dalını açar, onaylanan belgeleri commit eder
+  aw docs [no]                   doküman sayfalarını denetler; iş numarası yazılırsa, denetim temizse commit eder
+  aw pr <no> [başlık]            dalı gönderir, taslak PR'ı açar veya günceller; açıklamayı standart girdiden okur
+  aw pr <no> ready               gereken roller bittiyse PR'ı incelemeye açar
+  aw status [no]                 açık işleri veya bir işin aşamasını gösterir
+  aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
+  aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
+  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
+  aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
+  aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
+  aw debt <no> <neden>           şimdi yazılamayan dokümanı kayda geçirir; kayıt açıkken sürüm çıkmaz
+  aw defect <no> <başlık>        birleşen işte elle bulunan hatayı kayda geçirir; açıklamayı standart girdiden okur
+  aw usage <no>                  rollerin modelini, süresini ve token sayısını gösterir
+  aw block <no> [neden]          işi durdurur; neden yazılmazsa sürdürür
+  aw retry <no> <rol>            rolün deneme sayısını sıfırlar
+  aw done <no>                   birleşen işi kapatır; özeti standart girdiden okur
+  aw cancel <no>                 işten vazgeçer; açık PR'ı da kapatır
+```
