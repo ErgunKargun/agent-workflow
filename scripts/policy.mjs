@@ -13,20 +13,38 @@ const MINUTE = 60_000;
 
 const writes = (config, role) => role !== 'orchestrator' && config.agents?.[role]?.write?.length > 0;
 
+/** The writing role that works in a working copy. A run whose session died stops counting when its time is over. */
+const writerIn = (config, runs, root, now) => runs
+  .filter((run) => run.root === root && !run.endedAt && writes(config, run.role) && now - run.startedAt <= config.agents[run.role].timeoutMinutes * MINUTE)
+  .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
+
 /**
- * Whether the main session may start this agent.
+ * Whether a role may start, whichever program runs it.
  * @param approvals which documents have a valid approval, or null when that cannot be read
  * @param runs roles that were started, with id, role, root, startedAt and endedAt
  */
-export function checkSpawn({ config, errors, call, caller, runs, root, now, approvals }) {
-  const role = call.subagent_type;
-  if (caller.agent) return deny('Roller başka ajan başlatamaz. Neye ihtiyacın olduğunu raporunda yaz.');
-  if (HELPERS.has(role)) return null;
+export function checkStart({ config, errors, role, runs, root, now, approvals }) {
   if (errors.length) return deny(`Ayar geçersiz, bu yüzden hiçbir rol başlamaz:\n- ${errors.join('\n- ')}`);
-  if (role === 'orchestrator') return deny('orchestrator ana oturumdur, alt ajan olarak başlatılamaz.');
+  if (role === 'orchestrator') return deny('orchestrator ana oturumdur, ayrıca başlatılamaz.');
   if (!ROLES.includes(role)) return deny(`"${role ?? 'belirtilmemiş'}" kayıtlı bir rol değil. Kayıtlı roller: ${ROLES.slice(1).join(', ')}.`);
   const settings = config.agents[role];
   if (!settings.enabled) return deny(`${role} rolü kapalı. Kullanıcı isterse açılır: aw config set agents.${role}.enabled true`);
+  if (settings.approval.length && !approvals) return deny(`Onay kaydı okunamıyor. ${role} rolü onay olmadan başlamaz.`);
+  const missing = settings.approval.filter((name) => !approvals[name]).map((name) => APPROVAL[name]);
+  if (missing.length) return deny(`${role} rolü için geçerli ${missing.join(' ve ')} onayı yok.`);
+  const writer = writes(config, role) && writerIn(config, runs, root, now);
+  if (writer) return deny(`${writer.role} hâlâ çalışıyor görünüyor (${writer.id}). Aynı kopyada tek rol yazabilir; bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
+  return settings.mode === 'manual' ? ask(`${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`) : null;
+}
+
+/** Whether the main session may start this agent. The other parameters are those of checkStart. */
+export function checkSpawn({ call, caller, ...start }) {
+  const { config, errors } = start;
+  const role = call.subagent_type;
+  if (caller.agent) return deny('Roller başka ajan başlatamaz. Neye ihtiyacın olduğunu raporunda yaz.');
+  if (HELPERS.has(role)) return null;
+  const settings = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) ? config.agents[role] : null;
+  if (!settings?.enabled) return checkStart({ ...start, role });
   if (settings.provider !== 'anthropic') return deny(`${role} rolü Codex ile çalışır. Şu komutla başlat: aw run ${role}`);
   const extra = ['model', 'effort', 'isolation'].find((key) => call[key] !== undefined);
   if (extra) return deny(`Çağrıdaki "${extra}" rolün ayarını ezer. Onu çıkarıp yeniden dene; model ve efor yalnızca ayardan gelir.`);
@@ -34,25 +52,28 @@ export function checkSpawn({ config, errors, call, caller, runs, root, now, appr
   if (caller.model === undefined) return deny('Ana oturumun modeli okunamıyor. Claude Code en az 2.1.345 olmalı.');
   if (!sameModel(caller.model, main.model)) return deny(`Ana oturum ${caller.model} ile çalışıyor, ayarda ${main.model} yazıyor. Kullanıcıdan şunu yazmasını iste: /model ${main.model}`);
   if (caller.effort !== main.effort) return deny(`Ana oturumun eforu ${caller.effort ?? 'okunamıyor'}, ayarda ${main.effort} yazıyor. Kullanıcıdan şunu yazmasını iste: /effort ${main.effort}`);
-  if (settings.approval.length && !approvals) return deny(`Onay kaydı okunamıyor. ${role} rolü onay olmadan başlamaz.`);
-  const missing = settings.approval.filter((name) => !approvals[name]).map((name) => APPROVAL[name]);
-  if (missing.length) return deny(`${role} rolü için geçerli ${missing.join(' ve ')} onayı yok.`);
-  if (writes(config, role)) {
-    const active = runs.find((run) => run.root === root && !run.endedAt && writes(config, run.role) && now - run.startedAt <= config.agents[run.role].timeoutMinutes * MINUTE);
-    if (active) return deny(`${active.role} hâlâ çalışıyor görünüyor (${active.id}). Aynı kopyada tek rol yazabilir; bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${active.id}`);
-  }
-  return settings.mode === 'manual' ? ask(`${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`) : null;
+  return checkStart({ ...start, role });
 }
 
-/** Why a running role must stop, or null. The model and the effort are the ones Claude Code really used. */
-export function checkRun({ config, errors, role, model, effort, startedAt, now }) {
-  if (errors.length) return `Ayar geçersiz: ${errors[0]}`;
+/** Why the work of a role cannot be used, or null. The model and the effort are the ones that really ran. */
+export function checkModel({ config, role, model, effort }) {
   const settings = config.agents[role];
-  if (!settings.enabled) return `${role} rolü kapatıldı.`;
-  if (!sameModel(model, settings.model)) return `${role} rolü ${settings.model} ile çalışmalıydı, çalışan model: ${model ?? 'okunamadı'}. Sonucu geçersiz; başka bir model seçme, kullanıcıya sor.`;
-  if (effort !== settings.effort) return `${role} rolü ${settings.effort} eforuyla çalışmalıydı, çalışan efor: ${effort ?? 'okunamadı'}. Sonucu geçersiz; kullanıcıya sor.`;
-  if (now - startedAt > settings.timeoutMinutes * MINUTE) return `${role} rolünün süresi doldu (${settings.timeoutMinutes} dakika).`;
+  if (!sameModel(model, settings.model)) return `${role} rolü ${settings.model} ile çalışmalıydı, çalışan model: ${model ?? 'okunamadı'}. Başka bir model seçme, kullanıcıya sor.`;
+  if (effort !== settings.effort) return `${role} rolü ${settings.effort} eforuyla çalışmalıydı, çalışan efor: ${effort ?? 'okunamadı'}. Kullanıcıya sor.`;
   return null;
+}
+
+/** Why a role must not go on, or null. */
+export function checkRun({ config, errors, run, runs, model, effort, now }) {
+  if (errors.length) return `Ayar geçersiz: ${errors[0]}`;
+  const settings = config.agents[run.role];
+  if (!settings.enabled) return `${run.role} rolü kapatıldı.`;
+  const wrong = checkModel({ config, role: run.role, model, effort });
+  if (wrong) return wrong;
+  if (now - run.startedAt > settings.timeoutMinutes * MINUTE) return `${run.role} rolünün süresi doldu (${settings.timeoutMinutes} dakika).`;
+  // Two roles that were started in one breath both passed the check at their start; the first one goes on.
+  const writer = writes(config, run.role) && writerIn(config, runs, run.root, now);
+  return writer && writer.id !== run.id ? `${writer.role} bu kopyada daha önce yazmaya başladı (${writer.id}). ${run.role}, o bitince yeniden başlatılmalı.` : null;
 }
 
 /** Why a role may not write this file, or null. The path is given from the root of the working copy with "/". */
@@ -61,6 +82,15 @@ export function checkWrite({ config, role, path }) {
   if (/^\.agentic\/config\.json$/i.test(path)) return 'Ayar dosyası elle değişmez. Kullanıcı isterse: aw config set, sonra aw config publish.';
   const rules = config.agents?.[role]?.write ?? [];
   return allowed(rules, path) ? null : `${role} rolü ${path} dosyasını değiştiremez. Yazabildiği yerler: ${rules.join(', ') || 'yok'}.`;
+}
+
+/**
+ * Files that changed during a run although neither its role, nor a role that worked at the same time, nor the orchestrator may change them.
+ * @param paths every file that changed, given from the root of the working copy
+ */
+export function checkChanges({ config, run, runs, paths }) {
+  const others = runs.filter((other) => other.id !== run.id && other.root === run.root && (other.endedAt ?? Infinity) >= run.startedAt).map((other) => other.role);
+  return paths.filter((path) => ['orchestrator', run.role, ...others].every((role) => checkWrite({ config, role, path })));
 }
 
 /** Splits arguments into flags with their values and the rest. */
@@ -81,6 +111,7 @@ function split(args, valued) {
 function gitProblem(args, { role, config, branch, defaultBranch }) {
   let i = 0;
   while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1;
+  const elsewhere = args.slice(0, i).some((arg) => /^(-C$|--(git-dir|work-tree))/.test(arg));
   const [verb, ...rest] = args.slice(i);
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
   if (verb !== 'push') return null;
@@ -91,9 +122,9 @@ function gitProblem(args, { role, config, branch, defaultBranch }) {
     if (ref.startsWith('+') || ref.startsWith(':')) return 'Zorlayarak veya silerek push yapılamaz.';
     const name = ref.split(':').at(-1).replace(/^refs\/heads\//, '');
     if (/^refs\/tags\/|^v?\d+(\.\d+)+/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
-    const target = name === 'HEAD' ? branch : name;
-    if (!target || target.includes('$')) return 'Hangi dala push yapıldığı anlaşılmıyor. Dal adını açık yaz: git push -u origin <dal>';
-    if (target === defaultBranch) return `${defaultBranch} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
+    const target = name !== 'HEAD' && name !== '@' ? name : elsewhere ? null : branch;
+    if (!target || /[$*]/.test(target)) return 'Hangi dala push yapıldığı anlaşılmıyor. Dal adını açık yaz: git push -u origin <dal>';
+    if (['master', 'main', defaultBranch].includes(target)) return `${target} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
   }
   return null;
 }
@@ -154,6 +185,7 @@ function problem(argv, context) {
   if (!own) return null;
   const [verb, action] = own;
   if (context.role !== 'orchestrator') return ['run', 'init'].includes(verb) || (['config', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
+  if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
   return verb === 'config' && action ? ask(`Ayar değişsin mi? ${own.slice(1).join(' ')}`) : null;
 }
 
@@ -164,8 +196,23 @@ function problem(argv, context) {
 export function checkCommand({ config, role, text, branch, defaultBranch }) {
   const list = commands(text);
   if (!list) return /\b(git\s+push|gh|codex|claude|aw(\.mjs)?)\b/.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
-  const found = list.map(({ argv }) => problem(argv, { config, role, branch, defaultBranch })).filter((p) => p?.reason);
+  const found = [];
+  let current = branch;
+  for (const { argv } of list) {
+    const result = problem(argv, { config, role, branch: current, defaultBranch });
+    if (result?.reason) found.push(result);
+    // From here on another branch or another repository may be checked out.
+    if (/^(cd|pushd|popd|set-location)$/.test(argv[0]) || (argv[0] === 'git' && argv.some((arg) => arg === 'checkout' || arg === 'switch'))) current = null;
+  }
   return found.find((p) => p.decision === 'deny') ?? found[0] ?? null;
+}
+
+/** Files that a shell text writes by a redirect or `tee`, as far as that can be read from it. */
+export function writtenFiles(text) {
+  const list = commands(text) ?? [];
+  const moves = list.findIndex(({ argv }) => /^(cd|pushd|popd|set-location)$/.test(argv[0]));
+  // Behind a "cd" a relative path belongs to another folder. The check at the end of the role finds such files.
+  return list.flatMap(({ writes: files }, i) => files.filter((file) => !file.includes('$') && !/^(\/dev\/|nul$)/i.test(file) && (moves < 0 || i < moves || /^([\\/]|[a-z]:)/i.test(file))));
 }
 
 /** Why a tool of a GitHub connector may not be used, or null. */

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { instructions, render, writeAgents } from '../scripts/agents.mjs';
+import { instructions, overview, render, writeAgents } from '../scripts/agents.mjs';
 import { resolve, ROLES, withValue } from '../scripts/config.mjs';
 
 const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
@@ -43,11 +43,11 @@ test('the agent file carries the configured model, effort, tools and turns', () 
 
 test('writes the enabled Claude roles, and git does not see them', (t) => {
   const { root, file, write } = repository(t);
-  assert.deepEqual(write(configured()), { errors: [] });
+  assert.deepEqual(write(configured()).errors, []);
   assert.deepEqual(ROLES.filter((role) => existsSync(file(role))), ['analyst', 'designer', 'coder', 'tester', 'security', 'devops']);
   assert.equal(execFileSync('git', ['-C', root, 'status', '--porcelain', '-uall'], { encoding: 'utf8' }), '');
   const exclude = readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8');
-  write(configured());
+  assert.deepEqual(write(configured()).changed, []);
   assert.equal(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8'), exclude);
 });
 
@@ -56,8 +56,27 @@ test('a changed setting rewrites the file and a disabled role loses it', (t) => 
   write(configured());
   write(configured('agents.coder.effort', 'max'));
   assert.match(read('coder'), /\neffort: max\n/);
-  write(configured('agents.coder.enabled', false));
+  assert.deepEqual(write(configured('agents.coder.enabled', false)).changed, ['coder']);
   assert.equal(existsSync(file('coder')), false);
+  write(null);
+  assert.equal(existsSync(file('analyst')), false);
+});
+
+test('a file that was tampered with is written again and named', (t) => {
+  const { file, read, write } = repository(t);
+  write(configured());
+  const original = read('coder');
+  writeFileSync(file('coder'), original.replace('Never push', 'Always push'));
+  assert.deepEqual(write(configured()), { errors: [], changed: ['coder'] });
+  assert.equal(read('coder'), original);
+});
+
+test('the overview shows who runs each role and in which state', () => {
+  const text = overview(configured('agents.analyst.mode', 'manual'));
+  assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| high \| açık \|/);
+  assert.match(text, /\| documentation \| Codex \| gpt-6\.3-astra \| high \| açık \|/);
+  assert.match(text, /\| analyst .* yalnızca istenince \|/);
+  assert.match(text, /\| refactor .* kapalı \|/);
 });
 
 test('a file written by hand is kept and reported', (t) => {
@@ -66,6 +85,7 @@ test('a file written by hand is kept and reported', (t) => {
   writeFileSync(file('coder'), '---\nname: coder\ndescription: mine\n---\nMine.\n');
   writeFileSync(file('refactor'), '---\nname: refactor\ndescription: mine\n---\nMine.\n');
   const { errors } = write(configured());
+  write(null);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /\.claude\/agents\/coder\.md/);
   assert.match(read('coder'), /Mine/);

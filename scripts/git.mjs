@@ -1,0 +1,79 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+/** Runs git without ever asking a question. Returns its output, or null when it failed. */
+export function git(cwd, args, { input, timeout = 20_000, env = {} } = {}) {
+  // These would point git at another repository when the session itself was started by a git hook.
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...inherited } = process.env;
+  const { status, stdout } = spawnSync('git', args, {
+    cwd, input, timeout, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024,
+    env: { ...inherited, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0', ...env },
+  });
+  return status === 0 ? stdout : null;
+}
+
+/**
+ * The working copy that holds a folder, found without starting git because every tool call asks for it.
+ * @returns {{ root: string, gitDir: string, common: string } | null} `common` is shared by all worktrees of a repository
+ */
+export function locate(dir) {
+  try {
+    for (let root = realpathSync.native(dir); ; root = dirname(root)) {
+      const dot = join(root, '.git');
+      const entry = statSync(dot, { throwIfNoEntry: false });
+      if (entry?.isDirectory()) return { root, gitDir: dot, common: dot };
+      if (entry?.isFile()) {
+        const gitDir = realpathSync.native(resolve(root, /^gitdir: (.+)$/m.exec(readFileSync(dot, 'utf8'))[1].trim()));
+        const link = join(gitDir, 'commondir');
+        return { root, gitDir, common: existsSync(link) ? realpathSync.native(resolve(gitDir, readFileSync(link, 'utf8').trim())) : gitDir };
+      }
+      if (dirname(root) === root) return null;
+    }
+  } catch {
+    return null; // A folder that is gone or closed to us belongs to no project we could manage.
+  }
+}
+
+/** The branch that is checked out, or null when there is none or it cannot be read. */
+export function currentBranch({ gitDir }) {
+  try {
+    const name = /^ref: refs\/heads\/(.+)$/.exec(readFileSync(join(gitDir, 'HEAD'), 'utf8').trim())?.[1];
+    return name === '.invalid' ? null : name ?? null; // Git writes ".invalid" when it keeps branches in another format.
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The default branch of "origin" and its newest commit known here.
+ * @param online asks GitHub first and fetches what is new; without it only local data is used
+ * @returns {{ branch: string, commit: string | null } | null} null when the project has no "origin"
+ */
+export function defaultBranch(root, { online = false, known } = {}) {
+  if (!git(root, ['remote'])?.split(/\r?\n/).includes('origin')) return null;
+  const commitOf = (branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`])?.trim() ?? null;
+  if (online) {
+    const answer = git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeout: 8_000 }) ?? '';
+    const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(answer)?.[1];
+    if (branch) {
+      const newest = /^([0-9a-f]{40,64})\s+HEAD$/m.exec(answer)?.[1];
+      if (newest !== commitOf(branch)) git(root, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { timeout: 12_000 });
+      return { branch, commit: commitOf(branch) };
+    }
+  }
+  const onlyUsual = () => {
+    const found = ['master', 'main'].filter(commitOf);
+    return found.length === 1 ? found[0] : null;
+  };
+  const branch = known ?? git(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])?.trim().replace('refs/remotes/origin/', '') ?? onlyUsual();
+  return { branch, commit: branch && commitOf(branch) };
+}
+
+/** The text of a file in a commit; undefined when the commit has no such file, null when it cannot be read. */
+export function fileAt(root, commit, path) {
+  const entry = git(root, ['--literal-pathspecs', 'ls-tree', '-z', commit, '--', path]);
+  if (entry === null) return null;
+  const blob = /^\d+ blob ([0-9a-f]+)\t/.exec(entry)?.[1];
+  return blob ? git(root, ['cat-file', 'blob', blob]) : undefined;
+}

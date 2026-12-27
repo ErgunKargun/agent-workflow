@@ -30,24 +30,38 @@ export function render(role, settings) {
 /**
  * Writes the subagent files of the enabled Claude roles and removes those that are no longer wanted.
  * A file of the same name that somebody wrote by hand is never touched; it is an error, because Claude Code would run it instead of the role.
+ * @param config null removes all of them
+ * @returns {{ errors: string[], changed: string[] }} `changed` names the roles whose file was not as the settings want it
  */
 export function writeAgents(projectRoot, excludeFile, config) {
   const errors = [];
+  const changed = [];
   for (const role of ROLES.filter((r) => r !== 'orchestrator')) {
-    const settings = config.agents[role];
+    const settings = config?.agents[role];
     const path = join(projectRoot, '.claude', 'agents', `${role}.md`);
     const current = existsSync(path) ? readFileSync(path, 'utf8') : null;
     const ours = current === null || current.includes(MARK);
-    if (settings.enabled && settings.provider === 'anthropic') {
-      if (!ours) errors.push(`.claude/agents/${role}.md elle yazılmış; ${role} rolü bu adı kullanıyor. Dosyanın adını değiştir`);
-      else if (current !== render(role, settings)) {
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, render(role, settings));
-      }
-    } else if (current !== null && ours) rmSync(path);
+    const wanted = settings?.enabled && settings.provider === 'anthropic' ? render(role, settings) : null;
+    if (wanted !== null && !ours) errors.push(`.claude/agents/${role}.md elle yazılmış; ${role} rolü bu adı kullanıyor. Dosyanın adını değiştir`);
+    if (!ours || current === wanted) continue;
+    changed.push(role);
+    if (wanted === null) rmSync(path);
+    else {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, wanted);
+    }
   }
-  exclude(excludeFile);
-  return { errors };
+  if (config) exclude(excludeFile);
+  return { errors, changed };
+}
+
+/** The roles as a table for the user and for the orchestrator. */
+export function overview({ agents }) {
+  const state = ({ enabled, mode, schedule }) => (!enabled ? 'kapalı' : mode === 'manual' ? 'yalnızca istenince' : mode === 'scheduled' ? `zamanlanmış (${schedule})` : 'açık');
+  return ['| Rol | Çalıştıran | Model | Efor | Durum |', '|---|---|---|---|---|', ...ROLES.map((role) => {
+    const settings = agents[role];
+    return `| ${role} | ${settings.provider === 'openai' ? 'Codex' : 'Claude'} | ${settings.model} | ${settings.effort} | ${state(settings)} |`;
+  })].join('\n');
 }
 
 /** Keeps the generated files out of commits without changing a file of the project. */

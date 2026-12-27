@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
-import { checkCommand, checkRun, checkSpawn, checkTool, checkWrite } from '../scripts/policy.mjs';
+import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, writtenFiles } from '../scripts/policy.mjs';
 
 const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
@@ -73,15 +73,48 @@ test('a manual role asks the user first', () => {
   assert.equal(spawn({ config: manual.config }).decision, 'ask');
 });
 
+test('a Codex role passes the same checks before it starts', () => {
+  const start = (change) => checkStart({ config, errors: [], role: 'documentation', runs: [], root: '/p', now: 0, approvals: { requirements: true, design: true }, ...change });
+  assert.equal(start(), null);
+  assert.match(start({ approvals: null }).reason, /okunamıyor/);
+  assert.match(start({ errors: ['x'] }).reason, /geçersiz/);
+  assert.match(start({ runs: [{ id: 'a1', role: 'coder', root: '/p', startedAt: 0 }] }).reason, /coder/);
+  assert.equal(start({ role: 'nobody' }).decision, 'deny');
+});
+
 test('a running role must keep the configured model, effort and time', () => {
-  const run = (change) => checkRun({ config, errors: [], role: 'coder', model: 'claude-opus-5-6', effort: 'high', startedAt: 0, now: 0, ...change });
-  assert.equal(run(), null);
-  assert.match(run({ model: 'claude-opus-5-5' }), /claude-opus-5-6.*claude-opus-5-5/);
-  assert.match(run({ model: undefined }), /okunamadı/);
-  assert.match(run({ effort: 'low' }), /high.*low/);
-  assert.match(run({ now: 60 * MINUTE + 1 }), /60 dakika/);
-  assert.match(run({ errors: ['x: yanlış'] }), /x: yanlış/);
-  assert.match(run({ config: settings(['agents.coder.enabled', false]).config }), /kapatıldı/);
+  const run = { id: 'b', role: 'coder', root: '/p', startedAt: 0 };
+  const check = (change) => checkRun({ config, errors: [], run, runs: [run], model: 'claude-opus-5-6', effort: 'high', now: 0, ...change });
+  assert.equal(check(), null);
+  assert.match(check({ model: 'claude-opus-5-5' }), /claude-opus-5-6.*claude-opus-5-5/);
+  assert.match(check({ model: undefined }), /okunamadı/);
+  assert.match(check({ effort: 'low' }), /high.*low/);
+  assert.match(check({ now: 60 * MINUTE + 1 }), /60 dakika/);
+  assert.match(check({ errors: ['x: yanlış'] }), /x: yanlış/);
+  assert.match(check({ config: settings(['agents.coder.enabled', false]).config }), /kapatıldı/);
+});
+
+test('of two writing roles that started together only the first goes on', () => {
+  const first = { id: 'a', role: 'coder', root: '/p', startedAt: 5 };
+  const second = { id: 'b', role: 'tester', root: '/p', startedAt: 5 };
+  const check = (run, runs, effort) => checkRun({ config, errors: [], run, runs, model: 'claude-opus-5-6', effort, now: 6 });
+  assert.equal(check(first, [second, first], 'high'), null);
+  assert.match(check(second, [second, first], 'max'), /coder.*daha önce/);
+  assert.equal(check(second, [second, { ...first, endedAt: 6 }], 'max'), null);
+  assert.equal(check(second, [second, { ...first, root: '/q' }], 'max'), null);
+  const reader = { ...second, role: 'security' };
+  assert.equal(check(reader, [reader, first], 'max'), null);
+});
+
+test('files changed during a run are judged by everybody who worked then', () => {
+  const run = { id: 's', role: 'security', root: '/p', startedAt: 10 };
+  const paths = ['src/a.js', '.github/ci.yml', '.agentic/work/1/design.md'];
+  const check = (...others) => checkChanges({ config, run, runs: [run, ...others], paths });
+  assert.deepEqual(check(), ['src/a.js', '.github/ci.yml']);
+  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0, endedAt: 20 }), ['.github/ci.yml']);
+  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0 }), ['.github/ci.yml']);
+  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0, endedAt: 9 }), ['src/a.js', '.github/ci.yml']);
+  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/q', startedAt: 0 }), ['src/a.js', '.github/ci.yml']);
 });
 
 test('each role writes only its own files, and nobody the settings or git data', () => {
@@ -120,7 +153,13 @@ test('commands that publish, merge or loosen rules are refused for every role', 
 test('a plain push depends on the branch that is checked out', () => {
   assert.equal(command('git push'), null);
   assert.equal(command('git push -u origin HEAD'), null);
-  for (const branch of ['master', null]) for (const text of ['git push', 'git push -u origin HEAD']) assert.equal(command(text, 'coder', { branch })?.decision, 'deny', `${text} on ${branch}`);
+  for (const branch of ['master', 'main', null]) for (const text of ['git push', 'git push -u origin HEAD', 'git push origin @']) assert.equal(command(text, 'coder', { branch })?.decision, 'deny', `${text} on ${branch}`);
+  // Another branch or repository may be checked out by the time the push runs.
+  for (const text of ['git checkout master && git push', 'git switch - ; git push', 'cd ../other && git push', 'git -C ../other push', 'git --git-dir=../o/.git push origin HEAD']) assert.equal(command(text)?.decision, 'deny', text);
+  assert.equal(command('cd /p && git push -u origin feature/x'), null);
+  assert.equal(command('git push && git checkout master'), null);
+  assert.equal(command('git push origin main')?.decision, 'deny');
+  assert.equal(command('git push origin trunk', 'coder', { defaultBranch: 'trunk' })?.decision, 'deny');
 });
 
 test('everyday commands stay allowed', () => {
@@ -146,6 +185,13 @@ test('settings change only from the main session and only with the consent of th
   assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
+  assert.equal(command('aw run documentation', 'orchestrator', { config: settings(['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
+});
+
+test('names the files that a command writes', () => {
+  assert.deepEqual(writtenFiles('npm test > out.log 2>&1; echo x >> "$LOG"; ls > /dev/null; ls > NUL'), ['out.log']);
+  assert.deepEqual(writtenFiles('echo a > one; cd sub && echo b > two; echo c > /abs/three; echo d > C:\\\\x'), ['one', '/abs/three', 'C:\\x']);
+  assert.deepEqual(writtenFiles("echo 'open"), []);
 });
 
 test('tools of a GitHub connector follow the same rules', () => {
