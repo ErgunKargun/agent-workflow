@@ -1,0 +1,146 @@
+# 2. adım: ayar ve roller
+
+> Uygulama: `superpowers:executing-plans` ile, görev görev. Kutular ilerlemeyi gösterir.
+
+**Amaç:** On rol, projedeki ayarda yazan model, efor ve yetkiyle çalışsın; ayardan sapan bir çalışma sessizce geçmesin.
+
+**Yaklaşım:** Kararları veren kod saf fonksiyonlardadır ve testle doğrulanır. Kancalar bu fonksiyonları çağıran ince bir kabuktur. Claude rolleri ayardan üretilen alt ajan dosyalarıyla, Codex rolleri `codex exec` bağdaştırıcısıyla çalışır.
+
+**Kullanılanlar:** Node 22 ve üzeri (bağımlılıksız), Git, Claude Code 2.1.345 ve üzeri, Codex CLI.
+
+**Tasarım:** [design.md](../design.md), bölüm 4, 5, 12 ve 13.
+
+## Genel kısıtlar
+
+- Bağımlılık eklenmez. Windows, macOS ve Linux'ta aynı komut çalışır.
+- Ayar, projenin varsayılan dalından okunur (`origin/master`). Çalışma kopyasındaki dosya değişse de geçerli ayar değişmez. Uzak deposu olmayan projede çalışma kopyası okunur.
+- Varsayılan dalda `.agentic/config.json` yoksa kancalar hiçbir şey yapmadan çıkar.
+- Okunamayan veya geçersiz ayar, bilinmeyen rol, farklı model ve eksik onay bilgisi "başlatma" anlamına gelir.
+- Model adı tam yazılır (`claude-opus-5-6`). `opus` gibi kısa adlar sürüm değiştirdiği için reddedilir.
+- Onay kaydı 3. adımda gelir. O zamana kadar onay isteyen roller başlamaz.
+- Kullanıcıya giden metinler Türkçe, kod ve rol talimatları İngilizcedir.
+
+## Gözden kaçabilecek durumlar
+
+1. Masaüstü uygulamasının worktree oturumunda kanca ana kopyada çalışır, dosyalar ise worktree'dedir. Yazma yetkisi dosyanın bulunduğu kopyaya göre hesaplanmalı. (Görev 3)
+2. Korunan dosyaya `..`, sembolik bağlantı, Windows ters bölüsü veya farklı büyük/küçük harfle ulaşılabilir. Hepsi aynı dosya sayılmalı. (Görev 3)
+3. Yasak bir komut commit mesajında veya heredoc içinde yalnızca geçiyorsa engellenmemeli; `bash -c`, `$(...)` veya `&&` ardında gerçekten çalışıyorsa engellenmeli. (Görev 3)
+4. Rol çalışırken kullanıcı kendi editöründe dosya değiştirebilir. Rol bu değişikliği geri almamalı. (Görev 4)
+5. Eklenti oturum başladıktan sonra yüklenebilir veya durum dosyası bozulabilir. Sistem sessizce kapalı kalmamalı. (Görev 4)
+
+## Görev 1: ayar
+
+**Dosyalar:** `defaults.json`, `scripts/config.mjs`, `test/config.test.mjs`
+
+**Arayüz:**
+
+- `ROLES: string[]`, `EFFORTS: string[]`
+- `resolve({ defaults, project, environment, overrides }) → { config, errors: string[] }`. Sıra: varsayılan, proje, `local` veya `cloud`, geçici ayar.
+- `withValue(settings, path, value) → settings`: `agents.coder.effort` gibi bir yolu değiştirir, asıl nesneye dokunmaz.
+- `sameModel(a, b) → boolean`: `[1m]` ekini yok sayar.
+
+**Kurallar**
+
+- Proje dosyası `{ "version": 1 }` ile başlar; başka sürüm reddedilir.
+- Rol alanları: `provider` (`anthropic`, `openai`), `model`, `effort` (`low`, `medium`, `high`, `xhigh`, `max`), `enabled`, `mode` (`auto`, `manual`, `scheduled`), `schedule` (`weekly`, `monthly`), `tools`, `write`, `timeoutMinutes` (1-600), `retries` (0-5), `maxTurns` (1-500), `approval` (`requirements`, `design`).
+- Nesneler birleşir, listeler olduğu gibi değişir.
+- `orchestrator` kapatılamaz ve `anthropic` olmak zorundadır. `scheduled` yalnızca `refactor` içindir ve `schedule` ister. `openai` rolünde `tools` ve `maxTurns` bulunmaz.
+- `designer` en az gereksinim onayını, `coder` ve `tester` iki onayı da ister; ayar bunları kaldıramaz.
+
+- [ ] Testler: `the defaults hold the ten roles with the models and efforts the owner asked for`, `later layers win and lists are replaced`, `the environment section applies only there`, `names every wrong field instead of guessing` (bilinmeyen alan, kısa model adı, yanlış efor, yanlış sürüm), `approvals can be added but not removed`.
+- [ ] `defaults.json` ve `config.mjs` yazılır, testler geçer, commit edilir.
+
+## Görev 2: rol talimatları ve alt ajan dosyaları
+
+**Dosyalar:** `roles/*.md` (on rol ve ortak kurallar), `scripts/agents.mjs`, `test/agents.test.mjs`
+
+**Arayüz:**
+
+- `instructions(role, settings) → string`: ortak kurallar, rol metni ve yazabildiği yollar.
+- `render(role, settings) → string`: alt ajan dosyası. `model`, `effort`, `tools`, `maxTurns` ayardan gelir.
+- `writeAgents(projectRoot, excludeFile, config) → { errors: string[] }`: açık Claude rollerini `.claude/agents/` altına yazar, artık gerekmeyenleri siler, dosyaları Git'in yerel dışlama listesine ekler. İşaretimizi taşımayan aynı adlı dosyaya dokunmaz ve hata verir.
+
+- [ ] Testler: `every role has instructions and the orchestrator text fits into a hook` (en çok 7.000 karakter), `the agent file carries the configured model, effort, tools and turns`, `a changed setting rewrites the file and a disabled role loses it`, `a file written by hand is kept and reported`, `generated files never show up in git status`.
+- [ ] Rol metinleri kullanıcının isteğindeki 3, 7-16 ve 20. bölümlere göre yazılır.
+- [ ] `claude plugin validate` üretilen klasörü kabul eder. Commit edilir.
+
+## Görev 3: kararlar
+
+**Dosyalar:** `scripts/globs.mjs`, `scripts/shell.mjs`, `scripts/policy.mjs`, `test/shell.test.mjs`, `test/policy.test.mjs`
+
+**Arayüz:**
+
+- `allowed(patterns, path) → boolean`: son eşleşen kural geçerlidir, `!` çıkarır, büyük/küçük harf ayrılmaz.
+- `commands(text) → string[][] | null`: kabuk metnindeki basit komutlar; çözülemezse `null`.
+- `checkSpawn({ config, errors, call, caller, runs, root, now, approvals }) → { decision, reason } | null`
+- `checkRun({ config, errors, role, model, effort, startedAt, now }) → string | null`: doluysa rol durdurulur.
+- `checkWrite({ config, role, path }) → string | null`
+- `checkCommand({ config, role, text, branch, defaultBranch }) → { decision, reason } | null`
+
+**Başlatma sırası:** ayar hatası; çağıran ana oturum mu; salt okuyan hazır ajan mı (`Explore`, `Plan`, `web-fetch`, `claude-code-guide`); rol kayıtlı ve açık mı; Codex rolü mü; çağrıda `model`, `effort` veya `isolation` var mı; ana oturum ayardaki model ve eforda mı; onaylar; yazan başka rol. `manual` rol kullanıcıya sorularak başlar.
+
+**Engellenen komutlar:** varsayılan dala, etikete veya zorlayarak push; `gh pr merge`; onaylayan inceleme; sürüm, kural, ortam, gizli bilgi, iş akışı başlatma ve depo ayarı; `gh auth token`; `gh api` ile bunların karşılığı olan yazmalar; doğrudan `codex` ve `claude`. Salt okuyan roller ve orchestrator commit ve push yapamaz. `aw config set` rollerde engellenir, ana oturumda kullanıcıya sorulur.
+
+- [ ] Testler, durum 1-3 dahil: her başlatma kuralı için bir izin ve bir ret; `reads the commands that really run`; `text that only mentions a command is no command`; `a path is judged by the file it reaches`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 4: kancalar
+
+**Dosyalar:** `hooks/hooks.json`, `scripts/project.mjs`, `scripts/changes.mjs`, `scripts/hook.mjs`, `test/hook.test.mjs`
+
+**Arayüz:**
+
+- `openProject({ dir, env }) → project | null`: depo kökü, ortak Git klasörü, etkin ayar ve hatalar. Durum `<ortak git klasörü>/agentic/` altındadır.
+- `startProject({ dir, env, session }) → project | null`: varsayılan dalı günceller, ayarı okur, rol dosyalarını yazar.
+- `snapshot(root) → object`, `changedSince(root, before, defaultBranch) → string[]`
+
+**Olaylar**
+
+| Olay | Yapılan |
+|---|---|
+| SessionStart, UserPromptSubmit | Ayar ve rol dosyaları hazırlanır, orchestrator talimatı eklenir. İkincisi yalnızca ilki çalışmadıysa devreye girer (durum 5). Biten bir rolün sorunu varsa orchestrator'a bildirilir |
+| PreToolUse `Agent` | `checkSpawn`; kanca çökerse çağrı engellenir (`onFailure: "block"`) |
+| PreToolUse, diğer araçlar | `checkRun`, `checkWrite`, `checkCommand` |
+| SubagentStart | Başlangıç zamanı ve çalışma kopyasının hâli kaydedilir |
+| SubagentStop, PostToolUse `Agent` | Yetki dışı değişiklik varsa rol en çok iki kez düzeltmeye gönderilir. "Değişikliği sen yapmadıysan dokunma, raporla" denir (durum 4). Düzelmezse sonuç geçersiz sayılır |
+
+- [ ] Testler gerçek bir geçici Git deposunda, kancayı ayrı süreç olarak çalıştırır: yönetilmeyen depoda sessizlik; geçersiz ayarda ret; model sapmasında durdurma; worktree içindeki dosya; kabukla yapılan yetkisiz değişiklik; başkasının değişikliği; bozuk durum dosyası; geç yüklenen eklenti.
+- [ ] Gerçek deneme: `claude -p --plugin-dir .` ile ucuz bir modelde izin verilen, reddedilen ve modeli sapan rol.
+- [ ] Commit edilir.
+
+## Görev 5: Codex bağdaştırıcısı
+
+**Dosyalar:** `scripts/run.mjs`, `scripts/codex.mjs`, `test/codex.test.mjs`
+
+**Arayüz:**
+
+- `run(command, args, { cwd, input, timeoutMs, env }) → { code, stdout, stderr, timedOut, missing }`: Windows'ta npm kısayolunu da çalıştırır, süre dolunca bütün alt süreçleri kapatır.
+- `runCodex({ role, settings, task, root, defaultBranch }) → { ok, text, model, effort, usage, minutes, problem }`
+
+**Kurallar:** `codex exec --model --effort --sandbox --ephemeral --ignore-user-config --ignore-rules --web-search disabled --no-subagents --json -`. Korumalı alan, rol yazabiliyorsa `workspace-write`, yazamıyorsa `read-only`. Çalıştırmadan önce giriş ve model listesi kontrol edilir. Yönlendirme mesajı, başarısız tur, süre aşımı ve yetki dışı dosya sonucu geçersiz kılar.
+
+- [ ] Testler sahte bir `codex` programıyla: başarılı çalışma ve kullanım değerleri; giriş yok; listede olmayan model veya efor; yönlendirilen model; süre aşımı; yetki dışı dosya.
+- [ ] Yazılır, üç işletim sisteminde geçer, commit edilir.
+
+## Görev 6: `aw` komutu ve kurulum denetimi
+
+**Dosyalar:** `scripts/aw.mjs`, `scripts/doctor.mjs`, `scripts/publish.mjs`, `templates/config.json`, `templates/settings.json`, `test/aw.test.mjs`, `README.md`, `.claude-plugin/plugin.json`
+
+| Komut | İş |
+|---|---|
+| `aw init` | `.agentic/config.json` ve `.claude/settings.json` dosyalarını ekler; var olan ayarları korur |
+| `aw agents` | Rolleri, modelleri, eforları ve durumlarını gösterir |
+| `aw config` | Etkin ayarı ve nereden geldiğini gösterir |
+| `aw config set <yol> <değer>` | Geçici ayarı yazar, rol dosyalarını yeniler. Hatalı değerde hiçbir şey yazılmaz |
+| `aw config publish` | Geçici ayarı varsayılan dala giden bir PR yapar; çalışma kopyasına dokunmaz |
+| `aw run <rol>` | Codex rolünü çalıştırır; görevi standart girdiden okur |
+| `aw runs`, `aw runs end <kimlik>` | Süren rolleri gösterir, yarıda kalmış kaydı kapatır |
+| `aw doctor` | Node, Claude Code, `gh`, Codex, ayar ve modelleri denetler. Her Claude modeli için, ayar değiştiyse, küçük bir gerçek çağrı yapar |
+
+- [ ] Testler: `init keeps existing settings`, `set refuses a wrong value and writes nothing`, `a temporary setting ends with the next session`, `publish opens a pull request without touching the working copy`, `doctor names a model that does not answer` (senaryo 13).
+- [ ] README'de kurulum ve komutlar güncellenir, eklenti sürümü 1.1.0 olur.
+- [ ] `aw doctor` bu ortamda gerçek modellerle çalıştırılır. Commit edilir.
+
+## Bitiş koşulu
+
+`npm test` dört CI ortamında geçer. Geçici bir projede gerçek oturumla: izinli rol ayardaki model ve eforla çalışır, başka model istenince ret gelir, uydurma model adı hem `aw doctor` hem kanca tarafından bildirilir ve başka model çağrılmaz.

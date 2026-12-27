@@ -1,0 +1,62 @@
+{
+  "agents": {
+    "orchestrator": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max", "enabled": true,
+      "write": [".agentic/work/**"]
+    },
+    "analyst": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Skill"],
+      "write": [".agentic/work/*/requirements.md"],
+      "timeoutMinutes": 30, "retries": 2, "maxTurns": 60, "approval": []
+    },
+    "designer": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Skill"],
+      "write": [".agentic/work/*/design.md"],
+      "timeoutMinutes": 45, "retries": 2, "maxTurns": 80, "approval": ["requirements"]
+    },
+    "coder": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "high", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Skill"],
+      "write": ["**", "!.agentic/**", "!.claude/**", "!.github/**", "!AGENTS.md", "!AGENTS.override.md", "!CLAUDE.md", "!LICENSE*", "!**/acceptance/**"],
+      "timeoutMinutes": 60, "retries": 2, "maxTurns": 150, "approval": ["requirements", "design"]
+    },
+    "reviewer": {
+      "provider": "openai", "model": "gpt-6.3-astra", "effort": "max", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "write": [],
+      "timeoutMinutes": 45, "retries": 1, "maxTurns": 60, "approval": ["requirements", "design"]
+    },
+    "tester": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Skill"],
+      "write": ["**/test/**", "**/*tests/**", "**/spec/**", "**/e2e/**", "**/__tests__/**", "**/acceptance/**", "*.test.*", "*.spec.*", "*_test.*", "test_*.py", "!.agentic/**", "!.claude/**", "!.github/**"],
+      "timeoutMinutes": 60, "retries": 2, "maxTurns": 120, "approval": ["requirements", "design"]
+    },
+    "security": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "Skill"],
+      "write": [],
+      "timeoutMinutes": 45, "retries": 2, "maxTurns": 80, "approval": ["requirements", "design"]
+    },
+    "documentation": {
+      "provider": "openai", "model": "gpt-6.3-astra", "effort": "high", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write"],
+      "write": ["docs/**", "*.md", "*.mdx", "!.agentic/**", "!.claude/**", "!.github/**", "!AGENTS.md", "!AGENTS.override.md", "!CLAUDE.md", "!LICENSE*"],
+      "timeoutMinutes": 30, "retries": 2, "maxTurns": 60, "approval": ["requirements", "design"]
+    },
+    "devops": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "high", "enabled": true, "mode": "auto",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Skill"],
+      "write": [".github/**", ".claude/settings.json", "AGENTS.md", "CLAUDE.md", "Dockerfile*", "*.dockerfile", ".dockerignore", "compose*.y*ml", "docker-compose*.y*ml", "Makefile", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "*.gradle", "*.gradle.kts", "gradle.properties", ".gitattributes", ".gitignore", ".nvmrc", ".node-version"],
+      "timeoutMinutes": 45, "retries": 2, "maxTurns": 80, "approval": ["requirements", "design"]
+    },
+    "refactor": {
+      "provider": "anthropic", "model": "claude-opus-5-6", "effort": "high", "enabled": false, "mode": "manual",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Skill"],
+      "write": ["**", "!.agentic/**", "!.claude/**", "!.github/**", "!AGENTS.md", "!AGENTS.override.md", "!CLAUDE.md", "!LICENSE*", "!**/acceptance/**"],
+      "timeoutMinutes": 60, "retries": 1, "maxTurns": 120, "approval": []
+    }
+  }
+}

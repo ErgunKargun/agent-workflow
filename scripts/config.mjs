@@ -1,0 +1,96 @@
+/** The settings of the roles: how the layers combine and what each field may hold. */
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const APPROVALS = ['requirements', 'design'];
+/** Approvals the owner asked for. A project may ask for more, never for fewer. */
+const NEEDED = { designer: ['requirements'], coder: APPROVALS, tester: APPROVALS };
+
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const oneOf = (...values) => (value) => values.includes(value) || `şunlardan biri olmalı: ${values.join(', ')}`;
+const flag = (value) => typeof value === 'boolean' || 'true veya false olmalı';
+const whole = (min, max) => (value) => (Number.isInteger(value) && value >= min && value <= max) || `${min} ile ${max} arasında bir tam sayı olmalı`;
+const texts = (value) => (Array.isArray(value) && value.every((v) => typeof v === 'string' && v !== '')) || 'metinlerden oluşan bir liste olmalı';
+
+function model(value, { provider }) {
+  // Only full names: an alias such as "opus" moves to a newer model without anyone asking for it.
+  if (provider === 'anthropic') return /^claude-[a-z0-9-]*\d[a-z0-9-]*(\[1m\])?$/.test(value) || 'Claude modelinin tam adı olmalı, örneğin claude-opus-5-6';
+  if (provider === 'openai') return /^(?!claude)[a-z][a-z0-9.-]*$/.test(value) || 'Codex modelinin tam adı olmalı, örneğin gpt-6.3-astra';
+  return true; // The provider itself is reported.
+}
+
+function approval(value, _settings, role) {
+  if (!Array.isArray(value) || value.some((v) => !APPROVALS.includes(v))) return `yalnızca şunları içerebilir: ${APPROVALS.join(', ')}`;
+  const missing = (NEEDED[role] ?? []).filter((v) => !value.includes(v));
+  return missing.length === 0 || `bu rol için şu onaylar kaldırılamaz: ${missing.join(', ')}`;
+}
+
+const MAIN = { provider: oneOf('anthropic'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'orchestrator kapatılamaz', write: texts };
+const ROLE = {
+  provider: oneOf('anthropic', 'openai'), model, effort: oneOf(...EFFORTS), enabled: flag,
+  mode: (value, _settings, role) => oneOf('auto', 'manual', ...(role === 'refactor' ? ['scheduled'] : []))(value),
+  schedule: (value, _settings, role) => (role === 'refactor' ? oneOf('weekly', 'monthly')(value) : 'yalnızca refactor rolü zamanlanabilir'),
+  tools: texts, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), approval,
+};
+const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
+export const ROLES = Object.keys(FIELDS);
+
+/** Objects are combined, everything else is replaced. */
+function merge(base, extra) {
+  if (!isObject(base) || !isObject(extra)) return extra;
+  const result = { ...base };
+  for (const [key, value] of Object.entries(extra)) result[key] = Object.hasOwn(base, key) ? merge(base[key], value) : value;
+  return result;
+}
+
+function problems(config) {
+  const found = Object.keys(config).filter((key) => key !== 'agents').map((key) => `${key}: böyle bir ayar yok`);
+  if (!isObject(config.agents)) return [...found, 'agents: bir nesne olmalı'];
+  for (const [role, settings] of Object.entries(config.agents)) {
+    const path = `agents.${role}`;
+    if (!Object.hasOwn(FIELDS, role)) found.push(`${path}: böyle bir rol yok; roller: ${ROLES.join(', ')}`);
+    else if (!isObject(settings)) found.push(`${path}: bir nesne olmalı`);
+    else {
+      for (const [key, value] of Object.entries(settings)) {
+        const hint = Object.hasOwn(FIELDS[role], key) ? FIELDS[role][key](value, settings, role) : null;
+        if (hint === null) found.push(`${path}.${key}: böyle bir ayar yok`);
+        else if (hint !== true) found.push(`${path}.${key}: ${JSON.stringify(value)} olamaz; ${hint}`);
+      }
+      if (settings.mode === 'scheduled' && settings.schedule === undefined) found.push(`${path}.schedule: zamanlanmış rol için weekly veya monthly olmalı`);
+    }
+  }
+  return found;
+}
+
+/**
+ * Combines the layers: defaults, project, its section for this environment, temporary settings of the open session.
+ * With any error no role may start, so the caller must look at `errors` first.
+ * @returns {{ config: object, errors: string[] }}
+ */
+export function resolve({ defaults, project, environment, overrides = {} }) {
+  if (!isObject(project)) return { config: defaults, errors: ['.agentic/config.json bir JSON nesnesi olmalı'] };
+  const { version, local = {}, cloud = {}, ...shared } = project;
+  const errors = version === 1 ? [] : [`version: ${JSON.stringify(version) ?? 'yazılmamış'}; 1 olmalı`];
+  const layered = (section) => [shared, section, overrides].reduce(merge, defaults);
+  const found = {};
+  // Both sections are checked everywhere, so a mistake for the cloud does not wait there to be noticed.
+  for (const [name, section] of Object.entries({ local, cloud })) {
+    if (!isObject(section)) errors.push(`${name}: bir nesne olmalı`);
+    found[name] = problems(layered(isObject(section) ? section : {}));
+  }
+  errors.push(...found.local.filter((e) => found.cloud.includes(e)));
+  for (const [name, other] of [['local', 'cloud'], ['cloud', 'local']]) errors.push(...found[name].filter((e) => !found[other].includes(e)).map((e) => `${name}.${e}`));
+  const active = environment === 'cloud' ? cloud : local;
+  return { config: layered(isObject(active) ? active : {}), errors };
+}
+
+/** Returns a copy of the settings with one value changed, named by a path such as "agents.coder.effort". */
+export function withValue(settings, path, value) {
+  const [key, ...rest] = path.split('.');
+  const inner = isObject(settings?.[key]) ? settings[key] : {};
+  return { ...settings, [key]: rest.length ? withValue(inner, rest.join('.'), value) : value };
+}
+
+/** The same model may carry a context suffix or the date of its snapshot. */
+export function sameModel(a, b) {
+  const plain = (name) => name?.replace(/\[1m\]$/, '').replace(/-\d{8}$/, '');
+  return a !== undefined && plain(a) === plain(b);
+}
