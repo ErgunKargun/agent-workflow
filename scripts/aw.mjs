@@ -86,7 +86,7 @@ async function runRole(role) {
   const settings = config.agents[role];
   const { model, effort } = settings;
   const { work, small } = readSession(project, session) ?? {};
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small }), model, effort };
+  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, config }), model, effort };
   /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
   const record = async (now) => {
     saveRun(folder, now);

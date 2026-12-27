@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName } from '../scripts/flow.mjs';
+import { defaults } from '../scripts/project.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { DESCRIPTION, documents, DONE, item, MAIN, onItem } from './support.mjs';
 
@@ -196,7 +197,7 @@ test('the unfinished role of another session stops resume', (t) => {
   running(Date.now() - 40 * 60_000);
   ok('resume 12');
   running(Date.now() - 5 * 60_000, { id: 'mine' });
-  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12 }));
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12, config: defaults }));
   ok('resume 12');
 });
 

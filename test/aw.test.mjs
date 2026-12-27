@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { repositoryOf } from '../scripts/github.mjs';
+import { defaults } from '../scripts/project.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { rulesetFor } from '../scripts/workflows.mjs';
 import { alive, AW, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
@@ -230,6 +231,7 @@ test('run hands the task to Codex and records the run', (t) => {
   const [run] = runs();
   assert.deepEqual([run.role, run.session, run.model, run.effort, run.problem, run.tokens], ['reviewer', 's1', 'gpt-6.3-astra', 'max', null, { in: 6, cached: 4, out: 3 }]);
   assert.ok(run.endedAt);
+  assert.deepEqual([run.write, run.until], [[], run.startedAt + defaults.agents.reviewer.timeoutMinutes * 60_000]);
   assert.match(aw('runs').text, /\| reviewer \| codex-\w+ \| gpt-6\.3-astra \| max \| 1 dakika \| bitti \|/);
 });
 
@@ -268,7 +270,7 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
 
 test('a record that was left open can be closed by hand', (t) => {
   const { work, aw, runs } = project(t);
-  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's1', root: work.root }));
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's1', root: work.root, config: defaults }));
   assert.match(aw('runs').text, /\| coder \| a1 .* çalışıyor \|/);
   assert.match(aw('runs end a2').text, /Böyle bir çalışma yok: a2/);
   assert.equal(aw('runs end a1').status, 0);
