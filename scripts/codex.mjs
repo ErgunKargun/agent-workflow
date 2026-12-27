@@ -63,7 +63,7 @@ const tokensOf = ({ input_tokens: all, cached_input_tokens: cached = 0, output_t
 export async function runCodex({ prompt, model, effort, writes, cwd, deadline }) {
   const left = () => Math.max(1, deadline - Date.now());
   const [blocked] = await codexProblems([{ model, effort }], left());
-  if (Date.now() >= deadline) return { text: '', tokens: null, problem: LATE };
+  if (!(Date.now() < deadline)) return { text: '', tokens: null, problem: LATE };
   if (blocked) return { text: '', tokens: null, problem: blocked };
   const { code, stdout, stderr, timedOut } = await run('codex', [
     'exec', '--model', model, '--effort', effort, '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral',
