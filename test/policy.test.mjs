@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { resolve, withValue } from '../scripts/config.mjs';
+import { allowed } from '../scripts/globs.mjs';
+import { checkCommand, checkRun, checkSpawn, checkTool, checkWrite } from '../scripts/policy.mjs';
+
+const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
+const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
+const { config } = settings();
+const MINUTE = 60_000;
+
+test('write rules: the last match counts and letter case does not', () => {
+  const rules = ['**', '!.github/**', '!AGENTS.md', '!**/acceptance/**'];
+  for (const path of ['a.js', 'src/x/a.js', 'github/a', 'acceptance.md']) assert.equal(allowed(rules, path), true, path);
+  for (const path of ['.github/workflows/ci.yml', '.GitHub/x', 'AGENTS.md', 'pkg/agents.md', 'acceptance/a.js', 'x/acceptance/y/a.js']) assert.equal(allowed(rules, path), false, path);
+  assert.equal(allowed(['docs/**', '*.md'], 'src/docs/a.js'), false);
+  assert.equal(allowed(['docs/**', '*.md'], 'src/deep/a.md'), true);
+  assert.equal(allowed(['work/*/design.md'], 'work/12/design.md'), true);
+  assert.equal(allowed(['work/*/design.md'], 'work/1/2/design.md'), false);
+  assert.equal(allowed([], 'a.js'), false);
+});
+
+const spawn = (change = {}) => checkSpawn({
+  config, errors: [], call: { subagent_type: 'analyst', prompt: 'x' }, caller: { model: 'claude-opus-5-6[1m]', effort: 'max' },
+  runs: [], root: '/p', now: 0, approvals: { requirements: true, design: true }, ...change,
+});
+
+test('starts a registered role from the main session', () => {
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'security', 'devops']) assert.equal(spawn({ call: { subagent_type: role } }), null, role);
+});
+
+test('refuses to start anything that would not run as configured', () => {
+  const refuses = (change, text) => { const r = spawn(change); assert.equal(r?.decision, 'deny', text); assert.match(r.reason, new RegExp(text)); };
+  refuses({ errors: ['agents.coder.effort: yanlış'] }, 'agents\\.coder\\.effort');
+  refuses({ caller: { agent: 'coder', model: 'claude-opus-5-6', effort: 'high' } }, 'Roller');
+  refuses({ call: { subagent_type: 'general-purpose' } }, 'general-purpose');
+  refuses({ call: { prompt: 'x' } }, 'kayıtlı');
+  refuses({ call: { subagent_type: 'refactor' } }, 'kapalı');
+  refuses({ call: { subagent_type: 'orchestrator' } }, 'ana oturum');
+  refuses({ call: { subagent_type: 'documentation' } }, 'aw run documentation');
+  for (const key of ['model', 'effort', 'isolation']) refuses({ call: { subagent_type: 'coder', [key]: 'x' } }, key);
+  refuses({ caller: { model: 'claude-sonnet-5-6', effort: 'max' } }, '/model claude-opus-5-6');
+  refuses({ caller: { model: 'claude-opus-5-6', effort: 'xhigh' } }, '/effort max');
+  refuses({ caller: { effort: 'max' } }, '2\\.1\\.345');
+});
+
+test('read-only helpers of Claude Code may run whatever the settings say', () => {
+  for (const type of ['Explore', 'Plan', 'web-fetch', 'claude-code-guide']) assert.equal(spawn({ errors: ['x'], caller: { model: 'claude-sonnet-5-6', effort: 'low' }, call: { subagent_type: type } }), null, type);
+});
+
+test('a role waits for its approvals, and an unreadable approval is none', () => {
+  assert.equal(spawn({ approvals: { requirements: true, design: false }, call: { subagent_type: 'designer' } }), null);
+  assert.match(spawn({ approvals: { requirements: true, design: false }, call: { subagent_type: 'coder' } }).reason, /tasarım/);
+  assert.match(spawn({ approvals: null, call: { subagent_type: 'coder' } }).reason, /okunamıyor/);
+  assert.equal(spawn({ approvals: null }), null);
+});
+
+test('one writing role at a time in one working copy', () => {
+  const run = { id: 'a1', role: 'coder', root: '/p', startedAt: 0 };
+  const start = (role, runs, now = 0) => spawn({ call: { subagent_type: role }, runs, now });
+  assert.match(start('tester', [run]).reason, /coder.*a1/s);
+  assert.equal(start('security', [run]), null);
+  assert.equal(start('tester', [{ ...run, root: '/other' }]), null);
+  assert.equal(start('tester', [{ ...run, endedAt: 1 }]), null);
+  assert.equal(start('tester', [{ ...run, role: 'security' }]), null);
+  // A session that ended abruptly leaves its run open; it stops counting when its time is over.
+  assert.equal(start('tester', [run], 61 * MINUTE), null);
+});
+
+test('a manual role asks the user first', () => {
+  const manual = settings(['agents.analyst.mode', 'manual']);
+  assert.equal(spawn({ config: manual.config }).decision, 'ask');
+});
+
+test('a running role must keep the configured model, effort and time', () => {
+  const run = (change) => checkRun({ config, errors: [], role: 'coder', model: 'claude-opus-5-6', effort: 'high', startedAt: 0, now: 0, ...change });
+  assert.equal(run(), null);
+  assert.match(run({ model: 'claude-opus-5-5' }), /claude-opus-5-6.*claude-opus-5-5/);
+  assert.match(run({ model: undefined }), /okunamadı/);
+  assert.match(run({ effort: 'low' }), /high.*low/);
+  assert.match(run({ now: 60 * MINUTE + 1 }), /60 dakika/);
+  assert.match(run({ errors: ['x: yanlış'] }), /x: yanlış/);
+  assert.match(run({ config: settings(['agents.coder.enabled', false]).config }), /kapatıldı/);
+});
+
+test('each role writes only its own files, and nobody the settings or git data', () => {
+  const may = (role, path) => checkWrite({ config, role, path }) === null;
+  for (const [role, path] of [
+    ['orchestrator', '.agentic/work/12/design.md'], ['analyst', '.agentic/work/12/requirements.md'], ['designer', '.agentic/work/12/design.md'],
+    ['coder', 'src/a.ts'], ['coder', 'test/a.test.ts'], ['tester', 'tests/acceptance/a.test.ts'], ['tester', 'src/a.test.ts'], ['tester', 'LineTests/Mail.swift'],
+    ['documentation', 'docs/a.mdx'], ['documentation', 'README.md'], ['devops', '.github/workflows/ci.yml'], ['devops', 'app/package.json'],
+  ]) assert.ok(may(role, path), `${role} ${path}`);
+  for (const [role, path] of [
+    ['orchestrator', 'src/a.ts'], ['analyst', '.agentic/work/12/design.md'], ['coder', '.github/workflows/ci.yml'], ['coder', 'test/acceptance/a.test.ts'],
+    ['coder', 'AGENTS.md'], ['coder', '.agentic/work/12/design.md'], ['tester', 'src/a.ts'], ['documentation', 'AGENTS.md'], ['documentation', 'src/a.ts'], ['devops', 'src/a.ts'], ['security', 'a.md'],
+  ]) assert.ok(!may(role, path), `${role} ${path}`);
+  const open = settings(...['orchestrator', 'coder', 'devops'].map((r) => [`agents.${r}.write`, ['**']])).config;
+  for (const role of ['orchestrator', 'coder', 'devops']) for (const path of ['.agentic/config.json', '.Agentic/Config.json', '.git/config', '.git/agentic/state.json']) assert.ok(checkWrite({ config: open, role, path }), `${role} ${path}`);
+  assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
+});
+
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', defaultBranch: 'master', ...change });
+
+test('commands that publish, merge or loosen rules are refused for every role', () => {
+  for (const text of [
+    'git push origin master', 'git push origin HEAD:master', 'git push origin x:refs/heads/master', 'git push origin +x', 'git push -f origin x', 'git push -uf origin x',
+    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0',
+    'git push origin $BRANCH', 'git push origin "$(git branch --show-current):x$(y)"', 'git -C /p -c a.b=c push origin master', 'npm test && git push origin master', "bash -c 'git push origin master'",
+    'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
+    'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b',
+    'gh api -X PUT repos/a/b/pulls/12/merge', 'gh api --method=PUT /repos/a/b/pulls/12/merge', 'gh api repos/a/b/pulls/12/merge -XPUT', 'gh api repos/a/b/rulesets --input x.json', 'gh api -X DELETE repos/a/b/branches/master/protection',
+    'gh api repos/a/b/merges -f base=master -f head=x', 'gh api -X PATCH repos/a/b/git/refs/heads/master -f sha=1', 'gh api -X PUT repos/a/b/contents/a.js -f message=x', 'gh api repos/a/b/actions/workflows/release.yml/dispatches -f ref=master',
+    'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
+    "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json',
+    'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1",
+  ]) for (const role of ['orchestrator', 'coder', 'devops', 'security']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
+});
+
+test('a plain push depends on the branch that is checked out', () => {
+  assert.equal(command('git push'), null);
+  assert.equal(command('git push -u origin HEAD'), null);
+  for (const branch of ['master', null]) for (const text of ['git push', 'git push -u origin HEAD']) assert.equal(command(text, 'coder', { branch })?.decision, 'deny', `${text} on ${branch}`);
+});
+
+test('everyday commands stay allowed', () => {
+  for (const text of [
+    'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
+    "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
+    'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
+    'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', "gh api graphql -f query='query { viewer { login } }'",
+    "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
+  ]) assert.equal(command(text), null, text);
+});
+
+test('only writing roles commit and push; the orchestrator hands that out', () => {
+  for (const role of ['security', 'reviewer', 'orchestrator']) for (const text of ['git commit -m x', 'git push origin feature/x']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
+  assert.equal(command('git commit -m x', 'tester'), null);
+});
+
+test('settings change only from the main session and only with the consent of the user', () => {
+  for (const text of ['node "/p/scripts/aw.mjs" config set agents.coder.effort max', 'aw config unset agents.coder.effort', 'aw config publish', 'node /p/scripts/aw.mjs runs end a1']) {
+    assert.equal(command(text, 'coder')?.decision, 'deny', text);
+    assert.equal(command(text, 'orchestrator')?.decision, text.includes('runs') ? undefined : 'ask', text);
+  }
+  assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
+  assert.equal(command('aw agents', 'coder'), null);
+  assert.equal(command('aw run documentation', 'orchestrator'), null);
+});
+
+test('tools of a GitHub connector follow the same rules', () => {
+  for (const [name, input] of [['mcp__github__merge_pull_request', {}], ['mcp__x_github__enable_pr_auto_merge', {}], ['mcp__github__push_files', {}], ['mcp__github__create_or_update_file', {}], ['mcp__github__pull_request_review_write', { event: 'APPROVE' }], ['mcp__github__actions_run_trigger', { method: 'run_workflow' }], ['mcp__github__create_release', {}]]) assert.ok(checkTool(name, input), name);
+  for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['Read', {}]]) assert.equal(checkTool(name, input), null, name);
+});

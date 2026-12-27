@@ -37,18 +37,19 @@
 - `ROLES: string[]`, `EFFORTS: string[]`
 - `resolve({ defaults, project, environment, overrides }) → { config, errors: string[] }`. Sıra: varsayılan, proje, `local` veya `cloud`, geçici ayar.
 - `withValue(settings, path, value) → settings`: `agents.coder.effort` gibi bir yolu değiştirir, asıl nesneye dokunmaz.
-- `sameModel(a, b) → boolean`: `[1m]` ekini yok sayar.
+- `sameModel(a, b) → boolean`: `[1m]` ekini ve modelin tarih ekini yok sayar.
 
 **Kurallar**
 
 - Proje dosyası `{ "version": 1 }` ile başlar; başka sürüm reddedilir.
 - Rol alanları: `provider` (`anthropic`, `openai`), `model`, `effort` (`low`, `medium`, `high`, `xhigh`, `max`), `enabled`, `mode` (`auto`, `manual`, `scheduled`), `schedule` (`weekly`, `monthly`), `tools`, `write`, `timeoutMinutes` (1-600), `retries` (0-5), `maxTurns` (1-500), `approval` (`requirements`, `design`).
 - Nesneler birleşir, listeler olduğu gibi değişir.
-- `orchestrator` kapatılamaz ve `anthropic` olmak zorundadır. `scheduled` yalnızca `refactor` içindir ve `schedule` ister. `openai` rolünde `tools` ve `maxTurns` bulunmaz.
+- `orchestrator` kapatılamaz ve `anthropic` olmak zorundadır. `scheduled` yalnızca `refactor` içindir ve `schedule` ister.
+- `tools` boş olamaz ve `Agent` içeremez: boş liste bütün araçları açardı, roller ise başka ajan başlatamaz. Codex rolleri `tools` ve `maxTurns` değerlerini kullanmaz; değerler, rol Claude'a çevrilirse geçerli olsun diye durur.
 - `designer` en az gereksinim onayını, `coder` ve `tester` iki onayı da ister; ayar bunları kaldıramaz.
 
-- [ ] Testler: `the defaults hold the ten roles with the models and efforts the owner asked for`, `later layers win and lists are replaced`, `the environment section applies only there`, `names every wrong field instead of guessing` (bilinmeyen alan, kısa model adı, yanlış efor, yanlış sürüm), `approvals can be added but not removed`.
-- [ ] `defaults.json` ve `config.mjs` yazılır, testler geçer, commit edilir.
+- [x] Testler: `the defaults hold the ten roles with the models and efforts the owner asked for`, `later layers win and lists are replaced`, `the environment section applies only there`, `names every wrong field instead of guessing` (bilinmeyen alan, kısa model adı, yanlış efor, yanlış sürüm), `approvals can be added but not removed`.
+- [x] `defaults.json` ve `config.mjs` yazılır, testler geçer, commit edilir.
 
 ## Görev 2: rol talimatları ve alt ajan dosyaları
 
@@ -60,9 +61,9 @@
 - `render(role, settings) → string`: alt ajan dosyası. `model`, `effort`, `tools`, `maxTurns` ayardan gelir.
 - `writeAgents(projectRoot, excludeFile, config) → { errors: string[] }`: açık Claude rollerini `.claude/agents/` altına yazar, artık gerekmeyenleri siler, dosyaları Git'in yerel dışlama listesine ekler. İşaretimizi taşımayan aynı adlı dosyaya dokunmaz ve hata verir.
 
-- [ ] Testler: `every role has instructions and the orchestrator text fits into a hook` (en çok 7.000 karakter), `the agent file carries the configured model, effort, tools and turns`, `a changed setting rewrites the file and a disabled role loses it`, `a file written by hand is kept and reported`, `generated files never show up in git status`.
-- [ ] Rol metinleri kullanıcının isteğindeki 3, 7-16 ve 20. bölümlere göre yazılır.
-- [ ] `claude plugin validate` üretilen klasörü kabul eder. Commit edilir.
+- [x] Testler: `every role has instructions and the orchestrator text fits into a hook` (en çok 7.000 karakter), `the agent file carries the configured model, effort, tools and turns`, `a changed setting rewrites the file and a disabled role loses it`, `a file written by hand is kept and reported`, `generated files never show up in git status`.
+- [x] Rol metinleri kullanıcının isteğindeki 3, 7-16 ve 20. bölümlere göre yazılır.
+- [x] `claude plugin validate` üretilen klasörü kabul eder. Commit edilir.
 
 ## Görev 3: kararlar
 
@@ -71,20 +72,23 @@
 **Arayüz:**
 
 - `allowed(patterns, path) → boolean`: son eşleşen kural geçerlidir, `!` çıkarır, büyük/küçük harf ayrılmaz.
-- `commands(text) → string[][] | null`: kabuk metnindeki basit komutlar; çözülemezse `null`.
+- `commands(text) → { argv: string[], writes: string[] }[] | null`: kabuk metnindeki basit komutlar ve yönlendirmeyle yazdıkları dosyalar; çözülemezse `null`.
 - `checkSpawn({ config, errors, call, caller, runs, root, now, approvals }) → { decision, reason } | null`
 - `checkRun({ config, errors, role, model, effort, startedAt, now }) → string | null`: doluysa rol durdurulur.
 - `checkWrite({ config, role, path }) → string | null`
 - `checkCommand({ config, role, text, branch, defaultBranch }) → { decision, reason } | null`
+- `checkTool(name, input) → string | null`: GitHub bağlayıcısının araçları için aynı kurallar.
 
 **Başlatma sırası:** ayar hatası; çağıran ana oturum mu; salt okuyan hazır ajan mı (`Explore`, `Plan`, `web-fetch`, `claude-code-guide`); rol kayıtlı ve açık mı; Codex rolü mü; çağrıda `model`, `effort` veya `isolation` var mı; ana oturum ayardaki model ve eforda mı; onaylar; yazan başka rol. `manual` rol kullanıcıya sorularak başlar.
 
 **Engellenen komutlar:** varsayılan dala, etikete veya zorlayarak push; `gh pr merge`; onaylayan inceleme; sürüm, kural, ortam, gizli bilgi, iş akışı başlatma ve depo ayarı; `gh auth token`; `gh api` ile bunların karşılığı olan yazmalar; doğrudan `codex` ve `claude`. Salt okuyan roller ve orchestrator commit ve push yapamaz. `aw config set` rollerde engellenir, ana oturumda kullanıcıya sorulur.
 
-- [ ] Testler, durum 1-3 dahil: her başlatma kuralı için bir izin ve bir ret; `reads the commands that really run`; `text that only mentions a command is no command`; `a path is judged by the file it reaches`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: her başlatma kuralı için bir izin ve bir ret; `reads the commands that really run`; `text that only mentions a command is no command` (durum 3).
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 4: kancalar
+
+Durum 1 ve 2'deki yol sorunları burada çözülür, çünkü dosya sistemini okumak gerekir: `a path is judged by the file it reaches`.
 
 **Dosyalar:** `hooks/hooks.json`, `scripts/project.mjs`, `scripts/changes.mjs`, `scripts/hook.mjs`, `test/hook.test.mjs`
 
