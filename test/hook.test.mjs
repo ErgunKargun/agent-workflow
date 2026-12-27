@@ -309,7 +309,9 @@ test('the hooks are connected so that a failed start check blocks', () => {
   assert.equal(agent.matcher, 'Agent');
   assert.equal(agent.hooks[0].onFailure, 'block');
   for (const [tool, expected] of [['Bash', true], ['AskUserQuestion', true], ['mcp__x__y', true], ['Agent', false]]) assert.equal(new RegExp(others.matcher).test(tool), expected, tool);
-  assert.deepEqual(hooks.PostToolUse[0].matcher.split('|').sort(), ['Agent', 'AskUserQuestion', 'Bash', 'PowerShell']);
-  assert.deepEqual(hooks.PostToolUseFailure[0].matcher.split('|').sort(), ['Bash', 'PowerShell']);
+  const after = (event) => hooks[event][0].matcher.split('|').sort();
+  assert.deepEqual(after('PostToolUse'), ['Agent', 'AskUserQuestion', 'Bash', 'Monitor', 'PowerShell']);
+  assert.deepEqual(after('PostToolUseFailure'), ['Bash', 'Monitor', 'PowerShell']);
+  assert.ok(['SessionStart', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'StopFailure'].every((event) => hooks[event]));
   for (const { hooks: [entry] } of Object.values(hooks).flat()) assert.ok(existsSync(entry.args[0].replace('${CLAUDE_PLUGIN_ROOT}', fileURLToPath(new URL('..', import.meta.url)))));
 });
