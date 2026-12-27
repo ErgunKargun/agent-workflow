@@ -18,7 +18,7 @@ function fake(t, plan) {
   Object.assign(process.env, standIns(t, { codex: plan(home) }));
   return home;
 }
-const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), timeoutMs: 20_000, ...change });
+const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), deadline: Date.now() + 20_000, ...change });
 
 test('returns the last answer and the used tokens', async (t) => {
   fake(t, () => ({}));
@@ -87,8 +87,23 @@ test('a turn that failed or never ended is a problem', async (t) => {
 
 test('when the time is over the program ends with everything it started', async (t) => {
   const home = fake(t, (f) => ({ hang: join(f, 'pid') }));
-  assert.match((await ask({ timeoutMs: 1_500 })).problem, /süresi doldu/);
+  assert.match((await ask({ deadline: Date.now() + 1_500 })).problem, /süresi doldu/);
   await waitFor(() => !alive(readFileSync(join(home, 'pid'), 'utf8')));
+});
+
+test('looking at Codex first is part of the time of the role', async (t) => {
+  /** How long a role with this time took, and whether its prompt was sent. */
+  const took = async (slow, time) => {
+    const home = fake(t, (f) => ({ slow, hang: join(f, 'pid'), record: join(f, 'record.json') }));
+    const began = Date.now();
+    assert.match((await ask({ deadline: began + time })).problem, /süresi doldu/);
+    return [Date.now() - began, existsSync(join(home, 'record.json'))];
+  };
+  const [first, second] = [await took(20_000, 1_000), await took(2_000, 6_000)];
+  assert.equal(first[1], false);
+  assert.ok(first[0] < 15_000, `${first[0]} ms`);
+  assert.equal(second[1], true);
+  assert.ok(second[0] < 8_000, `${second[0]} ms`);
 });
 
 test('a program that is stopped ends everything it runs at that moment', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {

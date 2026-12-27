@@ -96,7 +96,7 @@ async function runRole(role) {
   const stopped = () => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' });
   process.once('exit', stopped);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
-  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, settings)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, timeoutMs: settings.timeoutMinutes * 60_000 });
+  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, settings)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
   const problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
   process.off('exit', stopped);
   const endedAt = Date.now();
