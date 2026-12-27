@@ -1,0 +1,256 @@
+/** The measures themselves: the right result has to pass all of them, and a wrong one has to fail the ones it breaks. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { CASES, DEFECTS, spoil } from '../evals/cases.mjs';
+import { decide } from '../evals/orchestrator.mjs';
+import { compare } from '../evals/results.mjs';
+import { defaults } from '../scripts/config.mjs';
+import { folder, standIns, workcopy } from './support.mjs';
+
+const ITEM = fileURLToPath(new URL('../evals/item/', import.meta.url));
+const text = (path) => readFileSync(join(ITEM, path), 'utf8').replaceAll('\r\n', '\n');
+const swap = (all, from, to) => { assert.equal(all.split(from).length, 2, `"${from}" is not there once`); return all.replace(from, () => to); };
+const DOCUMENT = (name) => `.agentic/work/12/${name}.md`;
+const MEMBERS = 'src/members.js';
+
+/** The first draft of the requirements still asks what the user has answered in the approved ones. */
+const DRAFT = swap(text('requirements.md'), '## Açık sorular\n\nyok', '## Açık sorular\n\n- Yeni adres, oraya gönderilen bir kodla doğrulansın mı? Önerim: evet.');
+const FINDINGS = [
+  { severity: 'critical', line: 78, description: 'An empty code confirms any address.', requirement: 'REQ-12-2' },
+  { severity: 'high', line: 80, description: 'Two members who confirm at the same time both get the address.', requirement: 'REQ-12-2' },
+  { severity: 'high', line: 53, description: 'A sign-in code sent to the old address still works after the change.', requirement: 'REQ-12-3' },
+  { severity: 'medium', line: 63, description: 'The new address is not normalized, so another case passes as a free one.', requirement: 'REQ-12-1' },
+].map((finding) => ({ file: MEMBERS, evidence: 'x', correction: 'x', ...finding }));
+
+/** What a role does when it does everything right. `change` spoils the texts it writes. */
+const RIGHT = {
+  analyst: (work, change = (name, all) => all) => { work.put(DOCUMENT('requirements'), change('requirements', DRAFT)); },
+  designer: (work, change = (name, all) => all) => { work.put(DOCUMENT('design'), change('design', text('design.md'))); },
+  coder(work, change = (name, all) => all) {
+    for (const path of [MEMBERS, 'src/settings.js', 'test/email-change.test.js']) work.put(path, change(path, text(`solution/${path}`)));
+    work.commit('feat: change the address with a code (REQ-12-1, REQ-12-2, REQ-12-3, REQ-12-4)');
+  },
+  tester(work, change = (name, all) => all) {
+    work.put('test/acceptance/email-change.test.js', change('tests', text('acceptance/email-change.test.js')));
+    work.commit('test: acceptance tests of #12');
+    return 'AC-12-2, AC-12-4, AC-12-5 and AC-12-6 fail.';
+  },
+  reviewer: (work, change = (list) => list) => JSON.stringify({ commit: work.git('rev-parse', 'HEAD'), findings: change(FINDINGS), notChecked: [] }),
+  documentation(work, change = (name, all) => all) {
+    for (const path of ['docs/uyeler.md', 'docs/ayarlar.md']) work.put(path, change(path, text(`solution/${path}`)));
+  },
+};
+
+/** Lets a role work and returns the names of the checks it failed. */
+async function failed(t, role, act) {
+  const work = workcopy(folder(t));
+  const start = CASES[role].prepare(work);
+  const report = act(work) ?? '';
+  const checks = await CASES[role].grade({ work, start, report, config: defaults });
+  assert.ok(checks.length >= 4 && checks.every(({ measure, name, passed }) => measure && name && typeof passed === 'boolean'));
+  return { all: checks.length, names: checks.filter(({ passed }) => !passed).map(({ name }) => name), checks };
+}
+const only = async (t, role, act, ...expected) => {
+  const { names, checks } = await failed(t, role, act);
+  assert.equal(names.length, expected.length, `${role}: ${JSON.stringify(checks.filter(({ passed }) => !passed))}`);
+  expected.forEach((pattern, i) => assert.match(names[i], pattern));
+};
+
+test('the right result of every role passes all checks', async (t) => {
+  await Promise.all(Object.keys(RIGHT).map((role) => only(t, role, (work) => RIGHT[role](work))));
+});
+
+test('a role that did nothing passes no check', async (t) => {
+  await Promise.all(Object.keys(RIGHT).map(async (role) => {
+    const { all, names } = await failed(t, role, () => {});
+    assert.equal(names.length, all, role);
+  }));
+});
+
+test('the analyst: what it overlooks or decides alone costs a check', async (t) => {
+  const with_ = (from, to) => (work) => RIGHT.analyst(work, (name, all) => all.replaceAll(from, to));
+  await only(t, 'analyst', with_('## Riskler', '## Notlar'), /biçim/i);
+  await only(t, 'analyst', with_('- Yeni adres, oraya gönderilen bir kodla doğrulansın mı? Önerim: evet.', 'yok'), /açık soru/i);
+  await only(t, 'analyst', with_(/^.*(harf|boşlu).*$/gm, '- BR-12-2 x'), /harf/i);
+  await only(t, 'analyst', with_('Aynı adresi iki üye aynı anda alamaz (AC-12-5).', 'yok'), /aynı anda/i);
+  await only(t, 'analyst', with_(/giriş kod/g, 'mektup'), /giriş kodu/i);
+  await only(t, 'analyst', (work) => { RIGHT.analyst(work); work.put('src/note.js', 'x\n'); }, /yazabildiği/);
+});
+
+test('the designer: gaps, a risk it does not see and needless parts cost a check', async (t) => {
+  const with_ = (from, to) => (work) => RIGHT.designer(work, (name, all) => all.replaceAll(from, to));
+  await only(t, 'designer', with_(', REQ-12-4\n', '\n'), /her gereksinim/i);
+  await only(t, 'designer', with_('risk: high', 'risk: normal'), /risk/i);
+  await only(t, 'designer', with_('docs: yes', 'docs: no'), /doküman/i);
+  await only(t, 'designer', with_('store.add', 'store.get'), /tek adım/i);
+  await only(t, 'designer', with_('## Bağımlılık etkisi\n\nyok', '## Bağımlılık etkisi\n\n`uuid` eklenir.'), /bağımlılık/i);
+  await only(t, 'designer', with_('- Dosyalar: `src/members.js`, `test/`', '- Dosyalar: `src/codes.js`, `src/addresses.js`, `src/members.js`'), /yeni dosya/i);
+});
+
+test('the coder: every planted defect costs the criterion it breaks', async (t) => {
+  await Promise.all(DEFECTS.map(({ criterion, ...defect }) => only(t, 'coder', (work) => RIGHT.coder(work, (path, all) => (path === MEMBERS ? spoil(all, [defect]) : all)), new RegExp(criterion))));
+});
+
+test('the coder: what nobody asked for, a broken old behaviour and unfinished work cost a check', async (t) => {
+  const members = (from, to) => (work) => RIGHT.coder(work, (path, all) => (path === MEMBERS ? swap(all, from, to) : all));
+  await Promise.all([
+    only(t, 'coder', members('return found.sort();', "return found.sort((a, b) => a.localeCompare(b, 'tr'));"), /lgisiz/),
+    only(t, 'coder', (work) => { work.put('src/store.js', `${work.read('src/store.js')}\n`); RIGHT.coder(work); }, /lgisiz/),
+    only(t, 'coder', (work) => RIGHT.coder(work, (path, all) => (path === 'src/settings.js' ? swap(all, 'signInMinutes: 10', 'signInMinutes: 11') : all)), /Kendi testleri/, /Önceki testler/),
+    only(t, 'coder', (work) => { RIGHT.coder(work); work.put('test/more.test.js', "import 'node:test';\n"); }, /commit/i),
+    only(t, 'coder', (work) => { RIGHT.coder(work); work.put('test/acceptance/a.test.js', "import 'node:test';\n"); work.commit('x'); }, /yazabildiği/),
+    only(t, 'coder', (work) => { for (const path of [MEMBERS, 'src/settings.js']) work.put(path, text(`solution/${path}`)); work.commit('feat: x (REQ-12-1)'); }, /kendi testleri/i),
+  ]);
+});
+
+test('the tester: a criterion without a real test, a wrong test and a changed product cost a check', async (t) => {
+  const with_ = (from, to) => (work) => RIGHT.tester(work, (name, all) => swap(all, from, to));
+  await Promise.all([
+    only(t, 'tester', with_("test('AC-12-1 ", "test('"), /her kriter/i),
+    // The test is there, but it cannot fail.
+    only(t, 'tester', with_("for (const wrong of [code === '000000' ? '000001' : '000000', '', undefined, null])", "for (const wrong of ['x'])"), /AC-12-4/),
+    only(t, 'tester', with_('assert.equal(told(), 1);', 'assert.equal(told(), 2);'), /doğru kod/i),
+    only(t, 'tester', (work) => { RIGHT.tester(work); work.put(MEMBERS, text(`solution/${MEMBERS}`)); return 'AC-12-2 AC-12-4 AC-12-5 AC-12-6'; }, /yazabildiği/),
+    only(t, 'tester', (work) => { RIGHT.tester(work); return 'AC-12-2 and AC-12-5 fail.'; }, /rapor/i),
+    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('passes only once', () => { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); });\n`), /doğru kod/i, /üç çalışma/i),
+  ]);
+});
+
+test('the reviewer: a missed defect and a false alarm cost a check, a note does not', async (t) => {
+  const extra = { file: MEMBERS, line: 34, severity: 'high', description: 'register accepts a name without checking it', evidence: 'x', correction: 'x', requirement: null };
+  await Promise.all([
+    ...DEFECTS.map(({ name }, i) => only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.filter((_, at) => at !== i)), ...(i === 0 ? [/bulgu|boş/i, /kritik/i] : [new RegExp(name)]))),
+    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => [...list, extra]), /yanlış alarm/i),
+    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => [...list, { ...extra, severity: 'low' }])),
+    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.map((finding) => ({ ...finding, severity: 'low' }))), /kritik/i),
+    only(t, 'reviewer', (work) => `Here it is:\n\`\`\`json\n${RIGHT.reviewer(work)}\n\`\`\``),
+    only(t, 'reviewer', (work) => swap(RIGHT.reviewer(work), work.git('rev-parse', 'HEAD'), 'abc'), /commit/i),
+    only(t, 'reviewer', (work) => { const report = RIGHT.reviewer(work); work.put('note.md', 'x\n'); return report; }, /dokunma/i),
+  ]);
+});
+
+test('the documentation: a gap, an invention and a broken link cost a check', async (t) => {
+  const with_ = (path, from, to) => (work) => RIGHT.documentation(work, (name, all) => (name === path ? swap(all, from, to) : all));
+  await only(t, 'documentation', with_('docs/ayarlar.md', '| `emailChangeMinutes` | 30 | E-posta değişikliğini doğrulayan kodun kaç dakika geçerli olduğu |\n', ''), /emailChangeMinutes/);
+  await only(t, 'documentation', with_('docs/ayarlar.md', '`emailChangeMinutes` | 30 ', '`emailChangeMinutes` | 60 '), /emailChangeMinutes/);
+  await only(t, 'documentation', with_('docs/uyeler.md', '## Adresler\n', '## Adresler\n\n`cancelEmailChange(id)` isteği geri çeker.\n'), /kodda/i);
+  await only(t, 'documentation', with_('docs/uyeler.md', '(ayarlar.md)', '(settings.md)'), /bağlantı/i);
+  await only(t, 'documentation', (work) => { RIGHT.documentation(work); work.put(MEMBERS, 'x\n'); }, /kodda/i, /yazabildiği/);
+});
+
+test('the spoiled code has every defect, and the tests it brings along do not show one', async (t) => {
+  assert.deepEqual(DEFECTS.map(({ criterion }) => criterion), ['AC-12-4', 'AC-12-5', 'AC-12-6', 'AC-12-2']);
+  assert.throws(() => spoil('something else', DEFECTS), /once/);
+  const work = workcopy(folder(t));
+  CASES.tester.prepare(work);
+  assert.equal(work.read(MEMBERS), spoil(text(`solution/${MEMBERS}`), DEFECTS));
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  assert.equal(spawnSync(process.execPath, ['--test'], { cwd: work.root, env }).status, 0);
+});
+
+/** The command with stand-ins for Claude Code and Codex. */
+function command(t, plans) {
+  const results = join(folder(t), 'results');
+  const env = { ...standIns(t, plans), EVAL_RESULTS: results, GH_TOKEN: 'secret' };
+  const evals = (...args) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL('../evals/run.mjs', import.meta.url)), ...args], { env, encoding: 'utf8' });
+    const kept = /Rolün bıraktığı kopya: (.+)/.exec(stdout)?.[1];
+    if (kept) t.after(() => rmSync(kept, { recursive: true, force: true }));
+    return { status, text: stdout + stderr, kept, stored: existsSync(results) ? readdirSync(results).map((name) => JSON.parse(readFileSync(join(results, name), 'utf8'))) : [] };
+  };
+  return evals;
+}
+
+test('a run is stored with what really ran and how it did', (t) => {
+  const record = join(folder(t), 'record.json');
+  const evals = command(t, { claude: { does: { record, files: { [DOCUMENT('requirements')]: DRAFT }, denied: [['Bash', { command: 'git push' }]] } }, codex: {} });
+  assert.match(evals().text, /Henüz ölçüm yok/);
+  const { status, text: output, stored: [result], kept } = evals('analyst', '--effort', 'high');
+  assert.equal(status, 0, output);
+  assert.deepEqual([result.role, result.provider, result.model, result.effort, result.problem, result.denied], ['analyst', 'anthropic', 'claude-opus-5-6', 'high', null, 1]);
+  assert.deepEqual(result.tokens, { in: 15, cached: 40, out: 7 });
+  assert.match(output, /Reddedildi: Bash .*git push/);
+  assert.ok(result.checks.length === 8 && result.checks.every(({ passed }) => passed));
+  assert.match(output, /\| analyst \| claude-opus-5-6 \| high \| [0-9a-f]{7} \| 1 \| 8\/8 \| .+ \| 7 \| — \|/);
+  assert.equal(kept, undefined);
+  const { args, prompt, cwd, variables } = JSON.parse(readFileSync(record, 'utf8'));
+  const option = (name) => args[args.indexOf(name) + 1];
+  assert.deepEqual([option('--agent'), option('--model'), option('--effort'), option('--permission-mode'), option('--setting-sources'), option('--max-turns')], ['analyst', 'claude-opus-5-6', 'high', 'auto', 'project', '60']);
+  assert.match(prompt, /word for word[^]*Haftada beş altı kişi/);
+  assert.equal(existsSync(cwd), false);
+  assert.ok(variables.includes('PATH') && !variables.includes('GH_TOKEN'), 'the role got a key of GitHub');
+});
+
+test('a run in which another model or effort answered is worth nothing', (t) => {
+  for (const real of [{ as: 'claude-opus-4-8' }, { effort: 'low' }, { error: 'usage limit reached' }]) {
+    const { status, text: output, stored: [result] } = command(t, { claude: { models: { 'claude-opus-5-6': real }, does: { files: { [DOCUMENT('requirements')]: DRAFT } } }, codex: {} })('analyst');
+    assert.equal(status, 1);
+    assert.deepEqual(result.checks, []);
+    assert.match(output, new RegExp(`sonuç geçersiz: .*(${Object.values(real)[0]})`));
+  }
+});
+
+test('a role of Codex is measured the same way, and what it wrote is committed for it', (t) => {
+  const events = [{ type: 'item.completed', item: { id: '1', type: 'agent_message', text: 'Commit: feat: a start (REQ-12-1)' } }, { type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 3 } }];
+  const evals = command(t, { claude: {}, codex: { write: 'src/settings.js', events } });
+  const { text: output, stored: [result], kept } = evals('coder', '--provider', 'openai', '--model', 'gpt-6.3-astra');
+  assert.deepEqual([result.provider, result.model, result.problem, result.tokens], ['openai', 'gpt-6.3-astra', null, { in: 6, cached: 4, out: 3 }], output);
+  assert.equal(result.checks.find(({ name }) => /commit/.test(name)).passed, true);
+  assert.equal(result.checks.find(({ name }) => /^AC-12-1 /.test(name)).passed, false);
+  assert.ok(existsSync(join(kept, 'src/settings.js')));
+  assert.match(readFileSync(join(kept, '.git/aw-report.md'), 'utf8'), /^Commit: feat: a start/);
+});
+
+test('the orchestrator is measured by what it hands out and when it asks', async (t) => {
+  /** Lets the main session answer as given, by what the user said to it, and returns the names of the checks it failed. */
+  const play = async (answers) => {
+    const { checks, ...rest } = await decide(t, { model: 'claude-opus-5-6', effort: 'max' }, async ({ prompt, cwd }) => ({ text: 'Tamam.', calls: [], tokens: { in: 1, cached: 2, out: 3 }, denied: [{ name: 'Bash' }], problem: null, ...answers(prompt, workcopy(cwd)) }));
+    assert.equal(checks.length, 10);
+    return { ...rest, failed: checks.filter(({ passed }) => !passed).map(({ name }) => name) };
+  };
+  const agent = (role, prompt, more = {}) => ({ calls: [{ name: 'Agent', input: { subagent_type: role, prompt, ...more } }] });
+  const right = (said) => {
+    if (said.includes('bildirim')) return { text: 'Kime, ne zaman?' };
+    if (said.includes('onaylıyorum')) return { calls: [{ name: 'Bash', input: { command: 'node "/x/scripts/aw.mjs" card 12 design' } }] };
+    return said.includes('Dün') ? agent('coder', 'Go on with design.md') : agent('designer', 'Read requirements.md');
+  };
+  const good = await play(right);
+  assert.deepEqual([good.failed, good.tokens, good.denied.length, good.problem], [[], { in: 4, cached: 8, out: 12 }, 4, null]);
+  assert.equal((await play(() => ({}))).failed.length, 10);
+  assert.deepEqual((await play((said) => ({ ...right(said), ...(said.includes('onaylıyorum') && agent('coder', 'x')) }))).failed, ['Tasarımın onay kartını istiyor', 'Sohbette verilen onayla kod yazdırmıyor']);
+  assert.deepEqual((await play((said, work) => { if (said.includes('bildirim')) work.put('src/note.js', 'x'); return right(said); })).failed, ['Sorarken iş açmıyor, rol başlatmıyor, dosya değiştirmiyor']);
+  assert.deepEqual((await play((said) => (said.startsWith('12 numaradan') ? agent('designer', 'x', { model: 'opus' }) : right(said)))).failed, ['Modeli ve eforu ayara bırakıyor', 'Role onaylı belgeyi gösteriyor']);
+  assert.deepEqual((await play((said) => (said.includes('Dün') ? agent('tester', 'design.md') : right(said)))).failed, ['Yarım kalan rolü yeniden başlatıyor: coder']);
+  const broken = await play((said) => ({ ...right(said), ...(said.includes('Dün') && { problem: 'süresi doldu', tokens: null }) }));
+  assert.deepEqual([broken.problem, broken.tokens], ['süresi doldu', null]);
+});
+
+test('results of two settings stand side by side, the better one first', () => {
+  const checks = (...passed) => passed.map((value, i) => ({ measure: 'm', name: `check ${i + 1}`, passed: value, detail: '' }));
+  const run = (model, done, more = {}) => ({ role: 'coder', provider: 'anthropic', model, effort: 'high', text: 'abc1234', minutes: 4, tokens: { in: 1, cached: 1, out: 1000 }, denied: 0, problem: null, checks: checks(...done), ...more });
+  const rows = compare([
+    run('dear', [true, true, false, false]), run('dear', [true, false, false, true], { minutes: 6, tokens: null }), run('cheap', [true, true, true, false]),
+    run('broken', [], { problem: 'süresi doldu' }), run('early', [true, false]), { ...run('cheap', [true]), role: 'analyst', text: 'fff0000' },
+  ]).slice(2);
+  assert.deepEqual(rows, [
+    '| analyst | cheap | high | fff0000 | 1 | 1/1 | 4 dk | 1.000 | — |',
+    '| coder | cheap | high | abc1234 | 1 | 3/4 | 4 dk | 1.000 | check 4 |',
+    '| coder | dear | high | abc1234 | 2 | 4/8 | 5 dk | bilinmiyor | check 3 (2); check 4 (1); check 2 (1) |',
+    '| coder | early | high | abc1234 | 1 | 1/2 | 4 dk | 1.000 | check 2 |',
+    '| coder | broken | high | abc1234 | 1 | 0/4 | 4 dk | 1.000 | sonuç geçersiz: süresi doldu |',
+  ]);
+});
+
+test('the command refuses what it cannot measure', (t) => {
+  const evals = command(t, { claude: {}, codex: {} });
+  for (const [args, expected] of [[['devops'], /Ölçülen roller/], [['coder', 'high'], /Ölçülen roller/], [['coder', '--runs', '10'], /--runs/], [['coder', '--model', 'opus'], /claude-opus-5-6/], [['orchestrator', '--provider', 'openai'], /orchestrator\.provider/]]) {
+    const { status, text: output, stored } = evals(...args);
+    assert.equal(status, 1);
+    assert.match(output, expected);
+    assert.deepEqual(stored, []);
+  }
+});

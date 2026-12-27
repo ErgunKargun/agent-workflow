@@ -37,6 +37,9 @@ function section(lines, name) {
   return lines.slice(start.at + 1, end < 0 ? lines.length : end);
 }
 
+/** What stands under a heading of a document. */
+export const textUnder = (text, name) => section(linesOf(text), name).join('\n');
+
 /** How many points a section makes. "yok" is none, also with a reason in brackets. A text without a list is one. */
 function count(lines) {
   const items = lines.map((line) => /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1]).filter(Boolean);
