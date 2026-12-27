@@ -10,8 +10,15 @@ export function repositoryOf(root) {
   return /^(?:[\w+]+:\/\/)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?:-[\w-]+)?(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address)?.[1] ?? null;
 }
 
+/** Every request asks where it goes, so the address is read from Git once for each working copy. */
+const addresses = new Map();
+function addressOf(root) {
+  if (!addresses.get(root)) addresses.set(root, repositoryOf(root));
+  return addresses.get(root);
+}
+
 /** Where a project lives on GitHub, and how long a request for it may take. One without a working copy names its `repository`. */
-export function placeOf({ root, within, repository = repositoryOf(root) }) {
+export function placeOf({ root, within, repository = addressOf(root) }) {
   if (!repository) throw new Error('İş kaydı GitHub\'da durur, ama bu projenin origin adresi GitHub\'da değil.');
   return { path: `repos/${repository}`, repository, owner: repository.split('/')[0], options: { within } };
 }
