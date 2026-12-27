@@ -51,7 +51,8 @@ export function run(name, args, { cwd, input = '', timeoutMs, env = process.env 
   if (script && args.some((arg) => !/^[\w.,:=/\\[\]-]+$/.test(arg))) throw new Error(`Bu argüman Windows'ta güvenle aktarılamaz: ${args.join(' ')}`);
   return new Promise((resolve) => {
     // On other systems the program leads its own group, so that ending the group ends all of it.
-    const child = spawn(script ? `"${program}"` : program, args, { cwd, env, shell: script, windowsHide: true, detached: !WINDOWS });
+    // The shell gets one line, which is what Node makes of the arguments anyway. Handed over apart they make it print a warning.
+    const child = spawn(script ? [`"${program}"`, ...args].join(' ') : program, script ? [] : args, { cwd, env, shell: script, windowsHide: true, detached: !WINDOWS });
     keep(child);
     const timer = timeoutMs && setTimeout(() => { result.timedOut = true; end(child); }, timeoutMs);
     const finish = (code) => {
