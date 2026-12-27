@@ -188,7 +188,9 @@ export async function openPull(project, number, { title, text = '', ready = fals
   await push(root, branch);
 
   const { path, options } = placeOf(project);
-  const content = { ...(text && { body: `Work item: #${number}\n\n${text.trim()}\n` }), ...(title && { title }) };
+  // The gate finds the work item by this line. A description that lost it gets it back.
+  const body = text.trim() || (pull && !pull.linked ? pull.body ?? '' : null);
+  const content = { ...(body !== null && { body: `Work item: #${number}\n\n${body}\n` }), ...(title && { title }) };
   if (pull) {
     if (Object.keys(content).length) await api('PATCH', `${path}/pulls/${pull.number}`, content, options);
     if (ready && pull.draft) await markReady(project, pull.number);

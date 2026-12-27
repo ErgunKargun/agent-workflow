@@ -36,8 +36,13 @@ const ROLE = {
 };
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);
-/** Settings of the whole project. */
-const COMMON = { checks: names };
+const file = (value) => (typeof value === 'string' && /^[^\s/\\]/.test(value) && !value.split(/[\\/]/).includes('..')) || 'depodaki bir dosyanın yolu olmalı';
+/** Settings of the whole project. The workflows on GitHub read them too, so they cannot differ by environment. */
+const COMMON = {
+  checks: names,
+  security: { blockAt: oneOf('low', 'medium', 'high', 'critical') },
+  release: { enabled: flag, production: flag, rollback: file },
+};
 
 /** Objects are combined, everything else is replaced. */
 function merge(base, extra) {
@@ -46,12 +51,20 @@ function merge(base, extra) {
   return Object.fromEntries([...Object.entries(base), ...Object.entries(extra).map(([key, value]) => [key, Object.hasOwn(base, key) ? merge(base[key], value) : value])]);
 }
 
+function commonProblems(settings, rules, above = '') {
+  return Object.entries(settings).flatMap(([key, value]) => {
+    const path = `${above}${key}`;
+    if (!Object.hasOwn(rules, key)) return [`${path}: böyle bir ayar yok`];
+    if (isObject(rules[key])) return isObject(value) ? commonProblems(value, rules[key], `${path}.`) : [`${path}: bir nesne olmalı`];
+    const hint = rules[key](value);
+    return hint === true ? [] : [`${path}: ${JSON.stringify(value)} olamaz; ${hint}`];
+  });
+}
+
 function problems(config) {
   const { agents, ...common } = config;
-  const found = Object.entries(common).flatMap(([key, value]) => {
-    const hint = Object.hasOwn(COMMON, key) ? COMMON[key](value) : null;
-    return hint === true ? [] : [hint === null ? `${key}: böyle bir ayar yok` : `${key}: ${JSON.stringify(value)} olamaz; ${hint}`];
-  });
+  const found = commonProblems(common, COMMON);
+  if (common.release?.enabled === false && common.release.production === true) found.push('release.production: sürüm kapalıyken açılamaz');
   if (!isObject(agents)) return [...found, 'agents: bir nesne olmalı'];
   for (const [role, settings] of Object.entries(agents)) {
     const path = `agents.${role}`;
@@ -83,12 +96,22 @@ export function resolve({ defaults, project, environment, overrides = {} }) {
   // Both sections are checked everywhere, so a mistake for the cloud does not wait there to be noticed.
   for (const [name, section] of Object.entries({ local, cloud })) {
     if (!isObject(section)) errors.push(`${name}: bir nesne olmalı`);
+    else errors.push(...Object.keys(section).filter((key) => Object.hasOwn(COMMON, key)).map((key) => `${name}.${key}: yalnızca projenin tamamı için yazılabilir`));
     found[name] = problems(layered(isObject(section) ? section : {}));
   }
   errors.push(...found.local.filter((e) => found.cloud.includes(e)));
   for (const [name, other] of [['local', 'cloud'], ['cloud', 'local']]) errors.push(...found[name].filter((e) => !found[other].includes(e)).map((e) => `${name}.${e}`));
   const active = environment === 'cloud' ? cloud : local;
   return { config: layered(isObject(active) ? active : {}), errors };
+}
+
+/** The settings a file holds. Anything but JSON becomes null, which `resolve` reports as "not an object". */
+export function parseSettings(text) {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
 }
 
 /** Returns a copy of the settings with one value changed, named by a path such as "agents.coder.effort". */

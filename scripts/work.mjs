@@ -1,9 +1,9 @@
 /** The work items of a project as they stand on GitHub. */
 import { describe } from '../decide.mjs';
 import { ROLES } from './config.mjs';
-import { readDesign, readRequirements } from './documents.mjs';
+import { pathOf, readDesign, readRequirements } from './documents.mjs';
 import { all, api, repositoryOf, together } from './github.mjs';
-import { approvals, EMPTY, parse, render } from './record.mjs';
+import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
@@ -19,12 +19,6 @@ export function placeOf({ root, within }) {
 }
 
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
-
-/** A work item, or null for any other issue. Only what the owner of the repository opened counts. `record` is null when it cannot be read. */
-function toWork({ number, title, body, html_url: url, state, state_reason: reason, user, pull_request: pull }, owner) {
-  if (pull || !same(user?.login, owner) || !body?.includes('<!-- agent-workflow:')) return null;
-  return { number, title, url, open: state === 'open', done: reason === 'completed', record: parse(body) };
-}
 
 export async function readWork(project, number) {
   const { path, owner, options } = placeOf(project);
@@ -128,18 +122,33 @@ export async function findPull(project, branch) {
   return pull ? { ...pull, state: pull.merged_at ? 'merged' : pull.state } : null;
 }
 
-async function readPull(project, branch) {
+/** The text of a file in a commit on GitHub, or null when it is not there. */
+async function fileOn({ path, options }, file, ref) {
+  const found = await api('GET', `${path}/contents/${file}`, { ref }, options).catch((error) => { if (error.status === 404) return null; throw error; });
+  return found && Buffer.from(found.content, 'base64').toString('utf8');
+}
+
+/** The open issues with a label that name a work item, whoever opened them. */
+export async function issuesOf(project, number, label) {
+  const { path, options } = placeOf(project);
+  return (await all(`${path}/issues`, { state: 'open', labels: label }, options)).filter((issue) => !issue.pull_request && linkOf(issue.body) === number);
+}
+
+/** @param number the work item the branch belongs to */
+async function readPull(project, number, branch) {
   const pull = await findPull(project, branch);
   if (!pull) return null;
-  const { number, html_url: url, title, state, draft, head: { sha } } = pull;
-  if (state !== 'open' || draft) return { number, url, title, state, draft, head: sha };
+  const { number: id, html_url: url, title, body, state, draft, head: { sha } } = pull;
+  const known = { number: id, url, title, body, state, draft, head: sha, linked: linkOf(body) === number };
+  if (state !== 'open' || draft) return known;
   const place = placeOf(project);
   const { path, options } = place;
-  const [checks, { statuses }, comments, reviews, files, unresolvedThreads] = await together([
-    checksOf(place, sha), api('GET', `${path}/commits/${sha}/status`, {}, options), all(`${path}/issues/${number}/comments`, {}, options),
-    all(`${path}/pulls/${number}/reviews`, {}, options), all(`${path}/pulls/${number}/files`, {}, options), openThreads(place, number, project.environment),
+  const [checks, { statuses }, comments, reviews, files, unresolvedThreads, requirements, design] = await together([
+    checksOf(place, sha), api('GET', `${path}/commits/${sha}/status`, {}, options), all(`${path}/issues/${id}/comments`, {}, options),
+    all(`${path}/pulls/${id}/reviews`, {}, options), all(`${path}/pulls/${id}/files`, {}, options), openThreads(place, id, project.environment),
+    ...['requirements', 'design'].map((name) => fileOn(place, pathOf(number, name), sha)),
   ]);
-  return { number, url, title, state, ...describe({ pull, repository: place.repository, checks, statuses, comments, reviews, files, unresolvedThreads }) };
+  return { ...known, documents: { requirements, design }, ...describe({ pull, repository: place.repository, checks, statuses, comments, reviews, files, unresolvedThreads }) };
 }
 
 /** What the design says about the job. */
@@ -148,19 +157,25 @@ export const planOf = ({ requirements, design }, number) => readDesign(design ??
 /** Everything `stageOf` needs to know about a work item. */
 export async function readFacts(project, work) {
   const { number, open, done, record } = work;
-  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [] };
+  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false };
   if (!record || !open) return facts;
   const { runs, retried, branch } = record.state;
+  const plan = planOf(record, number);
   facts.failed = ROLES.find((role) => failures(runs, role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
-  facts.missing = neededRoles(planOf(record, number), runs);
+  facts.missing = neededRoles(plan, runs);
   if (!branch) return facts;
   const { path, options } = placeOf(project);
-  const [refs, pull] = await together([api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, branch)]);
-  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull };
+  const [refs, pull, debts] = await together([
+    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, number, branch), plan.docs === 'yes' ? issuesOf(project, number, 'docs-debt') : [],
+  ]);
+  const debt = debts.length > 0;
+  // What is owed is written down and gets a pull request of its own.
+  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, runs) };
 }
 
 /** Where a work item stands. */
 export async function readStage(project, work) {
   const facts = await readFacts(project, work);
-  return { ...stageOf(facts, { ...GATE, checks: project.config.checks }), pull: facts.pull, missing: facts.missing };
+  const { checks, agents } = project.rules;
+  return { ...stageOf(facts, { ...GATE, checks, documentation: agents.documentation.write }), pull: facts.pull, missing: facts.missing };
 }

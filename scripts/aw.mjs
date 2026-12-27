@@ -65,6 +65,8 @@ async function set(args) {
   // The files belong where the session looks for them. This command may run in another worktree.
   const { errors } = writeRoles(next, known.root);
   say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'Kullanıcının bir sonraki mesajından itibaren geçerli, bu oturumla birlikte biter. Kalıcı yapmak için: aw config publish');
+  const shared = args.filter((path, i) => i % 2 === 0 && !path.startsWith('agents.'));
+  if (shared.length) say(`GitHub'daki kapı ve denetimler oturumun ayarını bilmez. ${shared.join(', ')} orada ancak bu PR birleşince değişir.`);
   const { model, effort } = next.config.agents.orchestrator;
   if (changed.includes('orchestrator')) say(`Ana oturumun modelini kullanıcı değiştirir: /model ${model} ve /effort ${effort}`);
 }

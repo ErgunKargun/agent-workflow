@@ -1,7 +1,9 @@
 /** What several tests need: throwaway projects and stand-ins for the programs the workflow calls. */
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -176,4 +178,46 @@ export function onItem(t, { settings, ...issue } = {}) {
     ok: (args, options) => { const { status, text } = it.aw(args, options); assert.equal(status, 0, `${args}: ${text}`); return text; },
     fails: (args, expected, options) => { const { status, text } = it.aw(args, options); assert.equal(status, 1, `${args}: ${text}`); assert.match(text, expected); },
   };
+}
+
+/**
+ * Runs an action of this repository against a small stand-in for the GitHub API of the repository me/app.
+ * @param script its path from the root of this repository
+ * @param answer gets { method, path, query, body } and returns the answer: a text, an object, or undefined for "not found". Lists are cut into pages here.
+ * @param refuse requests that fail: { on, status, times }, where `on` is the method with the path. Without a status the connection breaks.
+ * @returns what it printed, its exit code, and what it wrote as [method, path, body]
+ */
+export async function runAction(script, { answer, inputs = {}, env = {}, refuse = [], cwd } = {}) {
+  const writes = [];
+  const server = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+    const query = Object.fromEntries(searchParams);
+    const path = decodeURIComponent(pathname).replace('/repos/me/app', '');
+    const body = text ? JSON.parse(text) : null;
+    if (request.method !== 'GET' && path !== '/graphql') writes.push([request.method, path, body]);
+    const refusal = refuse.find(({ on, times = Infinity }) => times > 0 && on === `${request.method} ${path}`);
+    if (refusal) {
+      refusal.times = (refusal.times ?? Infinity) - 1;
+      return refusal.status ? response.writeHead(refusal.status).end('{}') : request.socket.destroy();
+    }
+    const found = answer({ method: request.method, path, query, body });
+    const page = (value) => (Array.isArray(value) && query.page ? value.slice((query.page - 1) * query.per_page, query.page * query.per_page) : value);
+    const cut = Array.isArray(found) ? page(found) : found && typeof found === 'object' ? Object.fromEntries(Object.entries(found).map(([key, value]) => [key, page(value)])) : found;
+    return response.writeHead(found === undefined ? 404 : 200).end(typeof cut === 'string' ? cut : JSON.stringify(cut ?? {}));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const child = spawn(process.execPath, [fileURLToPath(new URL(`../${script}`, import.meta.url))], {
+    cwd,
+    env: {
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GITHUB_REPOSITORY: 'me/app', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_SERVER_URL: 'https://github.com', INPUT_TOKEN: 'test',
+      ...Object.fromEntries(Object.entries(inputs).map(([name, value]) => [`INPUT_${name.toUpperCase()}`, value])), ...env,
+    },
+  });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+  const [code] = await once(child, 'close');
+  server.close();
+  return { code, writes, output };
 }

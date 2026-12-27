@@ -33,7 +33,13 @@ test('a pull request is opened for review only when everything is there', (t) =>
   assert.equal(work.git('rev-parse', 'HEAD'), work.git('rev-parse', `origin/${branch}`));
   assert.match(ok('status 12'), /REVIEWING[^]*Beklenen: GitHub/);
   // Once more changes nothing.
+  const { writes } = github.read();
   ok('pr 12 ready');
+  assert.equal(github.read().writes.length, writes.length);
+  // The gate finds the item by the first line, so a description that lost it gets it back.
+  github.change({ pulls: [{ ...pull, body: 'Özet\n' }] });
+  ok('pr 12');
+  assert.equal(github.read().pulls[0].body, 'Work item: #12\n\nÖzet\n\n');
 });
 
 test('in the cloud a pull request is opened for review through REST', (t) => {
@@ -146,7 +152,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   ok('start 12');
   const { branch } = recorded().state;
   const sha = work.git('rev-parse', 'HEAD');
-  github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: '' }] });
+  github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: 'Work item: #12\n' }] });
   Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH });
   const place = readProject({ dir: work.root, session: 's1', env: {} });
   const looks = [];
@@ -157,7 +163,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
-  const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: [{ name: 'check', status: 'completed', conclusion: 'success' }] })];
+  const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: ['check', 'security', 'acceptance'].map((name) => ({ name, status: 'completed', conclusion: 'success' })) })];
   const ready = await wait(place, 12, { times: 2, pause: () => (sleeps.shift() ?? (() => {}))() });
   assert.deepEqual([ready.stage, ready.waitsFor, sleeps.length], ['READY_TO_MERGE', 'github', 0]);
 

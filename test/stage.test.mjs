@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EMPTY } from '../scripts/record.mjs';
+import { approve, EMPTY } from '../scripts/record.mjs';
 import { failures, neededRoles, stageOf } from '../scripts/stage.mjs';
+import { documents } from './support.mjs';
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const BOT = 'chatgpt-codex-connector[bot]';
-const options = { reviewer: BOT, checks: ['check'], maxRounds: 5 };
+const options = { reviewer: BOT, checks: ['check'], maxRounds: 5, documentation: ['docs/**'] };
 const verdict = (sha = HEAD) => ({ author: BOT, commit: sha, body: `Didn't find any major issues.\n**Reviewed commit:** ${sha}` });
+const TEXTS = documents(12);
 const PULL = {
   number: 7, url: 'u', state: 'open', draft: false, sameRepository: true, labels: [], files: ['src/a.js'], head: HEAD, unresolvedThreads: 0, changesRequested: false,
-  notes: [verdict()], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }],
+  notes: [verdict()], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], linked: true, documents: TEXTS,
 };
-const record = (patch = {}) => ({ state: { ...EMPTY, ...patch }, request: 'x', requirements: 'r', design: 'd' });
-const FACTS = { number: 12, open: true, done: false, record: record(), approved: { requirements: true, design: true }, failed: null, branch: true, pull: PULL, missing: [] };
+const record = (patch = {}, texts = TEXTS) => approve({ state: { ...EMPTY, branch: 'feature/x', ...patch }, request: 'x', ...texts }, ['requirements', 'design'], 'then');
+const FACTS = { number: 12, open: true, done: false, record: record(), approved: { requirements: true, design: true }, failed: null, branch: true, pull: PULL, missing: [], debt: false };
 const at = (patch = {}, pull = {}) => stageOf({ ...FACTS, ...(patch.pull !== null && { pull: { ...PULL, ...pull } }), ...patch }, options);
 
 test('every stage follows from what is on GitHub', () => {
@@ -52,6 +54,10 @@ test('every stage follows from what is on GitHub', () => {
 test('an unreadable record is blocked, never ready', () => {
   const found = at({ record: null, approved: {} });
   assert.deepEqual([found.stage, found.waitsFor], ['BLOCKED', 'user']);
+  assert.match(at({ record: record({ blocked: 'Codex girişi yok.' }) }).why, /^Codex girişi yok\.$/);
+  // Whatever else the gate may find wrong with the item, nobody is told that it will merge.
+  const bare = at({ record: { ...record(), state: EMPTY } });
+  assert.deepEqual([bare.stage, bare.waitsFor], ['BLOCKED', 'user']);
 });
 
 test('what needs work comes before what only takes time', () => {
@@ -70,6 +76,22 @@ test('a merge that the gate leaves to the user says so', () => {
   assert.equal(at({}, { notes: rounds, unresolvedThreads: 1 }).waitsFor, 'user');
   assert.equal(at({}, { notes: rounds }).waitsFor, 'user');
   assert.equal(at({}, { notes: rounds.slice(1) }).waitsFor, 'github');
+});
+
+test('what the gate asks of the work item is work for the orchestrator', () => {
+  const found = (patch, pull) => { const { stage, waitsFor, next } = at(patch, pull); return [stage, waitsFor, next]; };
+  assert.deepEqual(found({}, { linked: false }), ['PR_OPEN', 'orchestrator', 'aw pr 12']);
+  assert.deepEqual(found({}, { documents: { ...TEXTS, design: 'x' } }), ['PR_OPEN', 'orchestrator', 'aw start 12']);
+  // Before the user is asked to merge a file that sets the rules.
+  assert.deepEqual(found({}, { documents: { ...TEXTS, requirements: null }, files: ['AGENTS.md'] }), ['PR_OPEN', 'orchestrator', 'aw start 12']);
+  const texts = documents(12, { docs: 'yes' });
+  const owed = { record: record({}, texts) };
+  const [stage, waitsFor, next] = found(owed, { documents: texts });
+  assert.deepEqual([stage, waitsFor], ['DOCUMENTING', 'orchestrator']);
+  assert.match(next, /documentation.*aw debt 12/);
+  for (const [patch, pull] of [[{}, { files: ['docs/x.md'] }], [{ debt: true }, {}]]) assert.equal(at({ ...owed, ...patch }, { documents: texts, ...pull }).waitsFor, 'github');
+  // What only takes time comes first: nothing is lost by writing it while the checks run, but one message is enough.
+  assert.equal(at(owed, { documents: texts, checks: [] }).stage, 'CI_VALIDATION');
 });
 
 test('a closed pull request asks the user', () => assert.deepEqual([at({}, { state: 'closed' }).stage, at({}, { state: 'closed' }).waitsFor], ['BLOCKED', 'user']));

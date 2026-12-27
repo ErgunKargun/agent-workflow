@@ -126,6 +126,29 @@ test('the facts hold what the stage needs', async (t) => {
   assert.equal(work.git('status', '--porcelain'), '');
 });
 
+test('the facts say what the gate asks of the work item', async (t) => {
+  const { github, origin, project: p } = project(t);
+  const texts = documents(1, { docs: 'yes' });
+  const debt = { number: 5, state: 'open', user: { login: 'github-actions[bot]' }, title: 'x', labels: [{ name: 'docs-debt' }], body: 'Work item: #1\r\n' };
+  const works = [item(1, { ...texts, approved: ['requirements', 'design'], record: { branch: 'feature/x' } }), item(2)];
+  const pull = { number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master', body: 'Work item: #1\n\nÖzet' };
+  origin.git('switch', '-q', '-c', 'feature/x');
+  origin.put('.agentic/work/1/design.md', texts.design);
+  origin.commit('design');
+  const facts = async (issues = [], change = {}) => {
+    github.change({ issues: [...works, ...issues], pulls: [{ ...pull, ...change }] });
+    return readFacts(p, await readWork(p, 1));
+  };
+  const first = await facts();
+  assert.deepEqual([first.pull.linked, first.pull.documents, first.debt], [true, { requirements: null, design: texts.design }, false]);
+  assert.ok(first.missing.includes('documentation'));
+  // What is written down as missing no longer holds the pull request up.
+  const owed = await facts([debt]);
+  assert.deepEqual([owed.debt, owed.missing], [true, ['coder', 'tester']]);
+  for (const other of [{ ...debt, body: 'Work item: #2' }, { ...debt, state: 'closed' }, { ...debt, labels: [{ name: 'defect' }] }]) assert.equal((await facts([other])).debt, false);
+  for (const body of ['Work item: #10', 'see Work item: #1', null]) assert.equal((await facts([], { body })).pull.linked, false, body);
+});
+
 test('a role whose tries are used up is named', async (t) => {
   const { github, project: p } = project(t);
   const runs = [1, 2, 3].map((startedAt) => ({ id: `r${startedAt}`, role: 'coder', startedAt, minutes: 1, failed: true }));

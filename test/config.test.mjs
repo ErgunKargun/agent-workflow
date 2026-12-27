@@ -39,6 +39,19 @@ test('the environment section applies only there, but its mistakes show everywhe
   assert.equal(errors({ cloud: { agents: { coder: { effort: 'huge' } } } }, 'local').length, 1);
 });
 
+test('the settings of the workflows on GitHub cannot differ by environment', () => {
+  const { checks, security, release } = settings().config;
+  assert.deepEqual({ checks, security, release }, { checks: ['check', 'security', 'acceptance'], security: { blockAt: 'high' }, release: { enabled: true, production: false, rollback: 'docs/rollback.md' } });
+  assert.deepEqual(settings({ security: { blockAt: 'low' }, release: { enabled: false } }).config.release, { enabled: false, production: false, rollback: 'docs/rollback.md' });
+  for (const section of ['local', 'cloud']) {
+    for (const [key, value] of Object.entries({ checks: ['check'], security: { blockAt: 'low' }, release: { enabled: false } })) {
+      const found = errors({ [section]: { [key]: value } });
+      assert.equal(found.length, 1, `${section}.${key}`);
+      assert.match(found[0], new RegExp(`^${section}\\.${key}: `));
+    }
+  }
+});
+
 test('names every wrong field instead of guessing', () => {
   const wrong = (project, ...expected) => {
     const found = errors(project);
@@ -48,10 +61,17 @@ test('names every wrong field instead of guessing', () => {
   wrong({ version: 2 }, 'version');
   wrong({ version: undefined }, 'version');
   wrong({ agents: { coder: { efort: 'low' } } }, 'agents.coder.efort');
+  wrong({ agents: { coder: { efort: 'low' } } }, 'böyle bir ayar yok');
   wrong({ agents: { sre: { model: 'claude-opus-5-6' } } }, 'agents.sre');
   wrong({ colour: 'red' }, 'colour');
   for (const checks of [[], 'check', [''], null]) wrong({ checks }, 'checks');
   wrong(JSON.parse('{ "__proto__": { "checks": [] } }'), '__proto__');
+  wrong({ security: { blockAt: 'severe' } }, 'security.blockAt');
+  wrong({ security: 'high' }, 'security');
+  wrong({ security: { block: 'high' } }, 'security.block');
+  wrong({ release: { enabled: 'yes', production: 1 } }, 'release.enabled', 'release.production');
+  for (const rollback of ['', '/etc/x.md', '../x.md', 'docs/../../x.md', 5]) wrong({ release: { rollback } }, 'release.rollback');
+  wrong({ release: { enabled: false, production: true } }, 'release.production');
   // An alias moves to a newer model on its own, which would be a silent change.
   wrong({ agents: { coder: { model: 'opus' } } }, 'agents.coder.model');
   wrong({ agents: { coder: { model: 'gpt-6.3-astra' } } }, 'agents.coder.model');

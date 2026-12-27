@@ -65,6 +65,7 @@ test('set changes the settings of this session only and at once', (t) => {
   assert.equal(effort('coder'), 'low');
   assert.equal(existsSync(join(home, 'tree', '.claude')), false);
   assert.match(aw('config set agents.orchestrator.effort high').text, /\/effort high/);
+  assert.match(aw('config set security.blockAt medium').text, /kapı ve denetimler oturumun ayarını bilmez\. security\.blockAt orada/);
   assert.match(aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: '' }).text, /oturumuna bağlıdır/);
 });
 

@@ -32,7 +32,7 @@ function answer(hub, method, path, data) {
 
   if (path === 'user') return { login: hub.login };
   if (path === 'graphql') return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: (hub.threads ?? []).map((isResolved) => ({ isResolved })) } } } } };
-  if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => i.state === data.state && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase())));
+  if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => i.state === data.state && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase()) && (!data.labels || i.labels?.some(({ name }) => name === data.labels))));
   if (does('GET', 'issues/\\d+')) return hub.pulls.some((p) => p.number === Number(number)) ? { ...issue(one(hub.pulls, number)), pull_request: {}, user: { login: hub.login } } : issue(one(hub.issues, number));
   if (does('POST', 'issues')) {
     hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data });
@@ -55,6 +55,11 @@ function answer(hub, method, path, data) {
   if (does('GET', 'commits/\\w+/status')) return { statuses: hub.statuses ?? [] };
   if (does('GET', 'actions/runs')) return { workflow_runs: page((hub.runs ?? []).map(({ jobs, ...run }) => run)) };
   if (does('GET', 'actions/runs/\\d+/jobs')) return { jobs: page(one(hub.runs.map((r) => ({ ...r, number: r.id })), part).jobs) };
+  if (does('GET', 'contents/.+')) {
+    const { status, stdout } = spawnSync('git', ['-C', hub.origin, 'show', `${data.ref}:${way.slice(1).join('/')}`]);
+    if (status !== 0) throw new Refusal(404);
+    return { encoding: 'base64', content: stdout.toString('base64').replace(/.{60}/g, '$&\n') };
+  }
   if (does('GET', 'git/matching-refs/heads/.+')) return git(hub, 'for-each-ref', '--format=%(refname)', `refs/heads/${way.slice(3).join('/')}*`).split('\n').filter(Boolean).map((ref) => ({ ref }));
   throw new Refusal(404);
 }

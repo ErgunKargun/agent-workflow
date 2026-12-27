@@ -8,7 +8,7 @@ inputs:
     description: Login of the reviewing agent.
     default: chatgpt-codex-connector[bot]
   required-check:
-    description: Name of the CI job that must pass.
+    description: Names of the CI jobs that must pass, separated by commas. In a project with .agentic/config.json its "checks" count instead.
     default: check
   max-rounds:
     description: Reviews without a clean result before a person is asked.
