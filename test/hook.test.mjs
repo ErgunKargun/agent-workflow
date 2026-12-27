@@ -215,7 +215,11 @@ test('a push follows the settings that Git has in this project', (t) => {
   assert.equal(push('git push'), undefined);
   work.git('config', 'push.default', 'upstream');
   for (const command of ['git push', 'git push origin feature']) assert.equal(push(command), 'deny', command);
-  assert.equal(push('git push -u origin HEAD:refs/heads/feature'), undefined);
+  assert.equal(push('git push --no-follow-tags -u origin HEAD:refs/heads/feature'), undefined);
+  work.git('config', '--unset', 'push.default');
+  assert.equal(push('git push'), undefined);
+  work.git('config', 'alias.p', 'push origin master');
+  assert.equal(push('git p'), 'deny');
 });
 
 test('a damaged record is made anew instead of switching the rules off', (t) => {
@@ -269,7 +273,7 @@ test('the settings of another session do not hide who writes', (t) => {
   change('s1', { coder: { write: [], timeoutMinutes: 5 } });
   assert.equal(reads('s1'), null);
   const [{ write, until, startedAt }] = runs();
-  assert.deepEqual([write, until - startedAt], [[], 5 * 60_000]);
+  assert.deepEqual([write, until - startedAt], [[], 15 * 60_000]);
   assert.equal(starts('s2', 'analyst'), undefined);
 });
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { changedSince, snapshot } from '../scripts/changes.mjs';
-import { currentBranch, defaultBranch, fileAt, locate, pushesByName } from '../scripts/git.mjs';
+import { currentBranch, defaultBranch, fileAt, locate, pushSettings } from '../scripts/git.mjs';
 import { folder, workcopy } from './support.mjs';
 
 /** A repository with one commit. */
@@ -131,6 +131,114 @@ test('links and repositories inside the working copy are watched too', { skip: p
   assert.deepEqual(changedSince(root, before, 'master'), { 'b.txt': 'changed', link: 'changed' });
 });
 
+test('what is in a repository inside the working copy counts, not the date of its folder', (t) => {
+  const { root, git } = repository(folder(t));
+  const inner = repository(join(root, 'inner'));
+  const empty = workcopy(join(root, 'without commits'));
+  mkdirSync(empty.root);
+  empty.git('init', '-q');
+  empty.put('x.txt', 'one\n');
+  let before = snapshot(root);
+  const changes = () => { const found = changedSince(root, before, 'master'); before = snapshot(root); return found; };
+  inner.put('a.txt', 'two\n');
+  assert.deepEqual(changes(), { 'inner/': 'changed' });
+  inner.put('a.txt', 'three\n');
+  assert.deepEqual(changes(), { 'inner/': 'changed' });
+  inner.commit('third');
+  assert.deepEqual(changes(), { 'inner/': 'changed' });
+  empty.put('x.txt', 'two\n');
+  assert.deepEqual(changes(), { 'without commits/': 'changed' });
+  assert.deepEqual(changes(), {});
+  // The project can also hold only a link to a commit of it.
+  git('add', 'inner');
+  git('commit', '-q', '-m', 'linked');
+  assert.deepEqual(changes(), { inner: 'new', 'inner/': 'deleted' });
+  git('config', 'diff.ignoreSubmodules', 'all');
+  inner.put('a.txt', 'four\n');
+  assert.deepEqual(changes(), { inner: 'changed' });
+  git('config', '--unset', 'diff.ignoreSubmodules');
+  inner.commit('fourth');
+  assert.deepEqual(changes(), { inner: 'changed' });
+  git('commit', '-q', '-a', '-m', 'linked anew');
+  assert.deepEqual(changes(), {});
+  inner.put('a.txt', 'five\n');
+  inner.commit('fifth');
+  git('commit', '-q', '-a', '-m', 'both at once');
+  assert.deepEqual(changes(), { inner: 'changed' });
+  // One that is damaged proves nothing, whether the project knows it or not.
+  before = snapshot(root);
+  for (const { root: damaged } of [empty, inner]) {
+    writeFileSync(join(damaged, '.git', 'index'), 'broken');
+    assert.equal(changedSince(root, before, 'master'), null, damaged);
+    rmSync(join(damaged, '.git', 'index'));
+  }
+});
+
+test('a folder that took the place of a file', (t) => {
+  const { root, git, put, commit } = repository(folder(t));
+  const before = snapshot(root);
+  rmSync(join(root, 'a.txt'));
+  put('a.txt/inside.js', 'one\n');
+  assert.deepEqual(changedSince(root, before, 'master'), { 'a.txt': 'deleted', 'a.txt/inside.js': 'new' });
+  commit('replaced');
+  assert.deepEqual(changedSince(root, before, 'master'), { 'a.txt': 'deleted', 'a.txt/inside.js': 'new' });
+  const after = snapshot(root);
+  git('reset', '-q', '--hard', before.head);
+  assert.deepEqual(changedSince(root, after, 'master'), { 'a.txt': 'new', 'a.txt/inside.js': 'deleted' });
+  // The folder can also come from the default branch, whose commits do not count. The lost file does.
+  git('switch', '-q', '-c', 'incoming');
+  put('notes/x.md', 'x');
+  commit('notes');
+  git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+  git('switch', '-q', 'master');
+  put('notes', 'mine');
+  const mine = snapshot(root);
+  rmSync(join(root, 'notes'));
+  git('merge', '-q', '--ff-only', 'origin/master');
+  assert.deepEqual(changedSince(root, mine, 'master'), { notes: 'deleted' });
+});
+
+test('another working copy of the project inside this one is judged by its own runs', (t) => {
+  const { root, git } = repository(folder(t));
+  git('worktree', 'add', '-q', '-b', 'other', join(root, 'copies', 'other'));
+  const before = snapshot(root);
+  writeFileSync(join(root, 'copies', 'other', 'a.txt'), 'two\n');
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+});
+
+test('whether a file can be run and odd names are part of a change', { skip: process.platform === 'win32' && 'Windows knows neither' }, (t) => {
+  const { root, git, put, commit } = repository(folder(t));
+  const odd = ['"quoted".txt', 'two\nlines.txt', ':(glob)*.txt'];
+  for (const name of odd) put(name, 'one\n');
+  let before = snapshot(root);
+  for (const name of odd) put(name, 'two\n');
+  chmodSync(join(root, 'a.txt'), 0o755);
+  const changed = Object.fromEntries(odd.map((name) => [name, 'changed']));
+  assert.deepEqual(changedSince(root, before, 'master'), { ...changed, 'a.txt': 'changed' });
+  symlinkSync('a.txt', join(root, 'link'));
+  before = snapshot(root);
+  commit('as they were');
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+  // Where the file system knows no such mark, Git says so and it says nothing.
+  git('config', 'core.fileMode', 'false');
+  before = snapshot(root);
+  chmodSync(join(root, 'a.txt'), 0o644);
+  put('b.txt', 'two\n');
+  chmodSync(join(root, 'b.txt'), 0o755);
+  assert.deepEqual(changedSince(root, before, 'master'), { 'b.txt': 'changed' });
+  before = snapshot(root);
+  commit('b');
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+  // A commit can have the mark all the same.
+  git('update-index', '--chmod=+x', 'b.txt');
+  git('commit', '-q', '-m', 'marked');
+  before = snapshot(root);
+  put('b.txt', 'three\n');
+  commit('wrong');
+  put('b.txt', 'two\n');
+  assert.deepEqual(changedSince(root, before, 'master'), {});
+});
+
 test('a history that cannot be read is no proof that nothing changed', (t) => {
   const { root } = repository(folder(t));
   assert.equal(changedSince(root, { ...snapshot(root), head: 'f'.repeat(40) }, 'master'), null);
@@ -164,32 +272,38 @@ test('finds the working copy, its shared data and its branch, also in a worktree
   assert.equal(locate(join(home, 'missing')), null);
 });
 
-test('knows whether Git pushes a branch to the one of the same name', (t) => {
+test('knows whether the settings of Git send a push to another branch or tags along with it', (t) => {
   const home = folder(t);
   const { root, git } = repository(join(home, 'work'));
   git('init', '-q', '--bare', '-b', 'master', join(home, 'origin'));
   git('remote', 'add', 'origin', join(home, 'origin'));
   git('push', '-q', '-u', 'origin', 'HEAD:refs/heads/master');
   git('switch', '-q', '-c', 'feature', '--track', 'origin/master');
-  /** The branches that a push from here would change, as Git itself says. */
+  git('-c', 'tag.gpgSign=false', 'tag', '-a', 'v1', '-m', 'v1');
+  /** The branches and tags that a push from here would change, as Git itself says. */
   const reached = (...args) => {
     try {
-      return git('push', '--porcelain', '--dry-run', ...args).split('\n').flatMap((line) => /:(refs\/heads\/\S+)/.exec(line)?.[1] ?? []);
+      return git('push', '--porcelain', '--dry-run', ...args).split('\n').flatMap((line) => /:(refs\/\S+)/.exec(line)?.[1] ?? []);
     } catch {
       return [];
     }
   };
   const cases = [[[], true], [['push.default', 'simple'], true], [['push.default', 'current'], true], [['push.default', 'nothing'], true], [['push.default', 'upstream'], false],
-    [['push.default', 'tracking'], false], [['push.default', 'matching'], false], [['remote.origin.push', 'refs/heads/feature:refs/heads/master'], false], [['remote.origin.mirror', 'true'], false]];
+    [['push.default', 'tracking'], false], [['push.default', 'matching'], false], [['remote.origin.push', 'refs/heads/feature:refs/heads/master'], false], [['remote.origin.mirror', 'true'], false],
+    [['push.followTags', 'true'], false], [['push.followTags', 'yes'], false], [['push.followTags', 'false'], true], [['push.followTags', '0'], true]];
   for (const [setting, wanted] of cases) {
     if (setting.length) git('config', ...setting);
-    assert.equal(pushesByName(root), wanted, setting.join(' '));
+    assert.equal(pushSettings(root).plain, wanted, setting.join(' '));
     if (wanted) for (const args of [[], ['origin'], ['origin', 'HEAD'], ['origin', 'feature']]) assert.deepEqual(reached(...args).filter((name) => name !== 'refs/heads/feature'), [], `${setting.join(' ')}: ${args.join(' ')}`);
-    else assert.ok([[], ['origin'], ['origin', 'feature']].some((args) => reached(...args).includes('refs/heads/master')), setting.join(' '));
+    else assert.ok([[], ['origin'], ['origin', 'feature']].some((args) => reached(...args).some((name) => name !== 'refs/heads/feature')), setting.join(' '));
     if (setting.length) git('config', '--unset', setting[0]);
   }
+  writeFileSync(join(root, '.git', 'config'), '[push]\n\tfollowTags\n[alias]\n\tsend = push origin\n[alias "Up Load"]\n\tcommand = !git push\n');
+  const { plain, short } = pushSettings(root);
+  assert.equal(plain, false);
+  assert.deepEqual([short.send, short['Up Load']], ['push origin', '!git push']);
   writeFileSync(join(root, '.git', 'config'), '[broken');
-  assert.equal(pushesByName(root), false);
+  assert.deepEqual(pushSettings(root), { plain: false, short: {} });
 });
 
 test('knows the default branch and reads files from it, not from the working copy', (t) => {

@@ -1,10 +1,11 @@
-/** Stands in for the Codex CLI in tests. FAKE_CODEX holds { login, models, events, exit, stderr, write, hang, record }. */
+/** Stands in for the Codex CLI in tests. FAKE_CODEX holds { login, slow, models, events, exit, stderr, write, hang, record }. */
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const plan = JSON.parse(process.env.FAKE_CODEX);
 const args = process.argv.slice(2);
 if (args[0] === 'login') {
+  if (plan.slow) await new Promise((resolve) => setTimeout(resolve, plan.slow));
   console.error(plan.login ?? 'Logged in using ChatGPT');
   process.exit(plan.login?.startsWith('Not') ? 1 : 0);
 }
