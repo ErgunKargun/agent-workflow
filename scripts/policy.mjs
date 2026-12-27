@@ -16,9 +16,18 @@ const RECORD = 'agent-workflow:state';
 
 const writes = (config, role) => role !== 'orchestrator' && config.agents?.[role]?.write?.length > 0;
 
-/** The writing role that works in a working copy. A run whose session died stops counting when its time is over. */
-export const writerIn = (config, runs, root, now) => runs
-  .filter((run) => run.root === root && !run.endedAt && writes(config, run.role) && now - run.startedAt <= config.agents[run.role].timeoutMinutes * MINUTE)
+/** What a run may write in the project and until when. Its record keeps this, because another session can have other temporary settings. */
+export function limitsOf(config, run) {
+  const { write, timeoutMinutes } = settingsFor(config, run).agents?.[run.role] ?? {};
+  return { write, until: run.startedAt + timeoutMinutes * MINUTE };
+}
+
+/**
+ * The writing role that works in a working copy. A run whose session died stops counting when its time is over. One whose record lacks its limits counts.
+ * So does one that writes into the copy of the portfolio, of which there is only one.
+ */
+export const writerIn = (runs, root, now) => runs
+  .filter((run) => run.root === root && !run.endedAt && (run.portfolio || run.write?.length !== 0) && !(run.until && now > run.until))
   .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
 
 /** Why a role that keeps failing waits for the user, or null. */
@@ -56,7 +65,7 @@ function workProblem({ approval, retries, write }, role, work) {
 /**
  * Whether a role may start, whichever program runs it.
  * @param work what the session works on
- * @param runs roles that were started, with id, role, root, startedAt and endedAt
+ * @param runs roles that were started, with id, role, root, startedAt, endedAt and their limits
  */
 export function checkStart({ config, errors, role, runs, root, now, work }) {
   if (errors.length) return deny(`Ayar geçersiz, bu yüzden hiçbir rol başlamaz:\n- ${errors.join('\n- ')}`);
@@ -66,7 +75,7 @@ export function checkStart({ config, errors, role, runs, root, now, work }) {
   if (!settings.enabled) return deny(`${role} rolü kapalı. Kullanıcı isterse açılır: aw config set agents.${role}.enabled true`);
   const problem = workProblem(settings, role, work);
   if (problem) return deny(problem);
-  const writer = writes(config, role) && writerIn(config, runs, root, now);
+  const writer = writes(config, role) && writerIn(runs, root, now);
   if (writer) return deny(`${writer.role} hâlâ çalışıyor görünüyor (${writer.id}). Aynı kopyada tek rol yazabilir; bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
   return settings.mode === 'manual' ? ask(`${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`) : null;
 }
@@ -106,7 +115,7 @@ export function checkRun({ config, errors, run, runs, model, effort, now }) {
   if (wrong) return wrong;
   if (now - run.startedAt > settings.timeoutMinutes * MINUTE) return `${run.role} rolünün süresi doldu (${settings.timeoutMinutes} dakika).`;
   // Two roles that were started in one breath both passed the check at their start; the first one goes on.
-  const writer = writes(config, run.role) && writerIn(config, runs, run.root, now);
+  const writer = writes(config, run.role) && writerIn(runs, run.root, now);
   return writer && writer.id !== run.id ? `${writer.role} bu kopyada daha önce yazmaya başladı (${writer.id}). ${run.role}, o bitince yeniden başlatılmalı.` : null;
 }
 
@@ -116,10 +125,16 @@ export function settingsFor(config, { role, small, portfolio }) {
   return withValue(config, 'agents.coder.write', portfolio ? [] : config.agents.coder.write.filter((rule) => rule !== '!**/acceptance/**'));
 }
 
+/** Why nobody writes this file, or null. */
+function closed(path) {
+  if (/^\.git(\/|$)/i.test(path)) return 'Git\'in kendi klasörüne yazılamaz.';
+  return /^\.agentic\/config\.json$/i.test(path) ? 'Ayar dosyası elle değişmez. Kullanıcı isterse: aw config set, sonra aw config publish.' : null;
+}
+
 /** Why a role may not write this file, or null. The path is given from the root of the working copy with "/". */
 export function checkWrite({ config, role, path }) {
-  if (/^\.git(\/|$)/i.test(path)) return 'Git\'in kendi klasörüne yazılamaz.';
-  if (/^\.agentic\/config\.json$/i.test(path)) return 'Ayar dosyası elle değişmez. Kullanıcı isterse: aw config set, sonra aw config publish.';
+  const reason = closed(path);
+  if (reason) return reason;
   const rules = config.agents?.[role]?.write ?? [];
   return allowed(rules, path) ? null : `${role} rolü ${path} dosyasını değiştiremez. Yazabildiği yerler: ${rules.join(', ') || 'yok'}.`;
 }
@@ -129,8 +144,9 @@ export function checkWrite({ config, role, path }) {
  * @param paths every file that changed, given from the root of the working copy
  */
 export function checkChanges({ config, run, runs, paths }) {
-  const others = runs.filter((other) => other.id !== run.id && other.root === run.root && (other.endedAt ?? Infinity) >= run.startedAt).map((other) => other.role);
-  return paths.filter((path) => ['orchestrator', run.role, ...others].every((role) => checkWrite({ config, role, path })));
+  const others = runs.filter((other) => other.id !== run.id && other.root === run.root && (other.endedAt ?? Infinity) >= run.startedAt);
+  const rules = [config.agents.orchestrator, run, ...others].map(({ write }) => write ?? []);
+  return paths.filter((path) => closed(path) || !rules.some((list) => allowed(list, path)));
 }
 
 /** Splits arguments into flags with their values and the rest. */
@@ -148,10 +164,10 @@ function split(args, valued) {
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
 
-function gitProblem(args, { role, config, branch, defaultBranch, portfolio }) {
+function gitProblem(args, { role, config, branch, byName, defaultBranch, portfolio }) {
   let i = 0;
-  while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1;
-  const elsewhere = args.slice(0, i).some((arg) => /^(-C$|--(git-dir|work-tree))/.test(arg));
+  while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(args[i]) ? 2 : 1;
+  const elsewhere = args.slice(0, i).some((arg) => /^(-C|-c|--(git-dir|work-tree|namespace|config-env))/.test(arg));
   const [verb, ...rest] = args.slice(i);
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
   if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `${portfolio ? 'Kopyayı' : 'Sayfaları'} iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.`;
@@ -162,10 +178,12 @@ function gitProblem(args, { role, config, branch, defaultBranch, portfolio }) {
   if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
   for (const ref of refs.length ? refs : ['HEAD']) {
     if (ref.startsWith('+') || ref.startsWith(':')) return 'Zorlayarak veya silerek push yapılamaz.';
-    const name = ref.split(':').at(-1).replace(/^refs\/heads\//, '');
-    if (/^refs\/tags\/|^v?\d+(\.\d+)+/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
-    const target = name !== 'HEAD' && name !== '@' ? name : elsewhere ? null : branch;
-    if (!target || /[$*]/.test(target)) return 'Hangi dala push yapıldığı anlaşılmıyor. Dal adını açık yaz: git push -u origin <dal>';
+    const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
+    if (ref === 'tag' || /^(refs\/)?tags\/|^v?\d+(\.\d+)+|^v\d+$/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
+    // Where a push without a target goes is a matter of Git's settings; even `git push origin feature` can change the default branch.
+    const known = ref.includes(':') || (byName && !elsewhere);
+    const target = name !== 'HEAD' && name !== '@' ? name : branch;
+    if (!known || !target || /[$*]/.test(target)) return 'Hangi dala push yapıldığı kesin değil. Hedefi açık yaz: git push -u origin HEAD:refs/heads/<dal>';
     if (['master', 'main', defaultBranch].includes(target)) return `${target} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
   }
   return null;
@@ -300,18 +318,23 @@ const UNREADABLE = new RegExp(`\\b(git\\s+push|gh|codex|claude|mint(lify)?|aw(\\
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".
  * @param branch the branch that is checked out, or null when unknown
+ * @param byName whether Git sends a branch to the one of the same name when a push does not say where to
  * @param portfolio the copy of the portfolio the role works in, if it does
  */
-export function checkCommand({ config, role, text, branch, defaultBranch, portfolio }) {
+export function checkCommand({ config, role, text, branch, byName, defaultBranch, portfolio }) {
   const list = commands(text);
   if (!list) return UNREADABLE.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
-  let current = branch;
+  // Such a variable can lead Git to another repository or to other settings.
+  let here = /\bGIT_\w+\+?=/.test(text) ? { branch: null, byName: false } : { branch, byName };
   for (const { argv } of list) {
-    const result = problem(argv, { config, role, branch: current, defaultBranch, portfolio });
+    const result = problem(argv, { config, role, ...here, defaultBranch, portfolio });
     if (result?.reason) found.push(result);
-    // From here on another branch or another repository may be checked out.
-    if (/^(cd|pushd|popd|set-location)$/.test(argv[0]) || (argv[0] === 'git' && argv.some((arg) => arg === 'checkout' || arg === 'switch'))) current = null;
+    // From here on another repository, another branch or other settings may count.
+    const git = (...verbs) => argv[0] === 'git' && argv.some((arg) => verbs.includes(arg));
+    if (/^(cd|pushd|popd|set-location)$/.test(argv[0])) here = { branch: null, byName: false };
+    if (git('checkout', 'switch')) here.branch = null;
+    if (git('config', 'remote')) here.byName = false;
   }
   return found.find((p) => p.decision === 'deny') ?? found[0] ?? null;
 }

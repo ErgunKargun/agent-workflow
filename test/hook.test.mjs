@@ -78,6 +78,35 @@ test('a default branch that cannot be read stops every role', (t) => {
   assert.match(start('analyst').permissionDecisionReason, /okunamadı/);
 });
 
+test('a project that was known stays one when its settings can no longer be read', (t) => {
+  const { work, hook, start, uses } = hooked(t);
+  const address = work.git('config', 'remote.origin.url').trim();
+  const push = () => uses('coder', 'Bash', { command: 'git push origin master' })?.permissionDecision;
+  hook('SessionStart', { source: 'startup' });
+  // Without the file here and without the branch it comes from nobody can tell what counts.
+  rmSync(join(work.root, CONFIG));
+  work.git('update-ref', '-d', 'refs/remotes/origin/master');
+  for (const change of [() => {}, () => work.git('remote', 'remove', 'origin'), () => work.put(CONFIG, '{ "version": 1, "agents": { "refactor": { "enabled": true } } }')]) {
+    change();
+    for (const session of ['s1', 's2']) hook('UserPromptSubmit', { prompt: 'x' }, { session });
+    assert.match(start('analyst').permissionDecisionReason, /okunamadı/);
+    assert.equal(push(), 'deny');
+  }
+  work.git('remote', 'add', 'origin', address);
+  work.git('fetch', '-q', 'origin');
+  hook('UserPromptSubmit', { prompt: 'x' });
+  assert.equal(start('analyst'), undefined);
+  assert.match(start('refactor').permissionDecisionReason, /kapalı/);
+});
+
+test('a project that nobody has seen with settings is left alone, whatever can be read of it', (t) => {
+  const { work, hook, start } = hooked(t, null);
+  work.git('update-ref', '-d', 'refs/remotes/origin/master');
+  work.git('remote', 'set-url', 'origin', join(work.root, 'gone'));
+  assert.equal(hook('SessionStart', { source: 'startup' }), null);
+  assert.equal(start('general-purpose'), undefined);
+});
+
 test('starts a role only as the settings say', (t) => {
   const { hook, start, agentFile } = hooked(t);
   hook('SessionStart', { source: 'startup' });
@@ -178,6 +207,17 @@ test('commands of the main session and of roles are checked', (t) => {
   assert.equal(uses('coder', 'Bash', { command: 'npm test && git push -u origin HEAD' }), undefined);
 });
 
+test('a push follows the settings that Git has in this project', (t) => {
+  const { work, hook, uses } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  work.git('switch', '-q', '-c', 'feature', '--track', 'origin/master');
+  const push = (command) => uses('coder', 'Bash', { command })?.permissionDecision;
+  assert.equal(push('git push'), undefined);
+  work.git('config', 'push.default', 'upstream');
+  for (const command of ['git push', 'git push origin feature']) assert.equal(push(command), 'deny', command);
+  assert.equal(push('git push -u origin HEAD:refs/heads/feature'), undefined);
+});
+
 test('a damaged record is made anew instead of switching the rules off', (t) => {
   const { work, hook, start } = hooked(t);
   hook('SessionStart', { source: 'startup' });
@@ -212,6 +252,25 @@ test('temporary settings belong to one session', (t) => {
   assert.equal(effort(), 'max');
   assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Bu oturumun geçici ayarı: agents\.coder\.effort = "max"/);
   assert.doesNotMatch(contextOf(hook('SessionStart', { source: 'clear' }, { session: 's3' })), /geçici ayar/);
+});
+
+test('the settings of another session do not hide who writes', (t) => {
+  const { work, hook, role, runs } = hooked(t);
+  const place = { common: join(work.root, '.git') };
+  for (const session of ['s1', 's2']) hook('SessionStart', { source: 'startup' }, { session });
+  const change = (session, agents) => saveSession(place, { ...readSession(place, session), overrides: { agents } });
+  const starts = (session, type) => hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: type, prompt: 'x' } }, { session })?.hookSpecificOutput;
+  const reads = (session) => hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: {} }, { session });
+  hook('SubagentStart', role('coder'));
+  change('s2', { coder: { write: [], timeoutMinutes: 1 } });
+  hook('UserPromptSubmit', { prompt: 'x' }, { session: 's2' });
+  assert.match(starts('s2', 'analyst').permissionDecisionReason, /coder.*id-coder/);
+  // What counts are the settings of the session the role works for, also when they change on the way.
+  change('s1', { coder: { write: [], timeoutMinutes: 5 } });
+  assert.equal(reads('s1'), null);
+  const [{ write, until, startedAt }] = runs();
+  assert.deepEqual([write, until - startedAt], [[], 5 * 60_000]);
+  assert.equal(starts('s2', 'analyst'), undefined);
 });
 
 test('removing the settings from the default branch switches everything off', (t) => {
