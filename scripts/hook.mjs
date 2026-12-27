@@ -8,7 +8,7 @@ import { instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
 import { showCard, takeAnswer } from './cards.mjs';
 import { defaults, ROLES, values } from './config.mjs';
-import { currentBranch, locate, pushesByName } from './git.mjs';
+import { currentBranch, locate, pushSettings } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, settingsFor, writtenFiles } from './policy.mjs';
 import { focusOf, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
@@ -223,7 +223,7 @@ const handlers = {
       if (reason) return deny(reason);
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
-    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), byName: /\bpush\b/.test(text) && pushesByName(place.root), defaultBranch: project.defaultBranch, portfolio: run?.portfolio });
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch, portfolio: run?.portfolio });
     if (decision) return decide(decision);
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);

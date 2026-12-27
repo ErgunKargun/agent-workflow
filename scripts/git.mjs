@@ -53,11 +53,25 @@ export function currentBranch({ gitDir }) {
   }
 }
 
-/** Whether Git sends a branch to the one of the same name when a push does not say where to. Settings that cannot be read are no yes. */
-export function pushesByName(root) {
-  const entries = git(root, ['config', '--list', '-z'])?.split('\0').map((entry) => entry.split('\n'));
-  if (!entries || entries.some(([key]) => /^remote\..+\.(push|mirror)$/.test(key))) return false;
-  return ['simple', 'current', 'nothing'].includes(entries.findLast(([key]) => key === 'push.default')?.[1] ?? 'simple');
+/** Keeps Git's settings from sending tags or the repositories inside this one along with a push. */
+export const ONLY_THIS = ['--no-follow-tags', '--no-recurse-submodules'];
+
+/**
+ * What Git's settings make of a push.
+ * @returns {{ plain: boolean, short: Record<string, string> }} `plain` when a branch only goes to the one of the same name and nothing goes with it,
+ *   which settings that cannot be read do not show; `short` has the short names for commands
+ */
+export function pushSettings(root) {
+  const entries = (git(root, ['config', '--list', '-z']) ?? '').split('\0').filter(Boolean).map((entry) => /^([^\n]*)(?:\n([^]*))?$/.exec(entry).slice(1));
+  // A name without a value means yes.
+  const setting = (name, unset) => { const [, value = 'true'] = entries.findLast(([key]) => key === name) ?? ['', unset]; return value.toLowerCase(); };
+  const off = (name) => ['false', 'no', 'off', '0', ''].includes(setting(name, 'false'));
+  return {
+    plain: entries.length > 0 && !entries.some(([key]) => /^remote\..+\.(push|mirror)$/.test(key))
+      && ['simple', 'current', 'nothing'].includes(setting('push.default', 'simple'))
+      && off('push.followtags') && off('submodule.recurse') && (off('push.recursesubmodules') || setting('push.recursesubmodules') === 'check'),
+    short: Object.fromEntries(entries.flatMap(([key, value = '']) => { const name = /^alias\.(.+?)(\.command)?$/.exec(key)?.[1]; return name ? [[name, value]] : []; })),
+  };
 }
 
 /**
