@@ -99,7 +99,7 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 
 **PR açıklaması.** İstediğin yedi başlığı taşır: özet, gereksinim numaraları, teknik değişiklik, yapılan testler, bilinen riskler, bozucu değişiklikler, doküman etkisi.
 
-**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü kartla sorar, depoyu açar ve sistemi kurar. Yetkisi yetmezse adı doldurulmuş GitHub formunun bağlantısını verir. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
+**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü sorar, onayınla boş bir depo açar. Yetkisi yetmezse adı doldurulmuş GitHub formunun bağlantısını verir; bulutta formu her zaman sen doldurursun. Sistem orada açtığın yeni bir oturumda kurulur, çünkü bir oturum başladığı projenin kurallarıyla çalışır. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
 
 ## 4. Parçalar
 
@@ -411,28 +411,28 @@ Portföyü açık olan projede sürüm çıkınca coder, `ergunkargun.github.io`
 
 - Projelerin bugün ayrı sayfası yok. Sayfa düzeni o depoda normal bir iş olarak tasarlanır ve onayına gelir. Sitenin Türkçe ve İngilizce yapısı ile var olan adresleri korunur.
 - Sayfada istediğin alanlar bulunur: açıklama, çözdüğü sorun, özellikler, mimari, teknoloji, ekran görüntüsü, bağlantılar, sürüm, sınırlar. Gerçek ekran görüntüsü yoksa o alan çıkmaz.
-- Hata olursa sürüm geçerli kalır. Proje deposunda `portfolio` etiketli Issue açılır ve `aw resume` onu yeniden dener.
+- Hata olursa sürüm geçerli kalır. Proje deposundaki `portfolio` etiketli Issue açık kalır ve `aw portfolio` güncellemeyi kaldığı yerden sürdürür. Sürümün portföyde görünmesini istemezsen `aw portfolio skip` kaydı kapatır.
 
 ### Refactor
 
-Kapalı gelir. "Refactor agent'ı aktif et", "haftalık çalışsın" ve "durdur" cümleleri ayarı değiştirir ve claude.ai'deki zamanlanmış görevi oluşturur ya da kaldırır. Haftalık, aylık veya yalnızca istek üzerine çalışabilir. Görev bulutta çalıştığı için bilgisayarının açık olması gerekmez. Her çalışmada önce `master`'daki ayara bakar, kapalıysa hiçbir şey yapmadan çıkar.
+Kapalı gelir. "Refactor agent'ı aktif et", "haftalık çalışsın" ve "durdur" cümleleri ayarı değiştirir ve claude.ai'deki zamanlanmış görevi oluşturur ya da duraklatır. Duraklatılan görevin geçmişi kalır, istersen silinir. Görevin modelini ve eforunu, bulut oturumundan kurulduysa deposunu da, sayfasında bir kez sen seçersin. Rol haftalık, aylık veya yalnızca istek üzerine çalışabilir. Görev bulutta çalıştığı için bilgisayarının açık olması gerekmez. Her çalışmada önce `master`'daki ayara bakar, kapalıysa hiçbir şey yapmadan çıkar.
 
 Refactor davranışı değiştirmez, özellik işiyle karışmaz, tek konuyu ayrı dalda ve PR'da ele alır. Testler, inceleme ve CI aynen uygulanır.
 
 ## 11. Beceriler
 
-Kayıt `skills.json` dosyasında tutulur: ad, kaynak, sabit commit, açık mı, hangi rollerde, ne zaman, kurulum ve güvenlik incelemesi durumu. Bir beceriyi açmadan önce kaynağını okurum ve sonucu kayda yazarım.
+Kayıt `skills.json` dosyasında tutulur: ad, kaynak, sabit commit, açık mı, hangi rollerde, ne zaman, kurulum ve güvenlik incelemesi durumu. Bir beceri ancak kaynağı okunup sonucu kayda yazıldıktan sonra açılabilir. Sonuçlar [Beceriler](../beceriler.md) sayfasında.
 
 Beceriler bu deponun marketplace dosyasından, sabit commit ile ve **yalnızca beceri klasörü** alınarak kurulur. Üçüncü taraf eklentilerin kancaları gelmez. Bunu `ponytail` ile denedim: bir beceri kuruldu, kanca kurulmadı.
 
 | Beceri | Rol | İlk durum |
 |---|---|---|
 | superpowers 7.1.0 | orchestrator, coder, tester | Açık, zaten kurulu |
-| cloudflare/security-audit-skill | security | İnceleme sonrası açılır |
-| ponytail | coder, refactor | İnceleme sonrası açılır |
-| mattpocock/skills: `domain-modeling`, `codebase-design` | analyst, designer | İnceleme sonrası açılır |
-| archify (eklentisi aynı proje) | designer | İnceleme sonrası, diyagram gereken işte |
-| impeccable | coder | İnceleme sonrası, arayüz işinde |
+| cloudflare/security-audit-skill | security | Açık, yalnızca tek değişiklik incelemesi |
+| ponytail | coder, refactor | Açık |
+| mattpocock/skills: `domain-modeling`, `codebase-design` | analyst, designer | Açık |
+| archify (eklentisi aynı proje) | designer | Kapalı; tasarım belgesine Mermaid yetiyor, beceri ise dış sitelere bağlanıyor |
+| impeccable | coder | Açık, arayüz işinde. İndirdiği programı kanca durdurur |
 | planetscale/database-skills | designer, coder | Kapalı; veritabanı olan projede açılır |
 | taste-skill, ui-ux-pro-max | coder | Kapalı; `impeccable` ile örtüşüyor |
 | andrej-karpathy-skills | | Kurulmaz; `ponytail` ile örtüşüyor |

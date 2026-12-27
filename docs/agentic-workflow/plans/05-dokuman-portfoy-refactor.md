@@ -23,6 +23,7 @@
 - Göreli `kurulum.md` bağlantısı hem GitHub'da hem Mintlify'da çalışıyor.
 - Bulut oturumu, deponun ayarında yazan marketplace'leri yüklemiyor. Eklentiler claude.ai'de hesaba eklenir.
 - Zamanlanmış görevin modeli ve eforu claude.ai'deki sayfasından seçiliyor. Kancanın model kuralı bu yüzden gevşemez.
+- Bulut oturumundaki araç görevi depo olmadan kuruyor. Depoyu da görevin sayfasında kullanıcı ekler; beceri bunu söyler.
 
 ## Genel kısıtlar
 
@@ -42,6 +43,8 @@
 5. Portföy işindeki coder projenin kendi dosyalarını değiştirebilir. Reddedilmeli, kabuktan yaptıysa sonunda bulunmalı. (Görev 4)
 6. Portföy deposu okunamadığında işin aşaması yine görünmeli. (Görev 4)
 7. Haftalık çalışma, önceki refactor PR'ı hâlâ açıkken başlayabilir. İkincisi açılmamalı. (Görev 5)
+8. Bir rol yazarken aynı kopyadaki ikinci oturum dalı değiştirebilir; rolün commit'leri yanlış dala düşerdi. Dal değişmemeli. (Görev 5)
+9. Codex'e geçirilen yazan rol commit edemez. Yazdıkları kaybolmamalı, başkasının dosyası da karışmamalı. (Görev 7)
 
 ## Görev 1: beceri kaydı
 
@@ -106,18 +109,19 @@
 
 ## Görev 5: refactor
 
-**Dosyalar:** `scripts/refactor.mjs`, `scripts/flow.mjs`, `scripts/policy.mjs`, `scripts/approval.mjs`, `scripts/items.mjs`, `skills/refactor/SKILL.md`, `roles/orchestrator.md`; testleri
+**Dosyalar:** `scripts/refactor.mjs`, `scripts/branches.mjs`, `scripts/pulls.mjs`, `scripts/extras.mjs`, `scripts/flow.mjs`, `scripts/policy.mjs`, `scripts/approval.mjs`, `scripts/items.mjs`, `skills/refactor/SKILL.md`, `roles/orchestrator.md`, `roles/refactor.md`; testleri
 
 **Arayüz:**
 
-- `aw refactor start [dal] [--scheduled]`: rol açıksa ve çalışma kopyası temizse güncel daldan yeni dal açar. Bulutta dalın adı `claude/refactor-<gün>`, bilgisayarda `refactor/<gün>`. Açık refactor PR'ı varsa yenisi başlamaz: orada düzeltilecek bir şey varsa onun dalına geçer, yoksa durur. `--scheduled` ile yalnızca ayar `scheduled` ise başlar.
+- `aw refactor start [dal] [--scheduled]`: rol açıksa ve çalışma kopyası temizse güncel daldan yeni dal açar. Bulutta dalın adı `claude/refactor-<gün>`, bilgisayarda `refactor/<gün>`. Açık refactor PR'ı varsa yenisi başlamaz, onun dalına geçilir. `--scheduled` ile yalnızca ayar `scheduled` ise başlar; açık PR sıradaki adımı GitHub'dan veya kullanıcıdan bekliyorsa durur.
 - `aw refactor pr <başlık>`: dalı gönderir, incelemeye açık PR'ı açar veya günceller. PR'ın iş kaydı yoktur; kapı onu bu yüzden sana bırakır.
 - `aw refactor wait`: sıra GitHub'dan çıkana kadar bekler. `aw refactor`: rolün durumunu ve açık PR'ı gösterir.
-- Refactor rolü yalnızca bu komutun açtığı dalda başlar.
+- Refactor rolü yalnızca bu komutun açtığı dalda başlar. Bir iş üzerinde olmadığı için deneme sınırını bu bilgisayardaki kayıtlar sayar; sınırı `aw retry refactor` kaldırır.
+- `requireIdle(project)` (`branches.mjs`): kopyada bir rol yazarken dalı değiştiren her komut durur.
 - Beceri, üç cümlenin ("aktif et", "haftalık çalışsın", "durdur") hangi ayarı ve zamanlanmış görevi değiştireceğini anlatır. Görevin adı `agent-workflow refactor: <sahip>/<depo>` olduğu için ikinci kez oluşturulmaz. Durdurmak görevi duraklatır, geçmişi kalır.
 
-- [ ] Testler: `nothing starts while the role is off`, `a refactoring gets a branch of its own`, `an open refactoring holds up the next one`, `the role works only on that branch`, `its pull request names no work item`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `nothing starts while the role is off`, `a refactoring gets a branch of its own`, `an open refactoring holds up the next one`, `the role works only on that branch`, `its pull request names no work item, so the merge is up to the user`, `a refactoring that was broken off goes on where it was`, `a role that keeps failing waits for the user, also without an item`, `the branch never changes under a role that is still writing`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 6: yeni depo
 
@@ -125,16 +129,29 @@ Tasarımın 3. bölümünde yazıyor, önceki planlarda atlanmış.
 
 **Dosyalar:** `scripts/policy.mjs`, `skills/setup/SKILL.md`, `roles/orchestrator.md`, `docs/kurulum.md`, `docs/kullanim.md`; testleri
 
-- Depo açan komutu yalnızca orchestrator çalıştırır; kanca her seferinde adı ve görünürlüğü göstererek sana sorar.
+- Depo açan komutu yalnızca orchestrator çalıştırır; kanca her seferinde adı ve görünürlüğü göstererek sana sorar. İkisinden biri komutta açık yazmıyorsa komut çalışmaz.
+- Yeni depo boş açılır, bu projenin dosyaları oraya gitmez. Sistem orada yeni bir oturumda kurulur.
 - Yetki yetmezse beceri, adı doldurulmuş GitHub formunun bağlantısını verdirir. Bulutta bu işin kendi aracı vardır.
 
-- [ ] Testler: `a new repository is made only after the user agreed`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a new repository is made only after the user agreed to its name and to who can see it`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 7: metinler ve kanıt
 
-- [ ] Orchestrator talimatı, `setup` becerisi, tasarım ve bütün testler son hâliyle uyumlu.
-- [ ] Senaryo 9: küçük bir projede gerçek `mint` ile doküman commit'i; bozuk sayfa commit edilmez.
-- [ ] Senaryo 10: yerel bir portföy deposuyla baştan sona. Gerçek depoda PR, sana sorulduktan sonra 6. adımda.
-- [ ] Senaryo 11: kapalı rol ne elle ne zamanlanmış çalışmada başlar.
-- [ ] Senaryo 12: gerçek bir zamanlanmış görev oluşturulur, listede görülür, deneme sonunda kaldırılır.
+- [x] Codex'e geçirilen yazan rolün dosyalarını iş akışı commit eder. Testler: `what a role has written with Codex is committed by the workflow`, `a writing role that Codex runs learns that the workflow commits for it`.
+- [x] Orchestrator talimatı, `setup` becerisi, tasarım ve bütün testler son hâliyle uyumlu.
+- [x] Senaryo 9: küçük bir projede gerçek `mint` ile doküman commit'i; bozuk sayfa commit edilmez.
+- [x] Senaryo 10: yerel bir portföy deposuyla baştan sona. Gerçek depoda PR, sana sorulduktan sonra 6. adımda.
+- [x] Senaryo 11: kapalı rol ne elle ne zamanlanmış çalışmada başlar.
+- [x] Senaryo 12: gerçek bir zamanlanmış görev oluşturulur, listede görülür, deneme sonunda kaldırılır.
+
+### Kanıt (27 Aralık 2026)
+
+Denemelerde GitHub ve Codex taklit, rollerin başlaması ve bitmesi kancaya verilen olaylarla canlandırılmıştı. Gerçek olanlar her satırda yazıyor. Rollerin gerçek oturumda çalışması 6. adımda denenir.
+
+| Senaryo | Gerçek olan | Sonuç |
+|---|---|---|
+| 9 | `mint` 4.3.202, Git | Kapanmayan etiketli sayfa (`docs/siralama.md:8: Expected a closing tag for <Note>`) ve olmayan sayfaya bağlantı (`found 1 broken links`) commit edilmedi. Düzelen sayfa `docs: update the documentation of #12` olarak commit edildi, iş `aw pr 12 ready` adımına geçti |
+| 10 | Portföy sitesinin b0e9563 kopyası; kendi `npm ci`, `npm run build` ve `npm run test` komutları | Coder yalnızca kopyaya yazabildi, `git push` reddedildi. Üç denetim 70 saniyede geçti, ancak ondan sonra PR açıldı. İnceleme temiz çıkınca birleştirme kullanıcıya bırakıldı, birleşince kayıt kapandı ve iş tamamlandı. Sitede değişiklik getirmeyen ikinci sürümde komut ne yapılacağını söylemiyordu; mesaj ve beceri düzeltildi |
+| 11 | Hesaptaki görev listesi | Refactor görevi yok. `aw refactor start` ve `aw refactor start --scheduled` 1 ile bitti, kanca rolü başlatmadı, dal açılmadı |
+| 12 | claude.ai'deki zamanlanmış görev | `agent-workflow refactor: ErgunKargun/agent-workflow (deneme)` her cumartesi 04.17 için oluşturuldu, okundu, duraklatıldı ve silindi. Hiç çalışmadı. Listede yalnızca önceki görevler kaldı |
