@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, describe, reviewedCommit } from '../decide.mjs';
+import { decide, describe, reviewedCommit, reviewOf } from '../decide.mjs';
 import { approve, EMPTY } from '../scripts/record.mjs';
 import { documents } from './support.mjs';
 
@@ -36,6 +36,9 @@ test('reads the summary, the only trace of an automatic review without findings'
   assert.equal(action(summary({ status: 'running', has_any_findings: null })), 'wait');
   assert.equal(action(summary({ status: 'running' })), 'wait');
   assert.equal(action(summary({ has_any_findings: true })), 'wait');
+  // Only a review of the latest commit by the reviewer is under way.
+  const running = (patch, author) => reviewOf(summary({ status: 'running', has_any_findings: null, ...patch }, author).notes, HEAD, BOT).running;
+  assert.deepEqual([running(), running({ commit_sha: '1'.repeat(40) }), running({ commit_sha: null }), running({}, 'stranger'), running({ status: 'completed', has_any_findings: true })], [true, false, false, false, false]);
   assert.equal(action({ notes: [{ author: BOT, commit: null, body: `Quoted: ${summary().notes[0].body}` }] }), 'wait');
   assert.equal(action({ notes: [{ author: BOT, commit: null, body: '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {broken} -->' }] }), 'wait');
 });

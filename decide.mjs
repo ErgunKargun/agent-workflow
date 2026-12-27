@@ -20,13 +20,12 @@ export const reviewedCommit = (body) => /reviewed commit:?\W{0,8}([0-9a-f]{7,40}
 
 const SUMMARY = /^<!-- codex-pull-request-review-summary -->\s*<!-- codex-review-state:v1 (\{.*\}) -->/;
 
-/** The commit an automatic review found clean. Such a review posts no verdict text, only this state in its summary. */
-function cleanInSummary(body) {
+/** What the summary of an automatic review says. One without findings posts no verdict text, only this. */
+function summaryOf(body) {
   const state = SUMMARY.exec(body ?? '')?.[1];
   if (!state) return null;
   try {
-    const review = JSON.parse(state).code_review;
-    return review?.status === 'completed' && review.has_any_findings === false ? review.commit_sha : null;
+    return JSON.parse(state).code_review ?? null;
   } catch {
     return null; // An unreadable state is not a verdict, so the gate keeps waiting.
   }
@@ -47,15 +46,16 @@ export function describe({ pull, repository, checks, statuses, comments, reviews
   };
 }
 
-/** Whether the reviewer found the latest commit clean, and how many commits it has looked at. */
+/** Whether the reviewer found the latest commit clean, whether it is looking at it now, and how many commits it has looked at. */
 export function reviewOf(notes, head, reviewer) {
   const own = notes.filter((n) => n.author === reviewer);
   const rounds = new Set(own.map((n) => n.commit ?? reviewedCommit(n.body)).filter(Boolean).map((sha) => sha.slice(0, 7))).size;
-  const clean = own.some((n) => cleanInSummary(n.body) === head) || own.filter((n) => CLEAN.test(n.body ?? '')).some((n) => {
+  const latest = own.map((n) => summaryOf(n.body)).filter((review) => review?.commit_sha === head);
+  const clean = latest.some((review) => review.status === 'completed' && review.has_any_findings === false) || own.filter((n) => CLEAN.test(n.body ?? '')).some((n) => {
     const sha = reviewedCommit(n.body) ?? n.commit;
     return sha !== null && sha !== undefined && head.startsWith(sha);
   });
-  return { clean, rounds };
+  return { clean, running: latest.some((review) => review.status === 'running'), rounds };
 }
 
 /** The check that stands in the way, or null. One that failed comes before one that has not finished. */

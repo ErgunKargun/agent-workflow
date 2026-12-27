@@ -12,7 +12,7 @@ import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
 
 /** What the merge gate asks for as well, see action.yml. */
-export const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 5 };
+export const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 10 };
 
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 

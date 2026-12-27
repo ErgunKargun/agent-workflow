@@ -221,13 +221,16 @@ export async function openPull(project, number, { title, text = '', ready = fals
   return { number: opened.number, url: opened.html_url, found: false };
 }
 
+/** How many minutes a review may take to start. */
+const START = 15;
+
 /**
- * Waits as long as GitHub is at work. It looks once a minute and gives up after half an hour without news.
- * @param read says how things stand: `stage`, `waitsFor` and `why`
+ * Waits as long as GitHub is at work. It looks once a minute and gives up after half an hour without news, or sooner when no review starts.
+ * @param read says how things stand: `stage`, `waitsFor`, `why` and `noReview`
  */
 export async function wait(read, { pause = () => sleep(MINUTE), times = 30 } = {}) {
   let last = await read();
-  for (let unchanged = 0; last.waitsFor === 'github' && unchanged < times;) {
+  for (let unchanged = 0; last.waitsFor === 'github' && unchanged < (last.noReview ? Math.min(START, times) : times);) {
     await pause();
     const now = await read().catch((error) => { if (!error.passing) throw error; return last; });
     unchanged = now.stage === last.stage && now.why === last.why ? unchanged + 1 : 0;

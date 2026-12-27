@@ -25,7 +25,7 @@ export function neededRoles({ size, risk, docs }, runs, fixes) {
   return wanted.filter((role) => !done(role));
 }
 
-const step = (stage, waitsFor, why, next) => ({ stage, waitsFor, why, next });
+const step = (stage, waitsFor, why, next, more) => ({ stage, waitsFor, why, next, ...more });
 
 /** What is missing before the work on the branch may go on, or null. */
 function beforeTheBranch({ number, record, approved, branch, pull }) {
@@ -53,13 +53,16 @@ function openForTheGate({ number, record, pull, debt }, documentation) {
 
 /** What the review and the checks of an open pull request still need, as a step, or null. */
 function openReview(number, pull, { reviewer, checks, maxRounds }) {
-  const { clean, rounds } = reviewOf(pull.notes, pull.head, reviewer);
+  const { clean, running, rounds } = reviewOf(pull.notes, pull.head, reviewer);
   const check = openCheck(pull.checks, checks);
   if (!clean && rounds >= maxRounds) return step('CHANGES_REQUESTED', 'user', `${rounds} inceleme turu temiz sonuç vermeden bitti.`, 'Açık bulguları ve seçenekleri kullanıcıya göster.');
   if (pull.unresolvedThreads > 0) return step('CHANGES_REQUESTED', 'orchestrator', `${pull.unresolvedThreads} inceleme yorumu açık.`, 'Bulguları coder rolüne ver; düzelince cevapla ve kapat.');
   if (pull.changesRequested) return step('CHANGES_REQUESTED', 'orchestrator', 'Bir inceleyen değişiklik istedi.', 'İsteneni coder rolüne ver.');
   if (check?.failed) return step('CI_VALIDATION', 'orchestrator', `"${check.name}" denetimi başarısız.`, 'Hatanın nedenini bul ve ilgili role ver.');
-  if (!clean) return step('REVIEWING', 'github', `Son commit (${pull.head.slice(0, 7)}) için temiz inceleme sonucu yok.`, `Bekle: aw wait ${number}`);
+  const latest = pull.head.slice(0, 7);
+  if (!clean && running) return step('REVIEWING', 'github', `Codex son commit'i (${latest}) inceliyor.`, `Bekle: aw wait ${number}`);
+  // Nothing but a new review helps then, and it may have to be asked for.
+  if (!clean) return step('REVIEWING', 'github', `Son commit (${latest}) için temiz inceleme sonucu yok.`, `Bekle: aw wait ${number}`, { noReview: true });
   return check ? step('CI_VALIDATION', 'github', `"${check.name}" denetimi bitmedi.`, `Bekle: aw wait ${number}`) : null;
 }
 
@@ -107,7 +110,7 @@ function releaseStep({ number, after: { release: { state, tag, url, out } } }, m
 function portfolioStep({ number, after: { release: { tag } }, portfolio }, options) {
   if (!portfolio || portfolio.state === 'done') return null;
   const { state, record, pull, problem } = portfolio;
-  const now = (waitsFor, why, next) => step('PORTFOLIO_UPDATING', waitsFor, why, next);
+  const now = (...rest) => step('PORTFOLIO_UPDATING', ...rest);
   const skip = 'Kullanıcı bu sürümü portföyde istemiyorsa: aw portfolio skip <neden>';
   if (state === 'none') return now('orchestrator', `${tag} çıktı, portföyde henüz yok.`, `aw portfolio. ${skip}`);
   if (state === 'open') return now('orchestrator', `${tag} çıktı, portföy güncellemesi yarım: #${record.number}.${record.failure ? ` Son deneme: ${record.failure}` : ''}`, `Sürdür: aw portfolio. ${skip}`);
@@ -115,17 +118,17 @@ function portfolioStep({ number, after: { release: { tag } }, portfolio }, optio
   if (state === 'closed') return now('user', `Portföy PR'ı birleşmeden kapatılmış: ${pull.url}`, 'Kullanıcıya sor: yeniden mi hazırlansın (aw portfolio), bu sürüm portföyde görünmesin mi (aw portfolio skip <neden>)?');
   const open = openReview(number, pull, { ...options, checks: [] });
   if (!open) return now('user', `Portföy PR'ı hazır, birleştirme sende: ${pull.url}`, 'Birleşince site yayımlanır.');
-  return now(open.waitsFor, `Portföy PR'ı ${pull.url}: ${open.why}`, open.waitsFor === 'orchestrator' ? 'Kopyayı hazırla: aw portfolio. Düzeltmeyi coder yapar, sonra: aw portfolio send' : open.next);
+  return now(open.waitsFor, `Portföy PR'ı ${pull.url}: ${open.why}`, open.waitsFor === 'orchestrator' ? 'Kopyayı hazırla: aw portfolio. Düzeltmeyi coder yapar, sonra: aw portfolio send' : open.next, { noReview: open.noReview });
 }
 
 /** What the open pull request of a refactoring still needs. No approved item stands behind it, so its merge is up to the user. */
 export function refactorStep(pull, options) {
-  const now = (waitsFor, why, next) => ({ waitsFor, why, next });
+  const now = (waitsFor, why, next, more) => ({ waitsFor, why, next, ...more });
   const again = 'Dalına dön: aw refactor start. Düzeltmeyi refactor rolü yapar, sonra: aw refactor pr';
   if (pull.draft) return now('orchestrator', 'Yeni commit\'ler gönderilirken yarıda kalmış.', again);
   const open = openReview(pull.number, pull, options);
   if (!open) return now('user', 'İnceleme temiz, denetimler yeşil. Birleştirme sende.', 'Birleştirmek veya kapatmak kullanıcının kararı.');
-  return now(open.waitsFor, open.why, { orchestrator: again, github: 'Bekle: aw refactor wait', user: open.next }[open.waitsFor]);
+  return now(open.waitsFor, open.why, { orchestrator: again, github: 'Bekle: aw refactor wait', user: open.next }[open.waitsFor], { noReview: open.noReview });
 }
 
 /** What comes after the merge, up to the end of the item. */
