@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { allowed } from './globs.mjs';
 import { git } from './git.mjs';
-import { run } from './run.mjs';
+import { run, withoutKeys } from './run.mjs';
 
 const VERSION = '4.3.202';
 /** The packages it depends on come as they were on this day. */
@@ -28,9 +28,7 @@ const reasonOf = ({ missing, timedOut, stdout, stderr }) => (missing ? 'npx bulu
 
 /** What the Mintlify tool finds in a site. Its two checks see different mistakes. When one of them could not run, that is a problem too. */
 async function checkSite(root, site) {
-  // It needs none of the keys of this computer.
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/token|secret|password|credential|api_?key/i.test(name)));
-  const env = { ...inherited, npm_config_before: BEFORE, DO_NOT_TRACK: '1', MINTLIFY_DISABLE_AUTOUPDATE: '1', MINT_SITE: join(root, site) };
+  const env = { ...withoutKeys(process.env), npm_config_before: BEFORE, DO_NOT_TRACK: '1', MINTLIFY_DISABLE_AUTOUPDATE: '1', MINT_SITE: join(root, site) };
   const mint = (...args) => run('npx', ['--yes', `--package=mint@${VERSION}`, '--', 'node', 'mint.mjs', ...args], { cwd: HERE, env, timeoutMs: 5 * 60_000 });
   const pages = await mint('validate', '--format', 'json');
   let report;

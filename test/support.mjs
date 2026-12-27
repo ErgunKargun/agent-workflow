@@ -94,6 +94,12 @@ export function land({ origin, github }, number) {
   return commit;
 }
 
+/** Lets a version come out, with the newest commit of the default branch. */
+export function release({ origin, github }, tag) {
+  origin.git('tag', tag);
+  github.change({ releases: [...github.read().releases ?? [], { tag_name: tag }] });
+}
+
 /** Adds a run of the tests after a merge. */
 export function tested({ github }, commit, { status = 'completed', conclusion = 'success', ...run } = {}) {
   const runs = github.read().workflows?.['post-merge.yml'] ?? [];
@@ -126,13 +132,13 @@ export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalConte
 
 /**
  * A project in which `aw` and the hooks run as they do in the session "s1", with stand-ins for the programs they call.
- * @param plans what the stand-ins of Claude, Codex and npx do
+ * @param plans what the stand-ins of Claude, Codex, npm and npx do
  */
 export function installed(t, settings, plans = {}) {
   const { folder: home, origin, work } = clone(t, settings);
   const github = hub({ folder: home, origin });
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
-  const env = { ...standIns(t, { claude: {}, codex: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
+  const env = { ...standIns(t, { claude: {}, codex: {}, npm: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
   const place = { common: join(work.root, '.git') };
   /** What is remembered of a session, after changing it if asked to. */
   const session = (change, id = 's1') => {
@@ -151,6 +157,21 @@ export function installed(t, settings, plans = {}) {
     return stdout ? JSON.parse(stdout) : null;
   };
   return { folder: home, origin, work, github, env, session, aw, hook, runs: () => readRuns(join(place.common, 'agentic')) };
+}
+
+/** The portfolio of the owner beside an installed project. Git reads and writes the folder that plays its repository. */
+export function withSite({ folder: home, github: { read, change }, env }) {
+  const name = 'o/o.github.io';
+  mkdirSync(join(home, 'site'));
+  const origin = workcopy(join(home, 'site'));
+  origin.git('init', '-q', '-b', 'master');
+  origin.put('package.json', JSON.stringify({ scripts: { build: 'x', test: 'x', deploy: 'x' } }));
+  origin.put('src/projects.js', "export default ['https://github.com/o/r-server'];\n");
+  origin.commit('site');
+  Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${origin.root}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${name}.git` });
+  const site = { read: () => read().others[name], change: (values) => change({ others: { ...read().others, [name]: { ...read().others?.[name], ...values } } }) };
+  site.change({ origin: origin.root, private: false, issues: [], pulls: [] });
+  return { origin, github: site };
 }
 
 /** An installed project for tests of the hooks. Every session that starts there works on item 12. */

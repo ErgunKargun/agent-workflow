@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { card, example, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
-import { currentBranch, git } from './git.mjs';
+import { currentBranch, git, locate } from './git.mjs';
 import { changeSession, readSession } from './project.mjs';
+import { pullOf } from './pulls.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, planOf, pullOf, readWork, syncRuns } from './work.mjs';
+import { changeWork, planOf, readWork, syncRuns } from './work.mjs';
 
 /** The text of a document in a working copy, or null when it is not there. */
 export function readDocument(root, number, name) {
@@ -78,10 +79,11 @@ const shows = (place, base, commit) => git(place.root, ['merge-base', '--is-ance
 
 /**
  * The work item of a session as far as the start of a role depends on it.
- * @returns null when none is selected, `{ problem }` when it cannot be read
+ * @returns null when none is selected, `{ problem }` when it cannot be read, `{ portfolio, gone }` when the session updates the portfolio instead
  */
 async function selected(project, session, place) {
   const known = readSession(project, session);
+  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio };
   if (!known?.work) return null;
   const number = known.work;
   try {

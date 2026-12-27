@@ -7,6 +7,7 @@ import { cancel, commitDocs, finish, openPull, resume, start, wait } from './flo
 import { locate } from './git.mjs';
 import { fileOn, hubOf, together } from './github.mjs';
 import { checkPages, pagesOf } from './pages.mjs';
+import { openUpdate, preparePortfolio, sendPortfolio, skipPortfolio } from './portfolio.mjs';
 import { changeSession, readProject, readSession } from './project.mjs';
 import { nextVersion, notesOf, readRelease, releaseProblems } from './release.mjs';
 import { complain, fix, owe, test } from './repair.mjs';
@@ -24,6 +25,9 @@ export const USAGE = `  aw new [fix|chore|docs] <başlık>
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
+  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
+  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
+  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
@@ -46,7 +50,7 @@ function own(project, text) {
 
 /** From now on this session works on the item. */
 function select(project, number) {
-  if (readSession(project, session)) changeSession(project, session, { work: number, small: undefined, card: undefined, shown: undefined });
+  if (readSession(project, session)) changeSession(project, session, { work: number, small: undefined, card: undefined, shown: undefined, portfolio: undefined });
 }
 
 /** Prints a card for the main session. Returns false when there is nothing to ask. */
@@ -74,6 +78,7 @@ export const afterWaiting = (number, { stage, waitsFor }) => {
   if (stage === 'REVIEWING') return `Yarım saattir sonuç gelmedi. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
   if (stage === 'MERGED' && waitsFor === 'github') return `Yarım saattir test başlamadı. Başlat ve yeniden bekle: aw test, sonra aw wait ${number}`;
   if (stage === 'READY_TO_MERGE' && waitsFor === 'github') return 'Koşullar tamam, ama kapı yarım saattir birleştirmedi. Actions sayfasındaki kapı çalışmasının günlüğüne bak ve nedeni kullanıcıya göster.';
+  if (stage === 'PORTFOLIO_UPDATING' && waitsFor === 'github') return 'Yarım saattir sonuç gelmedi. Portföy PR\'ına `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa kullanıcıya söyle; sürüm bundan etkilenmez.';
   return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Actions sayfasında takılan bir çalışma varsa kullanıcıya göster, yoksa yeniden bekle.' : null;
 };
 
@@ -137,7 +142,7 @@ export const commands = {
       return say(describe(work, await readStage(project, work)));
     }
     const hub = hubOf(project);
-    const [works, records] = await together([listWork(project), listRecords(hub)]);
+    const [works, records, update] = await together([listWork(project), listRecords(hub), openUpdate(project)]);
     const rows = await each(works, async (work) => {
       const { stage, waitsFor, why } = await readStage(project, work);
       return [`#${work.number} ${work.title.replaceAll('|', '\\|')}`, stage, WAITS[waitsFor], why];
@@ -145,6 +150,7 @@ export const commands = {
     say(works.length ? table(['İş', 'Aşama', 'Beklenen', 'Neden'], rows) : 'Açık iş yok.');
     const loose = records.filter(({ item }) => !works.some(({ number }) => number === item));
     if (loose.length) say('', 'Sürümü durduran ve açık bir işe bağlı olmayan kayıtlar. Her biri için: aw new fix <başlık>', bullets(loose.map(({ number, title, url }) => `#${number} ${title}: ${url}`)));
+    if (update && !rows.some(([, stage]) => stage === 'PORTFOLIO_UPDATING')) say('', `Portföy güncellemesi yarım: #${update.number} (${update.release ?? 'sürümü okunamıyor'}). Sürdürmek için: aw portfolio`);
   },
 
   async resume([no, option]) {
@@ -202,6 +208,30 @@ export const commands = {
       items.length ? `İçindeki işler:\n${bullets(items.map(({ number, title, pull }) => `#${number} ${title} (PR #${pull})`))}` : 'Birleşmiş ve sürüm bekleyen iş yok.', '',
       ...(problems.length ? [`Önce bunlar bitmeli:\n${bullets(problems)}`] : [`Engel yok. Kartı hazırla: aw release ${next}`]), '',
       notes ? `Sürüm notu (CHANGELOG.md), GitHub'ın PR listesiyle birlikte:\n\n${notes}` : 'CHANGELOG.md bu sürüm için bir şey yazmıyor; not olarak yalnızca GitHub\'ın PR listesi çıkar.',
+    );
+  },
+
+  async portfolio([action, ...rest]) {
+    const project = current();
+    if (action === 'send' && rest.length === 0) {
+      const { number, url, files, checked } = await sendPortfolio(project, session, await input());
+      return say(
+        `Portföy PR'ı #${number} incelemeye açık: ${url}`, `Değişen dosyalar: ${files.join(', ')}`,
+        checked.length ? `Geçen denetimler: ${checked.join(', ')}` : 'Sitenin package.json dosyası yok, bu yüzden derlenmedi ve denenmedi. Kullanıcıya söyle.', 'Sonucunu bir işle beklemek için: aw wait <no>',
+      );
+    }
+    if (action === 'skip') {
+      const { tag, record, pull, unread } = await skipPortfolio(project, session, rest.join(' ').trim() || refuse('Neden gerekli: aw portfolio skip <neden>'));
+      return say(`${tag} portföyde gösterilmeyecek. Neden #${record} kaydında.`, ...(pull ? [`Portföy PR'ı #${pull} kapatıldı.`] : []), ...(unread ? ['Portföy deposu okunamadı. Orada açık bir PR kaldıysa kullanıcı kapatır.'] : []));
+    }
+    if (action) refuse(USAGE);
+    const { record, release, branch, folder, conflicts, known } = await preparePortfolio(project, session);
+    return say(
+      `${release.tag} için portföy kaydı: #${record.number} ${record.url}`, `Sitenin kopyası: ${folder} (${branch} dalı)`,
+      known.length ? `Sitede bu projeyi anan dosyalar: ${known.join(', ')}` : 'Sitede bu projenin adresi geçmiyor, proje orada henüz yok görünüyor.',
+      ...(conflicts.length ? [`Site bu arada aynı yerlerde değişti. Coder önce şu dosyalardaki çakışmaları çözer: ${conflicts.join(', ')}`] : []),
+      `Çıkan sürümün dosyaları: git show ${release.commit}:<dosya>. Sürüm notu: ${release.url}`,
+      'Sıradaki adım: coder rolünü başlat. Görevinde ne yazacağını agent-workflow:release becerisi söyler. Bitince: aw portfolio send',
     );
   },
 

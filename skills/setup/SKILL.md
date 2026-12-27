@@ -25,9 +25,10 @@ The system has not run in a real project yet, so tell the user to use a trial pr
 1. On a new branch run `aw init`. It adds the files that are missing, keeps the ones that are there, and names what is left to do.
 2. Put the project's own commands into `ci.yml` and `post-merge.yml`: build, lint, types and the quick tests into the first, all tests into the second. The tests leave JUnit reports, because the criteria of a work item are looked up there.
 3. If the project has a CI of its own, keep it. Add the jobs `security` and `acceptance` from `templates/ci.yml`, and upload its test reports as an artifact named `junit`. The names of the jobs that must pass stand under `checks` in `.agentic/config.json`.
-4. If versions of this project come out in another way, set `release.enabled` to `false` there. Leave `release.production` off; the skill `agent-workflow:release` tells what it needs.
-5. Open a pull request. A person merges it, because it sets the rules. New sessions use the roles from then on.
-6. Run `aw doctor` after the merge and show the user what it reports. Three things on GitHub are theirs to do:
+4. Ask the user whether the portfolio should show this project. A public one is shown unless `portfolio.enabled` is `false` in `.agentic/config.json`, a private one only when it is `true` there.
+5. If versions of this project come out in another way, set `release.enabled` to `false` there. Leave `release.production` off; the skill `agent-workflow:release` tells what it needs.
+6. Open a pull request. A person merges it, because it sets the rules. New sessions use the roles from then on.
+7. Run `aw doctor` after the merge and show the user what it reports. Three things on GitHub are theirs to do:
    - Protect the default branch: `aw ruleset` prints the file for Settings > Rulesets > New ruleset > Import a ruleset. A private repository needs a paid plan for it.
    - Switch on code scanning in a public repository: Settings > Advanced Security > CodeQL analysis > Set up > Default.
    - Connect the repository in Codex settings and turn on automatic review for every push.

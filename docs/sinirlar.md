@@ -11,6 +11,7 @@ Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumla
 - Codex rollerinin (reviewer, documentation) gerçek bir ChatGPT hesabıyla çalışması.
 - Onay kartının masaüstü uygulamasında ve bulut arayüzünde gösterilmesi.
 - Production yayını.
+- Portföy PR'ının gerçek sitede açılması.
 
 Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
 
@@ -24,7 +25,7 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 
 **GitHub**
 
-- Kişisel hesapta özel depo ücretli plan olmadan dal kuralı, CodeQL ve production onayı sunmaz. O depoda production yayını yapılmaz.
+- Kişisel hesabın özel deposunda dal kuralı ücretli plan ister. CodeQL ve production onayı orada hiç sunulmaz, bu yüzden production yayını yalnızca herkese açık depodan yapılır.
 - Herkese açık depoda iş kaydı, gereksinimler ve tasarım da herkese açıktır.
 - Bir işin iki belgesi birlikte 65.536 karakteri geçemez. Geçerse iş bölünür.
 - Dependabot PR'ları bir işe bağlı olmadığı için birleştirme sana kalır.
@@ -41,6 +42,12 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Projede birden çok Mintlify sitesi varsa yalnızca köke en yakın olanı denetlenir.
 - Sayfaların denetimi iş akışında yapılır. Elle değiştirdiğin sayfaları projenin CI'ı kendiliğinden denetlemez; `aw docs` bunu yapar.
 - Mintlify, Türkçe harf taşıyan bir başlığa verilen iç bağlantıyı kırık sayabilir. Sayfaya bağlantı ver.
+
+**Portföy**
+
+- Site `<hesabın>/<hesabın>.github.io` deposunda olmalı. Başka bir adresteki site desteklenmez.
+- Sitenin derlemesi ve testleri `npm` ile çalışır. `package.json` dosyası olmayan site denenmeden gönderilir ve bu yazılır.
+- Projelerin ayrı sayfası olmayan bir sitede önce o sayfanın düzeni tasarlanır. O zamana kadar yalnızca projenin kaydı güncellenir.
 
 **Kapsam dışı**
 

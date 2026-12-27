@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
-import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, writtenFiles } from '../scripts/policy.mjs';
+import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, settingsFor, writtenFiles } from '../scripts/policy.mjs';
 
 const settings = (...values) => resolve({ project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
 const { config } = settings();
@@ -75,6 +75,24 @@ test('a role starts only on an open work item with the approvals, the text and t
   for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops']) for (const shown of [true, false]) assert.match(reason(role, { merged: true, shown }), /#12 birleşti.*aw fix 12 <kayıt>.*aw new/, role);
   for (const [current, shown] of [['feature/x', false], [null, true], ['master', true]]) assert.equal(reason('security', { merged: true, current, shown }), null, current);
   assert.match(reason('security', { merged: true, current: 'master', shown: false }), /feature\/x dalında.*master.*aw resume 12/);
+});
+
+test('for the portfolio only the coder starts, without an item, and it writes only in the copy', () => {
+  const start = (role, work) => checkStart({ config, errors: [], role, runs: [], root: '/p', now: 0, work: { portfolio: '/copy', gone: false, ...work } });
+  assert.equal(start('coder'), null);
+  assert.match(start('coder', { gone: true }).reason, /artık yok.*aw portfolio/);
+  for (const role of ['analyst', 'designer', 'tester', 'devops', 'documentation', 'security', 'reviewer']) assert.match(start(role).reason, /yalnızca coder/, role);
+  assert.equal(start('refactor').decision, 'deny');
+  const allowed = (run) => checkWrite({ config: settingsFor(config, run), role: run.role, path: 'src/a.ts' });
+  assert.equal(allowed({ role: 'coder' }), null);
+  assert.equal(allowed({ role: 'coder', small: true }), null);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy' }), /coder rolü src\/a\.ts/);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy', small: true }), /coder rolü src\/a\.ts/);
+  assert.equal(settingsFor(config, { role: 'tester', portfolio: '/copy' }), config);
+  for (const verb of ['commit -m x', 'push -u origin feature/x']) {
+    assert.match(command(`git ${verb}`, 'coder', { portfolio: '/copy' }).reason, /Kopyayı iş akışı/, verb);
+    assert.equal(command(`git ${verb}`, 'coder'), null, verb);
+  }
 });
 
 test('a role that keeps failing is not started again', () => {
@@ -229,11 +247,11 @@ test('the record is written by aw and by the approval card only', () => {
 });
 
 test('work items move only from the main session, and the user decides about the rest', () => {
-  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw card 12 manual', 'aw test', 'aw release', 'aw release 1.4.0', 'aw fix 12 15', 'aw debt 12 x', 'aw defect 12 x', 'aw block 12 x', 'aw done 12']) {
+  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw card 12 manual', 'aw test', 'aw release', 'aw release 1.4.0', 'aw portfolio', 'aw portfolio send', 'aw fix 12 15', 'aw debt 12 x', 'aw defect 12 x', 'aw block 12 x', 'aw done 12']) {
     assert.equal(command(text, 'orchestrator'), null, text);
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
   }
-  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/], ['cd /p/scripts && node aw.mjs cancel 12', /#12/], ['AW=/p/scripts/aw.mjs; node "$AW" cancel 12', /#12/], ['aw(){ node /p/scripts/aw.mjs "$@"; }; aw cancel 12', /#12/]]) {
+  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw portfolio skip x', /portföyde gösterilmesin mi/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/], ['cd /p/scripts && node aw.mjs cancel 12', /#12/], ['AW=/p/scripts/aw.mjs; node "$AW" cancel 12', /#12/], ['aw(){ node /p/scripts/aw.mjs "$@"; }; aw cancel 12', /#12/]]) {
     const { decision, reason } = command(text, 'orchestrator');
     assert.equal(decision, 'ask', text);
     assert.match(reason, expected);

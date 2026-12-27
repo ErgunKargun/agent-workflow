@@ -14,7 +14,7 @@ function project(t, { env = {}, settings } = {}) {
   const place = clone(t, settings);
   const github = hub(place);
   const { PATH, FAKE_GH } = standIns(t, { gh: { file: github.file } });
-  Object.assign(process.env, { PATH, FAKE_GH });
+  Object.assign(process.env, { PATH, FAKE_GH, CLAUDE_CODE_REMOTE: env.CLAUDE_CODE_REMOTE ?? '' });
   return { ...place, github, project: readProject({ dir: place.work.root, session: 's1', env }) };
 }
 const failsWith = (promise, expected) => assert.rejects(promise, (error) => { assert.match(error.message, expected); return true; });
@@ -178,7 +178,7 @@ test('checks are read from Actions when the key may not read them', async (t) =>
 test('in the cloud open comments are read without GraphQL', async (t) => {
   const { github, origin, project: p } = project(t, { env: { CLAUDE_CODE_REMOTE: 'true' } });
   origin.git('branch', 'feature/x');
-  github.change({ issues: [item(1, { record: { branch: 'feature/x' } })], pulls: [{ number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master' }], threads: [false, true, false], refuse: [{ on: 'graphql', status: 403 }] });
+  github.change({ issues: [item(1, { record: { branch: 'feature/x' } })], pulls: [{ number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master' }], threads: [false, true, false] });
   assert.equal((await readFacts(p, await readWork(p, 1))).pull.unresolvedThreads, 2);
 });
 

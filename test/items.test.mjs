@@ -153,7 +153,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   const { branch } = recorded().state;
   const sha = work.git('rev-parse', 'HEAD');
   github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: 'Work item: #12\n' }] });
-  Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH });
+  Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH, CLAUDE_CODE_REMOTE: '' });
   const place = readProject({ dir: work.root, session: 's1', env: {} });
   const looks = [];
   const still = await wait(place, 12, { times: 3, pause: () => looks.push(1) });
@@ -162,6 +162,8 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
   assert.match(afterWaiting(12, { stage: 'MERGED', waitsFor: 'github' }), /aw test, sonra aw wait 12/);
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
+  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github' }), /Portföy PR'ına `@codex review`/);
+  assert.equal(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'user' }), null);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
   const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: ['check', 'security', 'acceptance'].map((name) => ({ name, status: 'completed', conclusion: 'success' })) })];

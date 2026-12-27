@@ -7,14 +7,14 @@ import { listRecords } from './after.mjs';
 import { instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
 import { showCard, takeAnswer } from './cards.mjs';
-import { ROLES, values } from './config.mjs';
+import { defaults, ROLES, values } from './config.mjs';
 import { currentBranch, locate } from './git.mjs';
-import { hubOf, together } from './github.mjs';
+import { hubOf, isPublic, together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, goOn, inspect, news, readRun, readRuns, saveRun, tokensOf } from './runs.mjs';
 import { skillProblem, skillsOf } from './skills.mjs';
-import { isPublic, listWork, syncRuns } from './work.mjs';
+import { listWork, syncRuns } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -48,11 +48,16 @@ const within = (folder, path) => {
   return !isAbsolute(way) && way !== '..' && !way.startsWith(`..${sep}`);
 };
 
-/** Why a role may not write this file, or null. The file is judged inside the working copy it is part of. */
-function checkFile(project, input, role, name) {
+/**
+ * Why a role may not write this file, or null. The file is judged inside the working copy it is part of.
+ * @param portfolio the copy of the portfolio the role works in, if it does. The settings of this project say nothing about the files there
+ */
+function checkFile(project, input, role, name, portfolio) {
   const { folder, path } = reach(resolve(input.cwd, name));
   const place = locate(folder);
-  if (place?.common === project.common) return checkWrite({ config: project.config, role, path: relative(place.root, path).split(sep).join('/') });
+  const judge = (config) => checkWrite({ config, role, path: relative(place.root, path).split(sep).join('/') });
+  if (portfolio && place?.root === portfolio) return judge(defaults);
+  if (place?.common === project.common) return portfolio ? `Bu çalışmada yalnızca portföyün kopyasına yazılır: ${portfolio}` : judge(project.config);
   // Outside of the project the usual permissions of Claude Code apply to the main session. A role only needs room for drafts.
   if (role === 'orchestrator' || [input.scratchpad_dir, tmpdir()].some((free) => free && within(reach(free).path, path))) return null;
   return `${role} rolü proje dışına yazamaz: ${name}. Geçici dosya için şu klasörü kullan: ${input.scratchpad_dir ?? tmpdir()}`;
@@ -64,10 +69,10 @@ function workplace(project, input) {
   return place?.common === project.common ? place : project;
 }
 
-/** A role that starts now, for the work item its session is on. */
+/** A role that starts now, for the work item its session is on or for the portfolio. */
 function newRun(project, input) {
-  const { work, small } = readSession(project, input.session_id) ?? {};
-  return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small });
+  const { work, small, portfolio } = readSession(project, input.session_id) ?? {};
+  return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small, portfolio });
 }
 
 /** Saves a run and shows it in the work item. When GitHub is away, the next command that reads the item catches up. */
@@ -102,7 +107,7 @@ async function onGitHub(project) {
 }
 
 /** What the main session needs to know at its start. */
-function briefing({ config, errors, overrides, source, environment }, { ended, work, hub }) {
+function briefing({ config, errors, overrides, source, environment }, { ended, work, portfolio, hub }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config),
@@ -110,7 +115,7 @@ function briefing({ config, errors, overrides, source, environment }, { ended, w
     `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
     ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
-    ...(work ? [`- Bu oturumun işi: #${work}`] : []),
+    ...(work ? [`- Bu oturumun işi: #${work}`] : portfolio ? [`- Bu oturumun işi: portföyün güncellenmesi, kopya ${portfolio}`] : []),
     ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`: ${when}`),
     ...hub,
     ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
@@ -143,10 +148,11 @@ async function introduce(event, input, online) {
   }
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
-  if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {} });
+  // A command of the session does not get to know this folder in another way.
+  saveSession(project, { ...(known ?? { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {} }), scratchpad: input.scratchpad_dir });
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
-  return { ...say(event, briefing(project, { ended, hub, work: known?.work })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+  return { ...say(event, briefing(project, { ended, hub, work: known?.work, portfolio: known?.portfolio })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
 }
 
 const handlers = {
@@ -192,6 +198,8 @@ const handlers = {
       if (known.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
         if (known.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${known.problem} ${role} rolü yeniden başlatılmalı.`);
+        const now = newRun(project, input);
+        if (known.work !== now.work || known.portfolio !== now.portfolio) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
         const refused = checkStart(await readStart(project, input.session_id, place, role));
         if (refused?.decision === 'deny') return stop(refused.reason);
       }
@@ -213,10 +221,10 @@ const handlers = {
     const mine = { ...project, config: settingsFor(config, { role, small: run?.small }) };
     const files = FILE_TOOLS[tool] && call[FILE_TOOLS[tool]] ? [call[FILE_TOOLS[tool]]] : SHELL_TOOLS.includes(tool) ? writtenFiles(call.command ?? '') : [];
     for (const file of files) {
-      const reason = checkFile(mine, input, role, file);
+      const reason = checkFile(mine, input, role, file, run?.portfolio);
       if (reason) return deny(reason);
     }
-    const decision = SHELL_TOOLS.includes(tool) ? checkCommand({ config, role, text: call.command ?? '', branch: currentBranch(place), defaultBranch: project.defaultBranch }) : null;
+    const decision = SHELL_TOOLS.includes(tool) ? checkCommand({ config, role, text: call.command ?? '', branch: currentBranch(place), defaultBranch: project.defaultBranch, portfolio: run?.portfolio }) : null;
     if (decision) return decide(decision);
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);

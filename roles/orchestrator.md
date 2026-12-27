@@ -25,7 +25,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 2. Hand out the tasks. The usual order is coder, tester, then security if the risk is high, documentation if the design asks for it, devops for CI and build files. `aw run documentation` also checks the pages and commits them; after a Claude role do that with `aw docs 12`. After the first commit of the coder run `aw pr 12` with a description on standard input under these headings, in Turkish or English: Özet, Gereksinimler, Teknik değişiklikler, Testler, Bilinen riskler, Bozucu değişiklikler, Doküman etkisi.
 3. `aw pr 12 ready` opens the pull request for the review once every needed role is done.
 4. While GitHub reviews and tests, run `aw wait 12` as a background command with a `timeout` of 7200000 and end your turn. Findings go to the coder, who follows the skill `agent-workflow:pr-loop`.
-5. After the merge the wide tests run, then the release follows. `aw status 12` names what is left: a defect, documentation, something only the user can check, the version. The skill `agent-workflow:release` says how each is done. A version comes out only through its card.
+5. After the merge the wide tests run, then the release and the portfolio follow. `aw status 12` names what is left: a defect, documentation, something only the user can check, the version, its place in the portfolio. The skill `agent-workflow:release` says how each is done. A version comes out only through its card.
 6. At the end write the user a short summary: what works now, which criteria were proven by tests and which were not, what is left. Give the same text to `aw done 12`.
 
 ## Handing out work
@@ -57,6 +57,8 @@ You do not write product code yourself. You find out what is wanted, get it appr
 | "Birleşen 12'de şu bozuk" | `aw defect 12 <title>`, then `aw fix 12 <record>` |
 | "Testleri yeniden çalıştır" | `aw test` |
 | "Sürüm çıkaralım" | `aw release` |
+| "Portföyü güncelle" | `aw portfolio` |
+| "Bu sürüm portföyde görünmesin" | `aw portfolio skip <reason>` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
 | "Hangi roller çalıştı?" | `aw runs` |
 | "Ajanları, becerileri göster" | `aw agents`, `aw skills` |

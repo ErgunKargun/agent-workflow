@@ -1,10 +1,10 @@
 /** What can be done about a work item after its merge, when something turned out to be wrong or missing. */
 import { runsOf, TESTS } from './after.mjs';
 import { approvedWork, openWork, slug, start } from './flow.mjs';
-import { all, api, hubOf, placeOf, unlessMissing } from './github.mjs';
+import { all, api, hubOf, openIssue, placeOf, unlessMissing } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
+import { pullOf } from './pulls.mjs';
 import { linkOf } from './record.mjs';
-import { pullOf } from './work.mjs';
 
 /**
  * Opens a new branch for an item that is merged, to put right what an open issue is about. The approvals still hold, because what is expected has not changed.
@@ -34,8 +34,7 @@ async function hold(project, number, label, { title, text, isSame }) {
   const { path, options } = placeOf(project);
   const known = (await all(`${path}/issues`, { state: 'open', labels: label.name }, options)).find((issue) => linkOf(issue.body) === number && isSame(issue));
   if (known) return { number: known.number, url: known.html_url, found: true };
-  if (!await unlessMissing(api('GET', `${path}/labels/${label.name}`, {}, options))) await api('POST', `${path}/labels`, label, options);
-  const issue = await api('POST', `${path}/issues`, { title, body: `Work item: #${number}\n\n${text}\n\nBu kayıt açıkken sürüm çıkmaz.\n`, labels: [label.name] }, options);
+  const issue = await openIssue(project, label, { title, body: `Work item: #${number}\n\n${text}\n\nBu kayıt açıkken sürüm çıkmaz.\n` });
   return { number: issue.number, url: issue.html_url, found: false };
 }
 

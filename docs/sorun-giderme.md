@@ -72,13 +72,25 @@ reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 ## GitHub
 
 - **gh ... hesabıyla çalışıyor:** işi yalnızca deponun sahibi açabilir. `gh auth switch` ile hesabı değiştir.
-- **Kural veya CodeQL yok:** özel depoda ücretli GitHub planı ister. O depoda dalı yalnızca kancalar ve kapı korur.
+- **Kural veya CodeQL yok:** özel depoda dal kuralı ücretli GitHub planı ister, CodeQL ise kişisel hesapta yalnızca herkese açık depoda çalışır. Kuralı olmayan depoda dalı yalnızca kancalar ve kapı korur.
 - **Bir yetki eksik:** [anahtarın izinlerini](kurulum.md) karşılaştır. Süresi dolmuş da olabilir.
 
 ## Doküman
 
 - **Sayfalar denetlenemedi:** Mintlify'ın aracı indirilemedi veya çalışmadı. Node 22.20 ve npm'e erişim gerekir. Denetim olmadan doküman commit edilmez.
 - **Kırık bağlantı eskiden beri var:** denetim bütün siteye bakar, bu yüzden eski bir hata da durdurur. Bağlantıyı düzelt veya dokümanı kayda geçir: `aw debt 12 <neden>`.
+
+## Portföy
+
+Sürüm bunlardan etkilenmez. Son denemenin nedeni `portfolio` etiketli kayıtta yazar, `aw portfolio` kaldığı yerden sürer.
+
+| Yazan | Ne yapılır |
+|---|---|
+| Bu proje portföyde gösterilmiyor | `portfolio.enabled` kapalı veya depo özel. Özel depoyu göstermek istiyorsan ayarında `true` yazmalı |
+| ... kopyalanamadı | Site deposuna erişim yok. Bulutta o depoyu oturuma ekle, bilgisayarda [anahtarın depo listesine](kurulum.md) |
+| npm ... geçmedi | Sitenin kendi denetimi. Nedeni altında yazar; coder düzeltir. Bir program eksikse sitenin README dosyasındaki kurulumu yap |
+| Kopyada çözülmemiş çakışma var | Site bu arada aynı yerde değişmiş. Coder çözer, sonra yeniden `aw portfolio send` |
+| Kopya hazırlandıktan sonra ... | Yeni sürüm çıkmış veya PR kapanmış. `aw portfolio` güncel kopyayı hazırlar |
 
 ## İş kaydı bozulduysa
 

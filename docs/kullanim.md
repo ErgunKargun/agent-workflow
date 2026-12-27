@@ -16,6 +16,8 @@ Projede bir oturum aç ve isteğini yaz. Komut bilmen gerekmez; aşağıdaki `aw
 | "Birleşen 12'de şu bozuk" | Hata kaydı açılır, sonra düzeltecek dal | `aw defect 12 <başlık>`, `aw fix 12 <kayıt>` |
 | "Testleri yeniden çalıştır" | Birleştirmeden sonraki testler yeniden başlar | `aw test` |
 | "Sürüm çıkaralım" | Sürümün içindekiler, engeller ve önerilen numara | `aw release` |
+| "Portföyü güncelle" | Son sürüm için sitende bir PR açılır, onu sen birleştirirsin | `aw portfolio` |
+| "Bu sürüm portföyde görünmesin" | Güncelleme kaydı kapanır | `aw portfolio skip <neden>` |
 | "Bu iş ne kadar kullandı?" | Rollerin modeli, süresi ve token sayısı | `aw usage 12` |
 | "Hangi roller çalıştı?" | Son çalışmalar ve sonuçları | `aw runs` |
 | "Ajanları göster" | Roller, modelleri ve eforları | `aw agents` |
@@ -24,7 +26,7 @@ Projede bir oturum aç ve isteğini yaz. Komut bilmen gerekmez; aşağıdaki `aw
 | "Bu ayar kalıcı olsun" | PR açılır, onu sen birleştirirsin | `aw config publish` |
 | "Kurulumu kontrol et" | Eksikler ve nasıl tamamlanacağı | `aw doctor` |
 
-Ayarı değiştiren, işten vazgeçen veya deneme sınırını kaldıran komutlar çalışmadan önce sana sorulur.
+Ayarı değiştiren, işten vazgeçen, sürümü portföyden çıkaran veya deneme sınırını kaldıran komutlar çalışmadan önce sana sorulur.
 
 ## Onay
 
@@ -56,6 +58,7 @@ Belgede bir kriterin sonundaki işaret, neyle doğrulanacağını söyler:
 | MERGED, POST_MERGE_TESTING | Geniş testler çalışıyor veya hata bulundu | GitHub, orchestrator |
 | DOCUMENTING | Doküman eksik | orchestrator |
 | RELEASE_READY, DEPLOYING | Sürüm veya production için kararın gerekiyor | sen |
+| PORTFOLIO_UPDATING | Sürüm çıktı, portföy sitende henüz gösterilmiyor | orchestrator, GitHub, sen |
 | COMPLETED | İş bitti | |
 | BLOCKED, FAILED | Bir engel var veya deneme sınırı doldu. Nedeni yazar | sen |
 
@@ -90,6 +93,14 @@ Sürüm kartı ancak engel yoksa gelir: son commit'in testleri ve güvenlik tara
 
 Production kapalı gelir. [Ayardan](ayarlar.md) açılırsa iş akışı sürümden sonra durur ve GitHub'daki sayfasında onayını bekler. Yayın başarısız olursa projenin yazdığı geri alma adımları aynı sayfada gösterilir. Önceki sürüme dönmek için o sürümün çalışmasını GitHub'da yeniden başlatırsın.
 
+## Portföy
+
+Çıkan her sürüm `<hesabın>.github.io` sitende gösterilir. Coder sitenin geçici bir kopyasında çalışır, sitenin kendi derlemesi ve testleri geçerse o depoda PR açılır. PR'ı sen birleştirirsin; site o zaman yayımlanır. Sayfadaki her bilgi çıkan sürümün dosyalarından gelir, orada olmayan bir özellik veya ekran görüntüsü yazılmaz.
+
+Sürüm bunu beklemez. Güncelleme yarıda kalırsa sürüm geçerli kalır ve projede `portfolio` etiketli bir kayıt açık durur; `aw portfolio` oradan sürer. Bir iş, sürümü portföyde göründüğünde veya sen istemediğini söylediğinde biter.
+
+Özel bir proje, [ayarında](ayarlar.md) açıkça yazmadıkça gösterilmez.
+
 ## Bütün komutlar
 
 `aw`, eklentideki `scripts/aw.mjs` dosyasıdır; tam yolunu orchestrator bilir. Terminalde `node <yol>/scripts/aw.mjs` olarak çalışır.
@@ -122,6 +133,9 @@ Kullanım:
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
+  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
+  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
+  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar

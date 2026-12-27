@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextOf, DESCRIPTION, documents, land, MAIN, onItem, tested } from './support.mjs';
+import { contextOf, DESCRIPTION, documents, land, MAIN, onItem, release, tested } from './support.mjs';
 
 /** Item 12 with its pull request 13 merged and tested. `mark` says how its only criterion is checked. */
 function merged(t, { mark = '[test]', settings, ...issue } = {}) {
@@ -21,6 +21,8 @@ function merged(t, { mark = '[test]', settings, ...issue } = {}) {
   return { ...it, commit, show, answer, status: () => it.ok('status 12') };
 }
 const without = { version: 1, release: { enabled: false } };
+/** The portfolio has tests of its own. */
+const alone = { portfolio: { enabled: false } };
 
 test('criteria checked by hand need the user\'s word', (t) => {
   const it = merged(t, { mark: '[elle]', settings: without });
@@ -56,8 +58,8 @@ test('there is nothing to check by hand before the merge', (t) => {
 });
 
 test('only the card starts the release', (t) => {
-  const it = merged(t);
-  const { ok, fails, show, answer, status, github, commit, work, origin, hook } = it;
+  const it = merged(t, { settings: { version: 1, ...alone } });
+  const { ok, fails, show, answer, status, github, commit, work, hook } = it;
   const started = () => github.read().workflows['release.yml'] ?? [];
   assert.match(status(), /RELEASE_READY[^]*henüz bir sürümde değil[^]*Beklenen: sen[^]*aw release/);
   assert.match(ok('release'), /Son sürüm: yok\. Sıradaki için öneri: 0\.1\.0[^]*#12 E-posta değiştirme \(PR #13\)[^]*security rolü son commit'e[^]*yalnızca GitHub'ın PR listesi/);
@@ -92,8 +94,7 @@ test('only the card starts the release', (t) => {
   assert.match(status(), /RELEASE_READY[^]*v0\.1\.0 çıkmadı[^]*Beklenen: orchestrator/);
   end('success');
   assert.match(status(), /henüz bir sürümde değil/);
-  origin.git('tag', 'v0.1.0');
-  github.change({ releases: [{ tag_name: 'v0.1.0' }] });
+  release(it, 'v0.1.0');
   assert.match(status(), /COMPLETED[^]*v0\.1\.0 çıktı[^]*aw done 12/);
   assert.match(ok('release'), /Son sürüm: v0\.1\.0\. Sıradaki için öneri: 0\.1\.1[^]*sürüm bekleyen iş yok[^]*beri birleşen bir şey yok/);
   ok('done 12', { input: 'Bitti.' });
@@ -128,13 +129,12 @@ test('a card is shown only for the version it was prepared for', (t) => {
 });
 
 test('a release that goes on to production is over when that is over', (t) => {
-  const it = merged(t, { settings: { version: 1, release: { production: true } } });
-  const { github, origin, status } = it;
+  const it = merged(t, { settings: { version: 1, release: { production: true }, ...alone } });
+  const { github, status } = it;
   const run = (more) => github.change({ workflows: { ...github.read().workflows, 'release.yml': [{ id: 900, display_title: 'v1.0.0', head_branch: 'master', created_at: new Date().toISOString(), conclusion: null, ...more }] } });
   run({ status: 'in_progress' });
   assert.match(status(), /RELEASE_READY[^]*Beklenen: GitHub/);
-  origin.git('tag', 'v1.0.0');
-  github.change({ releases: [{ tag_name: 'v1.0.0' }] });
+  release(it, 'v1.0.0');
   assert.match(status(), /DEPLOYING[^]*Beklenen: GitHub/);
   run({ status: 'waiting' });
   assert.match(status(), /DEPLOYING[^]*onayını bekliyor: https[^]*Beklenen: sen/);

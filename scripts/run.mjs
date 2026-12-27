@@ -14,6 +14,9 @@ export function find(name, env = process.env) {
   return places.flatMap((folder) => endings.map((ending) => join(folder, name + ending))).find(isFile) ?? null;
 }
 
+/** The variables of this computer without its keys, for a program that needs none of them. */
+export const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/token|secret|password|credential|api_?key/i.test(name)));
+
 /** Ends a program together with everything it started. */
 function end(child) {
   if (WINDOWS) return spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });

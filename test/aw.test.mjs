@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { repositoryOf } from '../scripts/github.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { rulesetFor } from '../scripts/workflows.mjs';
-import { alive, AW, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
+import { alive, AW, CONFIG, folder, installed, waitFor, withSite, workcopy } from './support.mjs';
 
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
 
@@ -339,11 +339,19 @@ test('doctor names what is missing on GitHub', (t) => {
   it.origin.commit('scan');
   assert.match(it.aw('doctor').text, /✓ CodeQL/);
 
+  // The site of the owner is no part of the project, so that it cannot be read is only said.
+  assert.match(it.aw('doctor').text, /\n– Portföy: site okunamadı.*o\/o\.github\.io.*404.*portfolio\.enabled/);
+  withSite(it);
+  const shown = it.aw('doctor');
+  assert.equal(shown.status, 0, shown.text);
+  assert.match(shown.text, /✓ CodeQL\n✓ Portföy\n/);
+
   // A private repository without a paid plan has neither, and a key may not be allowed to ask. That is said, but it is no mistake of the project.
   it.github.change({ private: true, refuse: [{ on: 'rules/branches', status: 403 }] });
   const closed = it.aw('doctor');
   assert.equal(closed.status, 0, closed.text);
-  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: özel depoda/);
+  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: kişisel hesapta yalnızca herkese açık depoda/);
+  assert.doesNotMatch(closed.text, /Portföy/);
   it.github.change({ private: false, refuse: [{ on: 'default-setup', status: 403 }] });
   assert.match(it.aw('doctor').text, /\n– CodeQL: durumu bu girişle okunamıyor/);
   it.github.change({ refuse: [{ on: 'rules/branches', status: 500 }] });

@@ -14,10 +14,10 @@ export function git(cwd, args, { input, timeout = 20_000, env = {} } = {}) {
   return status === 0 ? stdout : null;
 }
 
-/** Runs git for something that may take long or be refused, such as a push. Throws what git said when it fails. */
+/** Runs git for something that may take long or be refused, such as a push. Throws what git said when it fails; `short` on that error is only the problem. */
 export async function attempt(cwd, problem, args) {
   const { code, stdout, stderr } = await run('git', args, { cwd, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
-  if (code !== 0) throw new Error(`${problem}: ${stderr.trim() || 'cevap gelmedi'}`);
+  if (code !== 0) throw Object.assign(new Error(`${problem}: ${stderr.trim() || 'cevap gelmedi'}`), { short: problem });
   return stdout.trim();
 }
 

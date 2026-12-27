@@ -11,10 +11,10 @@ export const RELEASE = 'release.yml';
 /** Whether a commit is part of another one. */
 export const contains = async (hub, holder, commit) => holder === commit || ['ahead', 'identical'].includes((await hub.get(`/compare/${commit}...${holder}`)).status);
 
-/** The last release with the commit its tag points to, or null before the first one. */
+/** The last release with the commit its tag points to and the date of that commit, or null before the first one. */
 export async function latestRelease(hub) {
   const latest = await unlessMissing(hub.get('/releases/latest'));
-  return latest && { tag: latest.tag_name, url: latest.html_url, commit: (await hub.get(`/commits/tags/${encodeURIComponent(latest.tag_name)}`)).sha };
+  return latest && { tag: latest.tag_name, url: latest.html_url, at: latest.created_at, commit: (await hub.get(`/commits/tags/${encodeURIComponent(latest.tag_name)}`)).sha };
 }
 
 /** The runs of a workflow, newest first, or null when the project has no such workflow. */
@@ -52,7 +52,7 @@ export const unchecked = ({ number, record }, commit) => (confirmed(record, comm
  * @param production whether a release goes on to production, which the same workflow does
  * @returns {Promise<{ state: 'none' | 'running' | 'waiting' | 'failed' | 'lost' | 'done', tag?: string, url?: string, out: boolean }>} `out` when the release itself exists, `waiting` when the user has to agree on GitHub, `lost` when nothing shows how production went
  */
-async function releaseOf(hub, branch, { sha, at }, production) {
+export async function releaseOf(hub, branch, { sha, at }, production) {
   const last = await latestRelease(hub);
   const out = Boolean(last) && await contains(hub, last.commit, sha);
   if (out && !production) return { state: 'done', tag: last.tag, url: last.url, out };

@@ -53,6 +53,7 @@ const COMMON = {
   checks: names,
   security: { blockAt: oneOf(...LEVELS) },
   release: { enabled: flag, production: flag, rollback: file },
+  portfolio: { enabled: flag },
 };
 
 /** Whether a setting, named by its path, is one of those. */

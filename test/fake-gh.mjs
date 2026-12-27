@@ -2,6 +2,7 @@
  * Stands in for the GitHub command in tests: a small GitHub that keeps everything in the file FAKE_GH names, see hub() in support.mjs.
  * Branches are those of the folder that plays "origin". `refuse` lists { on, status, times }: part of a request, the code it gets, how often.
  * `others` holds further repositories by their name, each with an `origin`, `issues`, `pulls` and so on of its own.
+ * As in reality the cloud refuses GraphQL and `gh pr` and has the addresses with "ccr" in their place, which exist nowhere else.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { readJson, withLock, writeJson } from '../scripts/store.mjs';
 
 const { file } = JSON.parse(process.env.FAKE_GH);
 const [area, ...args] = process.argv.slice(2);
+const inCloud = process.env.CLAUDE_CODE_REMOTE === 'true';
 const git = (hub, ...rest) => spawnSync('git', ['-C', hub.origin, ...rest], { encoding: 'utf8' }).stdout.trim();
 
 class Refusal extends Error {
@@ -41,8 +43,9 @@ function answer(hub, method, path, data) {
   const does = (verb, pattern) => method === verb && new RegExp(`^${pattern}$`).test(way.join('/'));
 
   if (path === 'user') return { login: hub.login };
+  if (inCloud ? path === 'graphql' || does('POST', 'pulls/\\d+/(ready|draft)') : part === 'ccr') throw new Refusal(inCloud ? 403 : 404);
   if (path === 'graphql') return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: (hub.threads ?? []).map((isResolved) => ({ isResolved })) } } } } };
-  if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => i.state === data.state && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase()) && (!data.labels || i.labels?.some(({ name }) => name === data.labels))));
+  if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => (data.state === 'all' || i.state === data.state) && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase()) && (!data.labels || i.labels?.some(({ name }) => name === data.labels))));
   if (does('GET', 'issues/\\d+')) return hub.pulls.some((p) => p.number === Number(number)) ? { ...issue(one(hub.pulls, number)), pull_request: {}, user: { login: hub.login } } : issue(one(hub.issues, number));
   if (does('POST', 'issues')) {
     hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data, labels: (data.labels ?? []).map((name) => ({ name })) });
@@ -60,7 +63,7 @@ function answer(hub, method, path, data) {
   if (does('PATCH', 'pulls/\\d+')) return pull(Object.assign(one(hub.pulls, number), data));
   if (does('GET', 'pulls/\\d+/(reviews|files)')) return page(hub[part] ?? []);
   if (does('GET', 'pulls/\\d+/ccr/review_threads')) return (hub.threads ?? []).map((resolved) => ({ resolved }));
-  if (does('POST', 'pulls/\\d+/ccr/ready_for_review')) return pull(Object.assign(one(hub.pulls, number), { draft: false }));
+  if (does('POST', 'pulls/\\d+/(ready|draft|ccr/ready_for_review|ccr/convert_to_draft)')) return pull(Object.assign(one(hub.pulls, number), { draft: way.at(-1).endsWith('draft') }));
   if (does('GET', 'commits/\\w+/check-runs')) return { check_runs: page(hub.checks ?? []) };
   if (does('GET', 'commits/\\w+/status')) return { statuses: page(hub.statuses ?? []) };
   if (does('GET', 'actions/runs')) return { workflow_runs: page((hub.runs ?? []).map(({ jobs, ...run }) => run)) };
@@ -87,7 +90,11 @@ function answer(hub, method, path, data) {
   }
   if (does('GET', 'rules/branches/[^/]+')) return hub.rules ?? [];
   if (does('GET', 'code-scanning/default-setup')) return { state: hub.scanning ?? 'not-configured' };
-  if (does('GET', 'releases/latest')) return hub.releases?.length ? { ...hub.releases.at(-1), html_url: url('releases/tag', hub.releases.at(-1).tag_name) } : (() => { throw new Refusal(404); })();
+  if (does('GET', 'releases/latest')) {
+    const last = hub.releases?.at(-1) ?? (() => { throw new Refusal(404); })();
+    // Its date is the one of its commit, as on GitHub.
+    return { ...last, html_url: url('releases/tag', last.tag_name), created_at: new Date(git(hub, 'log', '-1', '--format=%ct', last.tag_name) * 1000).toISOString() };
+  }
   if (does('GET', 'commits/(heads|tags)/[^/]+')) {
     // GitHub answers like this when there is no such commit, and not that it was not found.
     const { status, stdout } = spawnSync('git', ['-C', hub.origin, 'rev-parse', '--verify', '--quiet', `refs/${number}/${decodeURIComponent(part)}^{commit}`], { encoding: 'utf8' });
@@ -104,7 +111,8 @@ function answer(hub, method, path, data) {
 }
 
 function request() {
-  if (area === 'pr' && args[0] === 'ready') return { method: 'POST', path: `repos/${args[args.indexOf('--repo') + 1]}/pulls/${args[1]}/ccr/ready_for_review`, data: {} };
+  // `gh` does this with GraphQL. Here it gets an address, so that it shows among the writes.
+  if (area === 'pr' && args[0] === 'ready') return { method: 'POST', path: `repos/${args[args.indexOf('--repo') + 1]}/pulls/${args[1]}/${args.includes('--undo') ? 'draft' : 'ready'}`, data: {} };
   const [, method, path, ...rest] = args; // gh api --method <method> <path> ...
   if (method !== 'GET') return { method, path, data: JSON.parse(readFileSync(0, 'utf8')) };
   return { method, path, data: Object.fromEntries(rest.filter((_, i) => i % 2).map((field) => [field.slice(0, field.indexOf('=')), field.slice(field.indexOf('=') + 1)])) };

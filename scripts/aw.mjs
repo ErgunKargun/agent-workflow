@@ -91,8 +91,8 @@ async function runRole(role) {
 
   const settings = config.agents[role];
   const { model, effort } = settings;
-  const { work, small } = readSession(project, session) ?? {};
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small }), model, effort };
+  const { work, small, portfolio } = readSession(project, session) ?? {};
+  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, portfolio }), model, effort };
   /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
   const record = async (now) => {
     saveRun(folder, now);
@@ -102,7 +102,7 @@ async function runRole(role) {
   const stopped = () => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' });
   process.once('exit', stopped);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
-  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, timeoutMs: settings.timeoutMinutes * 60_000 });
+  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, timeoutMs: settings.timeoutMinutes * 60_000 });
   let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
   // Its sandbox keeps it from committing, and pages that are not in order would only come back from the review.
   const docs = role === 'documentation' && work && !problem ? await commitDocs(project, work).catch((error) => ({ files: [], problems: [error.message] })) : { files: [], problems: [] };

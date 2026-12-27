@@ -90,19 +90,19 @@
 
 ## Görev 4: portföy
 
-**Dosyalar:** `scripts/portfolio.mjs`, `scripts/stage.mjs`, `scripts/work.mjs`, `scripts/labels.mjs`, `scripts/config.mjs`, `defaults.json`, `scripts/items.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `scripts/approval.mjs`, `scripts/runs.mjs`, `skills/release/SKILL.md`; testleri
+**Dosyalar:** `scripts/portfolio.mjs`, `scripts/site.mjs` (sitenin kopyası), `scripts/pulls.mjs` (PR okuma, `flow.mjs` içinden), `scripts/stage.mjs`, `scripts/work.mjs`, `scripts/labels.mjs`, `scripts/config.mjs`, `defaults.json`, `scripts/items.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `scripts/approval.mjs`, `scripts/runs.mjs`, `scripts/doctor.mjs`, `skills/release/SKILL.md`, `skills/setup/SKILL.md`, `roles/orchestrator.md`, `docs/`; testleri
 
 **Arayüz:**
 
-- `portfolio.enabled`, varsayılan `true`, projenin tamamı için. Portföy deposu `<sahip>/<sahip>.github.io`.
+- `portfolio.enabled`, varsayılan `true`, projenin tamamı için. Portföy deposu `<sahip>/<sahip>.github.io`. Özel proje yalnızca kendi ayarında `true` yazıyorsa gösterilir.
 - Kayıt: `portfolio` etiketli Issue, ilk satırı `Release: v1.4.0`. Aynı anda en çok bir açık kayıt olur; dalı `portfolio/<depo>-<kayıt no>`, PR'ı o dalınkidir.
 - `readPortfolio(project, tag) → { state, record?, pull?, problem? } | null`: `state` `none`, `open`, `review`, `closed`, `unknown` veya `done`.
-- `preparePortfolio(project)`: kaydı ve geçici kopyayı hazırlar ya da sürdürür. `sendPortfolio(project, folder, text)`: dosyaları denetler, sitenin `build` ve `test` komutlarını çalıştırır, commit, push ve PR. Olmazsa nedeni kayda yazar. `skipPortfolio(project, reason)`: kaydı ve açık PR'ı kapatır.
+- `preparePortfolio(project, session)`: kaydı ve geçici kopyayı hazırlar ya da sürdürür. `sendPortfolio(project, session, text)`: dosyaları denetler, commit eder, sitenin `build` ve `test` komutlarını çalıştırır, push ve PR. Olmazsa nedeni kayda yazar. `skipPortfolio(project, session, reason)`: kaydı ve açık PR'ı kapatır.
 - Oturum kaydında `portfolio: <klasör>` varken coder yalnızca o klasöre yazabilir, iş onayı aranmaz ve çalışması işin rollerinden sayılmaz.
 - Aşama `PORTFOLIO_UPDATING`, yayından sonra ve `COMPLETED` aşamasından önce.
 
-- [ ] Testler: `a release that is out leads to the portfolio, and the merge there to the end`, `the update is prepared once and continued after an interruption`, `the coder writes only in the copy`, `what the site rejects is not sent and stays open`, `another release moves the open pull request on`, `a private project shows up only when its settings say so`, `the stage of an item shows although the portfolio cannot be read`, `the user may leave a release out`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a release that is out leads to the portfolio, and the merge there to the end`, `the update is prepared once and continued after an interruption`, `what an earlier session has pushed is sent without another run`, `what the site has changed too is settled before it is sent`, `the coder writes only in the copy`, `what the site rejects is not sent and stays open`, `another release moves the open pull request on`, `a finding of the review goes back to the coder, and a closed pull request to the user`, `a private project shows up only when its settings say so`, `the portfolio shows only a release that was validated`, `the stage of an item shows although the portfolio cannot be read`, `the user may leave a release out` ve dört küçük test daha.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 5: refactor
 
@@ -110,15 +110,28 @@
 
 **Arayüz:**
 
-- `aw refactor start [dal]`: rol varsayılan daldaki ayarda açıksa, çalışma kopyası temizse ve açık refactor PR'ı yoksa güncel daldan yeni dal açar. Bulutta dalın adı `claude/refactor-<gün>`, bilgisayarda `refactor/<gün>`.
+- `aw refactor start [dal] [--scheduled]`: rol açıksa ve çalışma kopyası temizse güncel daldan yeni dal açar. Bulutta dalın adı `claude/refactor-<gün>`, bilgisayarda `refactor/<gün>`. Açık refactor PR'ı varsa yenisi başlamaz: orada düzeltilecek bir şey varsa onun dalına geçer, yoksa durur. `--scheduled` ile yalnızca ayar `scheduled` ise başlar.
 - `aw refactor pr <başlık>`: dalı gönderir, incelemeye açık PR'ı açar veya günceller. PR'ın iş kaydı yoktur; kapı onu bu yüzden sana bırakır.
+- `aw refactor wait`: sıra GitHub'dan çıkana kadar bekler. `aw refactor`: rolün durumunu ve açık PR'ı gösterir.
 - Refactor rolü yalnızca bu komutun açtığı dalda başlar.
 - Beceri, üç cümlenin ("aktif et", "haftalık çalışsın", "durdur") hangi ayarı ve zamanlanmış görevi değiştireceğini anlatır. Görevin adı `agent-workflow refactor: <sahip>/<depo>` olduğu için ikinci kez oluşturulmaz. Durdurmak görevi duraklatır, geçmişi kalır.
 
 - [ ] Testler: `nothing starts while the role is off`, `a refactoring gets a branch of its own`, `an open refactoring holds up the next one`, `the role works only on that branch`, `its pull request names no work item`.
 - [ ] Yazılır, testler geçer, commit edilir.
 
-## Görev 6: metinler ve kanıt
+## Görev 6: yeni depo
+
+Tasarımın 3. bölümünde yazıyor, önceki planlarda atlanmış.
+
+**Dosyalar:** `scripts/policy.mjs`, `skills/setup/SKILL.md`, `roles/orchestrator.md`, `docs/kurulum.md`, `docs/kullanim.md`; testleri
+
+- Depo açan komutu yalnızca orchestrator çalıştırır; kanca her seferinde adı ve görünürlüğü göstererek sana sorar.
+- Yetki yetmezse beceri, adı doldurulmuş GitHub formunun bağlantısını verdirir. Bulutta bu işin kendi aracı vardır.
+
+- [ ] Testler: `a new repository is made only after the user agreed`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 7: metinler ve kanıt
 
 - [ ] Orchestrator talimatı, `setup` becerisi, tasarım ve bütün testler son hâliyle uyumlu.
 - [ ] Senaryo 9: küçük bir projede gerçek `mint` ile doküman commit'i; bozuk sayfa commit edilmez.

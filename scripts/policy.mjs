@@ -27,6 +27,9 @@ function workProblem({ approval, retries, write }, role, work) {
   if (approval.length === 0 && role !== 'analyst') return null;
   if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
   if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
+  if (work.portfolio && role !== 'coder') return 'Bu oturum portföyü güncelliyor, orada yalnızca coder çalışır. Bir işe dönmek için: aw resume <no>';
+  // What it writes there is about a release whose documents were approved, and the user merges it.
+  if (work.portfolio) return work.gone ? 'Portföyün kopyası artık yok. Yeniden hazırla: aw portfolio' : null;
   const { number, open, blocked, approvals, differs, branch, current, merged, shown, failures } = work;
   if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
   if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
@@ -98,8 +101,11 @@ export function checkRun({ config, errors, run, runs, model, effort, now }) {
   return writer && writer.id !== run.id ? `${writer.role} bu kopyada daha önce yazmaya başladı (${writer.id}). ${run.role}, o bitince yeniden başlatılmalı.` : null;
 }
 
-/** The settings that count for a run. In a small job no tester works, so the coder writes the acceptance tests too. */
-export const settingsFor = (config, { role, small }) => (small && role === 'coder' ? withValue(config, 'agents.coder.write', config.agents.coder.write.filter((rule) => rule !== '!**/acceptance/**')) : config);
+/** The settings that count for a run in the project. In a small job no tester works, so the coder writes the acceptance tests too. For the portfolio it writes nothing here. */
+export function settingsFor(config, { role, small, portfolio }) {
+  if (role !== 'coder' || !(small || portfolio)) return config;
+  return withValue(config, 'agents.coder.write', portfolio ? [] : config.agents.coder.write.filter((rule) => rule !== '!**/acceptance/**'));
+}
 
 /** Why a role may not write this file, or null. The path is given from the root of the working copy with "/". */
 export function checkWrite({ config, role, path }) {
@@ -133,13 +139,13 @@ function split(args, valued) {
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
 
-function gitProblem(args, { role, config, branch, defaultBranch }) {
+function gitProblem(args, { role, config, branch, defaultBranch, portfolio }) {
   let i = 0;
   while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1;
   const elsewhere = args.slice(0, i).some((arg) => /^(-C$|--(git-dir|work-tree))/.test(arg));
   const [verb, ...rest] = args.slice(i);
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
-  if (['commit', 'push'].includes(verb) && role === 'documentation') return 'Sayfaları iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.';
+  if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `${portfolio ? 'Kopyayı' : 'Sayfaları'} iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.`;
   if (verb !== 'push') return null;
   const { flags, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
@@ -203,7 +209,7 @@ function ownScript([name, ...args]) {
 }
 
 /** Commands that change something. Everybody may look. */
-const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'block', 'retry', 'done', 'cancel'];
+const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'block', 'retry', 'done', 'cancel'];
 /** Commands the user decides about, with the question they get. */
 const QUESTIONS = {
   cancel: (number) => `#${number} işi iptal edilsin mi? Issue ve açık PR'ı kapanır.`,
@@ -234,6 +240,7 @@ function problem(argv, context) {
   const [verb, action, ...more] = own;
   if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
   if (Object.hasOwn(QUESTIONS, verb)) return ask(QUESTIONS[verb](action, more[0]));
+  if (verb === 'portfolio' && action === 'skip') return ask('Son sürüm portföyde gösterilmesin mi? Açık portföy PR\'ı varsa kapanır.');
   if (verb === 'resume' && own.includes('--takeover')) return ask(`#${action} işini bu oturum devralsın mı? Başka bir oturumda bir rol hâlâ çalışıyor olabilir.`);
   if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
   if (verb !== 'config' || !action) return null;
@@ -246,14 +253,15 @@ const UNREADABLE = new RegExp(`\\b(git\\s+push|gh|codex|claude|mint(lify)?|aw(\\
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".
  * @param branch the branch that is checked out, or null when unknown
+ * @param portfolio the copy of the portfolio the role works in, if it does
  */
-export function checkCommand({ config, role, text, branch, defaultBranch }) {
+export function checkCommand({ config, role, text, branch, defaultBranch, portfolio }) {
   const list = commands(text);
   if (!list) return UNREADABLE.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
   let current = branch;
   for (const { argv } of list) {
-    const result = problem(argv, { config, role, branch: current, defaultBranch });
+    const result = problem(argv, { config, role, branch: current, defaultBranch, portfolio });
     if (result?.reason) found.push(result);
     // From here on another branch or another repository may be checked out.
     if (/^(cd|pushd|popd|set-location)$/.test(argv[0]) || (argv[0] === 'git' && argv.some((arg) => arg === 'checkout' || arg === 'switch'))) current = null;

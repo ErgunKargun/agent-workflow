@@ -9,10 +9,11 @@ import { api, placeOf } from './github.mjs';
 import { allowed } from './globs.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { checkPages } from './pages.mjs';
+import { closeRecord } from './portfolio.mjs';
+import { markReady, pullOf, pullsOf } from './pulls.mjs';
 import { approvals, fingerprint } from './record.mjs';
-import { run } from './run.mjs';
 import { readRun } from './runs.mjs';
-import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns } from './work.mjs';
+import { changeWork, readFacts, readStage, readWork, syncRuns } from './work.mjs';
 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
@@ -211,14 +212,6 @@ export async function commitDocs(project, number) {
 export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
 const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
 
-/** Marks a draft as ready. REST has no way to do it; the cloud offers an address of its own, elsewhere `gh` does it. */
-async function markReady(project, number) {
-  const { path, repository, options } = placeOf(project);
-  if (project.environment === 'cloud') return api('POST', `${path}/pulls/${number}/ccr/ready_for_review`, {}, options);
-  const { code, stderr } = await run('gh', ['pr', 'ready', String(number), '--repo', repository], { timeoutMs: MINUTE });
-  if (code !== 0) throw new Error(`PR #${number} incelemeye açılamadı: ${stderr.trim() || 'cevap gelmedi'}`);
-}
-
 /**
  * Pushes the branch and opens its pull request as a draft, or updates the open one.
  * @param text the description; an open pull request keeps its own when this is empty
@@ -279,9 +272,11 @@ export async function wait(project, number, { pause = () => sleep(MINUTE), times
 export async function finish(project, number, summary) {
   const work = await readWork(project, number);
   if (!work.open) return;
-  const { stage, why, next } = await readStage(project, work);
+  const { stage, why, next, portfolio } = await readStage(project, work);
   if (stage !== 'COMPLETED') throw new Error(`#${number} kapatılmadı, aşaması ${stage}. ${why}${next ? ` Sıradaki adım: ${next}` : ''}\nVazgeçilen iş için: aw cancel ${number}`);
   if (!summary) throw new Error('Kısa bir özet gerekli. Onu standart girdiden ver.');
+  // Its pull request is merged. GitHub closes no issue of another repository by itself.
+  if (portfolio?.record) await closeRecord(project, portfolio.record);
   await changeWork(project, number, (now) => ({ ...now, summary }), { state: 'closed', state_reason: 'completed' });
 }
 

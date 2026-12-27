@@ -21,7 +21,7 @@ Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer pr
 3. Güncel varsayılan daldan iş dalı açılır. Coder ve tester çalışır, taslak PR açılır, gereken roller bitince incelemeye gider.
 4. Codex inceler, denetimler çalışır, koşullar tamamsa kapı birleştirir.
 5. Geniş testler varsayılan dalda çalışır. Bir hata çıkarsa kaydı açılır ve düzelene kadar sürüm çıkmaz.
-6. Sürüm kartla çıkar. Orchestrator ne yapıldığını özetler ve Issue'yu kapatır.
+6. Sürüm kartla çıkar ve portföy sitende gösterilir. Orchestrator ne yapıldığını özetler ve Issue'yu kapatır.
 
 ## Neye sen karar verirsin
 
@@ -31,6 +31,7 @@ Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer pr
 | Kuralları belirleyen dosyalar | O PR'ı kapı değil, sen birleştirirsin |
 | Sürüm | Kart. Numarayı sen seçersin |
 | Production yayını | GitHub'daki çalışma sayfasında, ayrıca |
+| Portföy sitesi | Oradaki PR'ı sen birleştirirsin |
 | Rollerin modeli ve eforu | Ayar. Sistem senin yerine başka model seçmez |
 
 ## Buradan sonra

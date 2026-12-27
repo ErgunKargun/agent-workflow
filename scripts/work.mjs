@@ -1,11 +1,12 @@
 /** The work items of a project as they stand on GitHub. */
-import { describe } from '../decide.mjs';
 import { listRecords, readAfter } from './after.mjs';
 import { ROLES } from './config.mjs';
 import { pathOf, readDesign, readRequirements } from './documents.mjs';
 import { all, api, fileOn, hubOf, placeOf, together, unlessMissing } from './github.mjs';
 import { DEBT } from './labels.mjs';
-import { approvals, EMPTY, linkOf, ownPull, render, toWork } from './record.mjs';
+import { readPortfolio } from './portfolio.mjs';
+import { pullOf, readReview } from './pulls.mjs';
+import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
@@ -22,12 +23,6 @@ export async function readWork(project, number) {
   const work = toWork(issue, owner);
   if (!work) throw new Error(`#${number} bir iş kaydı değil. Yalnızca aw new ile, depo sahibinin hesabından açılan Issue sayılır.`);
   return work;
-}
-
-/** Whether everybody can read the repository, and with it the work items. */
-export async function isPublic(project) {
-  const { path, options } = placeOf(project);
-  return !(await api('GET', path, {}, options)).private;
 }
 
 /** The open work items, newest first. */
@@ -80,48 +75,6 @@ export function changeWork(project, number, change, issue = {}) {
 /** Writes the runs of this computer into the record. What GitHub missed because it was away is caught up here too. */
 export const syncRuns = (project, number) => changeWork(project, number, (record) => record);
 
-/** The checks of a commit. The narrow key of the user's computer may not read them; then the jobs of GitHub Actions take their place. */
-async function checksOf({ path, options }, sha) {
-  try {
-    return await all(`${path}/commits/${sha}/check-runs`, {}, { pick: (page) => page.check_runs, ...options });
-  } catch (error) {
-    if (error.status !== 403) throw error;
-    const runs = await all(`${path}/actions/runs`, { head_sha: sha }, { pick: (page) => page.workflow_runs, ...options });
-    const jobs = await together(runs.map(async (run) => {
-      const found = await all(`${path}/actions/runs/${run.id}/jobs`, {}, { pick: (page) => page.jobs, ...options });
-      return found.length ? found : [run]; // It waits for its first job.
-    }));
-    return jobs.flat();
-  }
-}
-
-/** How many conversations of a pull request are open. REST does not know it, and the cloud has an address of its own instead of GraphQL. */
-async function openThreads({ path, repository, options }, number, environment) {
-  if (environment === 'cloud') return (await api('GET', `${path}/pulls/${number}/ccr/review_threads`, {}, options)).filter((thread) => !thread.resolved).length;
-  const [owner, name] = repository.split('/');
-  const query = 'query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}';
-  let open = 0;
-  for (let after = null; ; ) {
-    const { data } = await api('POST', 'graphql', { query, variables: { owner, name, number, after } }, options);
-    const { nodes, pageInfo } = data.repository.pullRequest.reviewThreads;
-    open += nodes.filter((thread) => !thread.isResolved).length;
-    if (!pageInfo.hasNextPage) return open;
-    after = pageInfo.endCursor;
-  }
-}
-
-/** Every pull request of a branch. */
-export function pullsOf(project, branch) {
-  const { path, owner, options } = placeOf(project);
-  return all(`${path}/pulls`, { state: 'all', head: `${owner}:${branch}` }, options);
-}
-
-/** The pull request of a work item, or null. GitHub calls a merged one "closed" as well. */
-export async function pullOf(project, { record }) {
-  const pull = record?.state.branch ? ownPull(record, await pullsOf(project, record.state.branch)) : null;
-  return pull ? { ...pull, state: pull.merged_at ? 'merged' : pull.state } : null;
-}
-
 async function readPull(project, work) {
   const pull = await pullOf(project, work);
   if (!pull) return null;
@@ -129,14 +82,8 @@ async function readPull(project, work) {
   const { number: id, html_url: url, title, body, state, draft, head: { sha } } = pull;
   const known = { number: id, url, title, body, state, draft, head: sha, linked: linkOf(body) === number, ...(state === 'merged' && { merged: { sha: pull.merge_commit_sha, at: pull.merged_at } }) };
   if (state !== 'open' || draft) return known;
-  const place = placeOf(project);
-  const { path, options } = place;
-  const [checks, statuses, comments, reviews, files, unresolvedThreads, requirements, design] = await together([
-    checksOf(place, sha), all(`${path}/commits/${sha}/status`, {}, { pick: (page) => page.statuses, ...options }), all(`${path}/issues/${id}/comments`, {}, options),
-    all(`${path}/pulls/${id}/reviews`, {}, options), all(`${path}/pulls/${id}/files`, {}, options), openThreads(place, id, project.environment),
-    ...['requirements', 'design'].map((name) => fileOn(hubOf(project), pathOf(number, name), sha)),
-  ]);
-  return { ...known, documents: { requirements, design }, ...describe({ pull, repository: place.repository, checks, statuses, comments, reviews, files, unresolvedThreads }) };
+  const [requirements, design, review] = await together([...['requirements', 'design'].map((name) => fileOn(hubOf(project), pathOf(number, name), sha)), readReview(project, pull)]);
+  return { ...known, documents: { requirements, design }, ...review };
 }
 
 /** What the design says about the job. */
@@ -145,7 +92,7 @@ export const planOf = ({ requirements, design }, number) => readDesign(design ??
 /** Everything `stageOf` needs to know about a work item. */
 export async function readFacts(project, work) {
   const { number, open, done, record } = work;
-  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false, after: null };
+  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false, after: null, portfolio: null };
   if (!record || !open) return facts;
   const { runs, retried, branch, fixes } = record.state;
   const plan = planOf(record, number);
@@ -160,13 +107,14 @@ export async function readFacts(project, work) {
   ]);
   const debt = records.some(({ item, label }) => item === number && label === DEBT.name);
   const after = pull?.state === 'merged' ? await readAfter(hubOf(project), project.defaultBranch, work, pull, project.rules) : null;
+  const portfolio = after?.release?.state === 'done' ? await readPortfolio(project, after.release.tag) : null;
   // What is owed is written down and gets a pull request of its own.
-  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, round, fixes) };
+  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, portfolio, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, round, fixes) };
 }
 
 /** Where a work item stands. */
 export async function readStage(project, work) {
   const facts = await readFacts(project, work);
   const { checks, agents } = project.rules;
-  return { ...stageOf(facts, { ...GATE, checks, documentation: agents.documentation.write }), pull: facts.pull, missing: facts.missing };
+  return { ...stageOf(facts, { ...GATE, checks, documentation: agents.documentation.write }), pull: facts.pull, missing: facts.missing, portfolio: facts.portfolio };
 }

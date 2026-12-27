@@ -90,6 +90,7 @@ Bu, GitHub'daki otomatik Codex incelemesini değiştirmez; kapı onu yine bekler
 | `release.enabled` | `true` | Sürüm adımı. Projenin sürümü başka yoldan çıkıyorsa kapat |
 | `release.production` | `false` | Sürümden sonra yayın |
 | `release.rollback` | `docs/rollback.md` | Geri alma adımlarının yazılı olduğu dosya |
+| `portfolio.enabled` | `true` | Çıkan sürümü `<hesabın>.github.io` sitesinde gösterir. Özel depo yalnızca projenin ayarında `true` yazıyorsa gösterilir |
 | `skills.<ad>` | [Beceriler](beceriler.md) sayfasındaki durum | Bir beceriyi açar veya kapatır |
 
 `release.production` açılmadan önce projede şunlar hazır olmalı; biri eksikse sürüm çıkmaz:

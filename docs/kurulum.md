@@ -60,7 +60,7 @@ Proje başına bir kez:
 
 `gh`'nin olağan girişi her şeyi yapabilir, production onayını da. Ajanlar için yalnızca gereken izinleri taşıyan, süreli bir anahtar kullan:
 
-1. [İzinleri doldurulmuş sayfayı aç](https://github.com/settings/personal-access-tokens/new?name=agent-workflow&description=agent-workflow&expires_in=90&contents=write&pull_requests=write&issues=write&actions=write&workflows=write&repository_advisories=write&statuses=read&security_events=read), "Only select repositories" altında projelerini seç ve anahtarı oluştur. Deployments, Environments, Administration ve Secrets izinlerini verme.
+1. [İzinleri doldurulmuş sayfayı aç](https://github.com/settings/personal-access-tokens/new?name=agent-workflow&description=agent-workflow&expires_in=90&contents=write&pull_requests=write&issues=write&actions=write&workflows=write&repository_advisories=write&statuses=read&security_events=read), "Only select repositories" altında projelerini ve portföy siteni seç, anahtarı oluştur. Deployments, Environments, Administration ve Secrets izinlerini verme.
 2. Terminalde `gh auth login` yaz, "Paste an authentication token" seç ve anahtarı oraya yapıştır. Sohbete yapıştırma.
 
 Bulut oturumunda bu gerekmez; orada claude.ai'nin GitHub bağlantısı kullanılır.

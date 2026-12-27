@@ -4,9 +4,10 @@ import { RELEASE, runsOf, unchecked } from './after.mjs';
 import { APPROVE } from './documents.mjs';
 import { api, hubOf, placeOf, together } from './github.mjs';
 import { changeSession, readSession } from './project.mjs';
+import { pullOf } from './pulls.mjs';
 import { fingerprint } from './record.mjs';
 import { readRelease, releaseProblems } from './release.mjs';
-import { changeWork, pullOf, readWork } from './work.mjs';
+import { changeWork, readWork } from './work.mjs';
 
 const shorten = (texts) => [...texts.slice(0, 10), ...(texts.length > 10 ? [`ve ${texts.length - 10} tane daha`] : [])];
 const options = (yes, other, no) => [{ label: APPROVE, description: yes }, { label: other, description: no }];

@@ -3,8 +3,9 @@ import { claudeProblems, claudeVersion, installedPlugins } from './claude.mjs';
 import { codexProblems } from './codex.mjs';
 import { defaults, resolve } from './config.mjs';
 import { git } from './git.mjs';
-import { api, repositoryOf, together, unlessMissing } from './github.mjs';
+import { api, placeOf, repositoryOf, together, unlessMissing } from './github.mjs';
 import { compareClaude } from './init.mjs';
+import { siteFor } from './portfolio.mjs';
 import { missingSkills } from './skills.mjs';
 import { actionsIn, readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
 
@@ -48,6 +49,16 @@ function protection(root) {
 /** Reads something from GitHub and judges it. GitHub answers 403 when the plan of the repository or the key does not cover it; `note` says so. */
 const judged = (path, name, judge, note) => api('GET', path).then((found) => ({ name, problems: judge(found) }), (error) => (error.status === 403 ? { name, problems: [], note } : { name, problems: [error.message] }));
 
+/** Whether the site of the owner can be read, if this project is shown there. A release does not need it, so it is never a mistake. */
+async function portfolio(project) {
+  try {
+    const site = await siteFor(project);
+    return site ? [await api('GET', placeOf(site).path).then(() => ({ name: 'Portföy', problems: [] }))] : [];
+  } catch (error) {
+    return [{ name: 'Portföy', problems: [], note: `site okunamadı, sürümler orada gösterilemez: ${error.message}. Bulutta o depo oturuma eklenmeli, bilgisayarda gh girişi onu kapsamalı. Bu proje orada gösterilmeyecekse: portfolio.enabled = false` }];
+  }
+}
+
 /** Whether these actions are there in the versions the workflows name. GitHub says so only when it runs them, and then nothing merges. */
 async function versions(used) {
   const [source, name] = ['repos/ErgunKargun/agent-workflow', 'Action sürümleri'];
@@ -76,7 +87,7 @@ function onGitHub(root, branch, { checks }, { files, isPrivate }) {
       const problems = ruleProblems(rules, checks);
       return problems.length ? [...problems, 'Kural dosyasını aw ruleset yazar. Kullanıcı onu GitHub\'da Settings > Rulesets > New ruleset > Import a ruleset ile içe aktarır.'] : [];
     }, 'GitHub bu depoda kural sunmuyor; özel depoda ücretli plan ister. Dalı yalnızca kancalar ve kapı korur'),
-    isPrivate ? { name: 'CodeQL', problems: [], note: 'özel depoda ücretli plan ister, kod taranmaz' }
+    isPrivate ? { name: 'CodeQL', problems: [], note: 'kişisel hesapta yalnızca herkese açık depoda çalışır, burada kod taranmaz' }
       : judged(`${path}/code-scanning/default-setup`, 'CodeQL', ({ state }) => (scanned || state === 'configured' ? [] : ['Kod taranmıyor. Kullanıcı açar: GitHub\'da Settings > Advanced Security > CodeQL analysis > Set up > Default']),
         'durumu bu girişle okunamıyor. GitHub\'da Settings > Advanced Security altında "CodeQL analysis" açık olmalı'),
   ]);
@@ -100,7 +111,7 @@ export async function examine({ root, found }) {
   ]);
   const files = found?.config ? readWorkflows(root, found.commit) : {};
   const rules = errors.length ? defaults : found?.rules;
-  const remote = found?.commit && hub.problems.length === 0 ? await onGitHub(root, found.defaultBranch, rules, { files, isPrivate: hub.isPrivate }) : [];
+  const remote = found?.commit && hub.problems.length === 0 ? (await Promise.all([onGitHub(root, found.defaultBranch, rules, { files, isPrivate: hub.isPrivate }), portfolio({ ...found, rules })])).flat() : [];
   return [
     version('Node', process.versions.node, '22.0.0', 'https://nodejs.org'),
     version('Git', /\d+(\.\d+)+/.exec(git(process.cwd(), ['--version']) ?? '')?.[0], '2.29.0', 'https://git-scm.com'),

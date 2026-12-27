@@ -21,6 +21,7 @@ flowchart TD
   gate --> base[Varsayılan dal]
   base --> after[Geniş testler]
   after --> release[Sürüm, istenirse production]
+  release --> site["Portföy sitesinde PR"]
   user -. onay .-> issue
   user -. onay .-> release
 ```
@@ -46,7 +47,7 @@ Bir kural okunamıyorsa cevap "hayır"dır: ayar bozuksa rol başlamaz, GitHub'd
 | Gereksinimler, tasarım, onaylar, rol çalışmaları | İşin GitHub Issue'su |
 | Onaylanan belgelerin kopyası | İş dalında `.agentic/work/<no>/` |
 | Ayar | Varsayılan dalda `.agentic/config.json` |
-| Bulunan hata ve eksik doküman | `defect` ve `docs-debt` etiketli Issue'lar |
+| Bulunan hata, eksik doküman, yarım portföy güncellemesi | `defect`, `docs-debt` ve `portfolio` etiketli Issue'lar |
 | İşin aşaması | Hiçbir yerde. Her seferinde GitHub'daki durumdan hesaplanır |
 | Açık oturumun geçici ayarı ve çalışan roller | Bilgisayarda, deponun Git klasöründe `agentic/`. Commit edilmez |
 
