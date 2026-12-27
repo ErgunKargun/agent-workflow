@@ -6,6 +6,7 @@ import { git } from './git.mjs';
 import { api, repositoryOf, together } from './github.mjs';
 import { compareClaude } from './init.mjs';
 import { defaults } from './project.mjs';
+import { readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
 
 /** Why roles with these settings cannot run. Every pair of model and effort is looked at once. */
 export async function modelProblems(roles) {
@@ -20,10 +21,10 @@ const version = (name, found, wanted, fix) => ({ name: `${name} ${found ?? ''}`.
 async function github(root) {
   const repository = root && repositoryOf(root);
   try {
-    const [{ login }] = await together([api('GET', 'user'), ...(repository ? [api('GET', `repos/${repository}`)] : [])]);
+    const [{ login }, about] = await together([api('GET', 'user'), ...(repository ? [api('GET', `repos/${repository}`)] : [])]);
     if (!repository) return { name: `GitHub (${login})`, problems: root ? ['bu projenin origin adresi GitHub\'da değil; iş kaydı, PR ve birleştirme çalışmaz'] : [] };
     const [owner] = repository.split('/');
-    return { name: `GitHub (${repository})`, problems: owner.toLowerCase() === login.toLowerCase() ? [] : [`gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`] };
+    return { name: `GitHub (${repository})`, isPrivate: about.private, problems: owner.toLowerCase() === login.toLowerCase() ? [] : [`gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`] };
   } catch (error) {
     return { name: 'GitHub', problems: [`${error.message}. Giriş için: gh auth login`] };
   }
@@ -44,7 +45,25 @@ function protection(root) {
   }
 }
 
-/** @returns {Promise<{ name: string, problems: string[] }[]>} in the order in which they should be put right */
+/** Reads something from GitHub and judges it. GitHub answers 403 when the plan of the repository or the key does not cover it; `note` says so. */
+const judged = (path, name, judge, note) => api('GET', path).then((found) => ({ name, problems: judge(found) }), (error) => (error.status === 403 ? { name, problems: [], note } : { name, problems: [error.message] }));
+
+/** Whether GitHub itself protects the default branch and scans the code. */
+function onGitHub(root, branch, { checks }, { files, isPrivate }) {
+  const path = `repos/${repositoryOf(root)}`;
+  const scanned = Object.values(files).some((text) => /uses:\s*github\/codeql-action\/analyze@/.test(text));
+  return Promise.all([
+    judged(`${path}/rules/branches/${encodeURIComponent(branch)}`, `${branch} dalının koruması`, (rules) => {
+      const problems = ruleProblems(rules, checks);
+      return problems.length ? [...problems, 'Kural dosyasını aw ruleset yazar. Kullanıcı onu GitHub\'da Settings > Rulesets > New ruleset > Import a ruleset ile içe aktarır.'] : [];
+    }, 'GitHub bu depoda kural sunmuyor; özel depoda ücretli plan ister. Dalı yalnızca kancalar ve kapı korur'),
+    isPrivate ? { name: 'CodeQL', problems: [], note: 'özel depoda ücretli plan ister, kod taranmaz' }
+      : judged(`${path}/code-scanning/default-setup`, 'CodeQL', ({ state }) => (scanned || state === 'configured' ? [] : ['Kod taranmıyor. Kullanıcı açar: GitHub\'da Settings > Advanced Security > CodeQL analysis > Set up > Default']),
+        'durumu bu girişle okunamıyor. GitHub\'da Settings > Advanced Security altında "CodeQL analysis" açık olmalı'),
+  ]);
+}
+
+/** @returns {Promise<{ name: string, problems: string[], note?: string }[]>} in the order in which they should be put right. `note` says why something could not be judged */
 export async function examine({ root, found }) {
   const { config: { agents }, errors } = found?.config ? found : resolve({ defaults, project: { version: 1 } });
   // A role with a wrong value is reported by the settings themselves.
@@ -53,13 +72,17 @@ export async function examine({ root, found }) {
   const [claude, hub, claudeModels, codexModels] = await Promise.all([
     claudeVersion(), github(root), modelProblems(roles.filter((r) => r.provider === 'anthropic')), modelProblems(roles.filter((r) => r.provider === 'openai')),
   ]);
+  const files = found?.config ? readWorkflows(root, found.commit) : {};
+  const rules = errors.length ? defaults : found?.rules;
+  const remote = found?.commit && hub.problems.length === 0 ? await onGitHub(root, found.defaultBranch, rules, { files, isPrivate: hub.isPrivate }) : [];
   return [
     version('Node', process.versions.node, '22.0.0', 'https://nodejs.org'),
     version('Git', /\d+(\.\d+)+/.exec(git(process.cwd(), ['--version']) ?? '')?.[0], '2.29.0', 'https://git-scm.com'),
     version('Claude Code', claude, '2.1.345', 'Güncellemek için: claude update'),
     hub,
     project(root, found),
-    ...(found?.config ? [{ name: 'Model koruması', problems: protection(root) }] : []),
+    ...(found?.config ? [{ name: 'Model koruması', problems: protection(root) }, { name: 'İş akışları', problems: workflowProblems(files, rules) }] : []),
+    ...remote,
     { name: `Claude modelleri, gerçek çağrıyla (${names('anthropic')})`, problems: claudeModels },
     ...(names('openai') ? [{ name: `Codex modelleri, yalnızca hesap ve listeden (${names('openai')})`, problems: codexModels }] : []),
   ];

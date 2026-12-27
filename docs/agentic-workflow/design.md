@@ -345,7 +345,7 @@ Kapı bugün de çalışıyor. Yeni koşullar varsayılan olarak kapalı gelir. 
 
 PR, açıklamasındaki `Work item: #12` satırıyla iş kaydına bağlanır. Korunan bir dosya değiştiyse veya PR'ın iş kaydı yoksa kapı birleştirmez, sana sorar; Dependabot PR'ları da bu yüzden sana gelir. Onay geçersizse veya bilgi okunamıyorsa bekler.
 
-GitHub tarafında `master` için bir kural seti kurulur: PR zorunlu, denetimler zorunlu ve yalnızca GitHub Actions'tan kabul edilir, bütün yorumlar çözülmüş olmalı, force push ve silme kapalı, kuralı atlayabilen kimse yok. Kapı da bu kurallara tabidir. Kendi PR'ını onaylayamadığın için gereken onay sayısı sıfır kalır.
+GitHub tarafında `master` için bir kural seti kurulur: PR zorunlu, denetimler zorunlu ve yalnızca GitHub Actions'tan kabul edilir, bütün yorumlar çözülmüş olmalı, force push ve silme kapalı, kuralı atlayabilen kimse yok. Dosyayı `aw ruleset` projenin denetim adlarıyla yazar, sen içe aktarırsın. Kapı da bu kurallara tabidir. Kendi PR'ını onaylayamadığın için gereken onay sayısı sıfır kalır.
 
 ## 8. Doğrulama
 
@@ -373,7 +373,7 @@ CI, test sonucunu JUnit biçiminde üretir; Node, Vitest ve Playwright bunu dest
 
 **Hata kaydı.** Kapının yaptığı birleştirme GitHub'da başka iş akışını tetiklemez, bu yüzden `post-merge` işini kapı başlatır. PR'ı sen birleştirirsen GitHub kendisi başlatır. `post-merge` başarısız olursa iş akışı `defect` etiketli bir Issue açar: hatalı test, commit, çalışma bağlantısı ve ilgili kriter. Aynı hata ikinci kez Issue açmaz. Kaydı, hatanın kalmadığını gösteren sonraki `post-merge` çalışması kapatır; birleştirme tek başına kapatmaz. Beklenen davranış onaylı bir kriterde yazıyorsa düzeltme PR'ı o işin onayına dayanır, yeni onay gerekmez. Birleşen işte senin elle bulduğun hata da aynı türden kayıt olur; onu düzelten PR'ın birleşmesi kapatır. `defect` açıkken sürüm çıkmaz. Engellememesi gereken bir kayıt varsa etiketini sen kaldırırsın.
 
-**Güvenlik.** Bağımlılıklar OSV-Scanner, gizli bilgiler gitleaks ve GitHub'ın açık olan push koruması, kod ise CodeQL ile taranır. CodeQL kişisel hesaplarda yalnızca public depolarda çalışır; özel depoda bu katman "yok" diye raporlanır. Security rolü riskli işlerde ve yayından önce çalışır; her bulgusu dosya, tetikleyen adım ve kanıt taşır. Public depoda henüz düzeltilmemiş bir kod açığının ayrıntısı Issue'ya yazılmaz: taslak güvenlik bildirimi açılır, açılamıyorsa yalnızca sana iletilir.
+**Güvenlik.** Bağımlılıklar OSV-Scanner, gizli bilgiler gitleaks ve GitHub'ın açık olan push koruması, kod ise CodeQL ile taranır. CodeQL için GitHub'ın hazır kurulumu kullanılır: projenin dillerini kendisi bulur, derleme adımı istemez, onu GitHub'da bir kez sen açarsın. PR'daki bulgusu denetimi başarısız yapar ve kapıyı durdurur. Kişisel hesaplarda yalnızca public depolarda çalışır; özel depoda bu katman "yok" diye raporlanır. Security rolü riskli işlerde ve yayından önce çalışır, `master`'daki açık CodeQL uyarılarına da bakar; her bulgusu dosya, tetikleyen adım ve kanıt taşır. Public depoda henüz düzeltilmemiş bir kod açığının ayrıntısı Issue'ya yazılmaz: taslak güvenlik bildirimi açılır, açılamıyorsa yalnızca sana iletilir.
 
 **Codex bulguları.** `AGENTS.md`, Codex'e `.agentic/work/` altındaki onaylı belgelere göre incelemesini söyler. P0 kritik, P1 yüksek, P2 orta, P3 düşük sayılır. Yerel inceleme dosya, açıklama, kanıt, ilgili gereksinim ve öneri alanlarını yapılandırılmış biçimde verir. Coder bulguyu önce kodda doğrular. Coder'ın katılmadığı bir güvenlik bulgusu kapatılmaz, sana sorulur.
 
@@ -447,7 +447,7 @@ Beceriler bu deponun marketplace dosyasından, sabit commit ile ve **yalnızca b
 
 - Yalnızca seçtiğin depolar. Yeni açılan depoyu listeye sen eklersin.
 - Yazma: Contents, Pull requests, Issues, Actions, Workflows, Repository security advisories, Repository creation.
-- Okuma: Commit statuses. Bu anahtarda "Checks" izni bulunmadığı için `aw`, CI sonucunu Actions üzerinden okur.
+- Okuma: Commit statuses, Code scanning alerts. Bu anahtarda "Checks" izni bulunmadığı için `aw`, CI sonucunu Actions üzerinden okur.
 - **Verilmez:** Deployments, Environments, Administration, Secrets.
 
 Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı `gh` saklar; proje dosyasına veya ayara yazılmaz.

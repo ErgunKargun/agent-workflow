@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { repositoryOf } from '../scripts/github.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
+import { rulesetFor } from '../scripts/workflows.mjs';
 import { alive, AW, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
 
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
@@ -39,6 +40,57 @@ test('init adds what is missing and keeps what is there', (t) => {
   assert.equal(aw('init').status, 1);
   assert.equal(settings(), '{ // mine');
   assert.match(aw('init', { cwd: folder(t) }).text, /Git deposu değil/);
+});
+
+test('init adds the workflows and keeps the project\'s own', (t) => {
+  const { work, origin, aw } = project(t, null);
+  const has = (path) => existsSync(join(work.root, path));
+  const read = (path) => readFileSync(join(work.root, path), 'utf8');
+  origin.git('branch', '-m', 'main');
+  work.put('package.json', '{}');
+  work.put('build.gradle.kts', '');
+  const first = aw('init');
+  assert.equal(first.status, 0, first.text);
+  for (const name of ['ci', 'review-gate', 'post-merge', 'release']) assert.ok(has(`.github/workflows/${name}.yml`), name);
+  assert.match(read('.github/workflows/post-merge.yml'), /branches: \[main\]/);
+  assert.deepEqual([...read('.github/dependabot.yml').matchAll(/package-ecosystem: (.+)/g)].map(([, name]) => name), ['github-actions', 'npm', 'gradle']);
+  assert.match(read('.github/pull_request_template.md'), /^Work item: #\n[^]*## Doküman etkisi/);
+  assert.match(first.text, /Tamamlanması gereken:\n- Projenin kendi komutları yazılmamış: ci\.yml, post-merge\.yml\n/);
+  const second = aw('init');
+  assert.match(second.text, /^Zaten vardı, dokunulmadı: /);
+  assert.doesNotMatch(second.text, /Eklendi/);
+
+  const own = project(t, { version: 1, release: { enabled: false } });
+  const files = {
+    '.github/workflows/build.yml': 'name: Build\non: [push, pull_request]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: []\n',
+    '.github/workflows/gate.yaml': 'name: Gate\non:\n  workflow_run:\n    workflows: [Build]\njobs:\n  gate:\n    steps:\n      - uses: ErgunKargun/agent-workflow@v1\n        with:\n          after-merge: build.yml\n',
+    '.github/dependabot.yaml': 'version: 2\n', 'docs/PULL_REQUEST_TEMPLATE.md': 'x\n', 'AGENTS.md': '# Ours\n', 'CLAUDE.md': 'x\n',
+  };
+  for (const [path, text] of Object.entries(files)) own.work.put(path, text);
+  const { text } = own.aw('init');
+  for (const [path, before] of Object.entries(files).filter(([path]) => path !== 'AGENTS.md')) assert.equal(readFileSync(join(own.work.root, path), 'utf8'), before, path);
+  assert.match(readFileSync(join(own.work.root, 'AGENTS.md'), 'utf8'), /^# Ours\n\n## Code Review Rules\n/);
+  assert.deepEqual(readdirSync(join(own.work.root, '.github')).sort(), ['dependabot.yaml', 'workflows']);
+  assert.deepEqual(readdirSync(join(own.work.root, '.github/workflows')).sort(), ['build.yml', 'gate.yaml', 'post-merge.yml']);
+  for (const expected of [/gate\.yaml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor/, /şu işler yok: security, acceptance/, /İşlerin örnekleri: .*templates/]) assert.match(text, expected);
+  // The gate has to hear of the project's own workflow.
+  rmSync(join(own.work.root, '.github/workflows/gate.yaml'));
+  own.aw('init');
+  assert.match(readFileSync(join(own.work.root, '.github/workflows/review-gate.yml'), 'utf8'), /workflows: \["Build"\]/);
+  assert.doesNotMatch(text, /AGENTS\.md onaylı belgelerden/);
+  // Rules from before the work items stay as they are, but Codex would not know of the approved documents.
+  own.work.put('AGENTS.md', '## Code Review Rules\n\n- Ours.\n');
+  assert.match(own.aw('init').text, /AGENTS\.md onaylı belgelerden söz etmiyor/);
+  // Settings with a mistake do not stop it. It names them.
+  own.work.put(CONFIG, '{"version":1,"checks":"check"}');
+  assert.match(own.aw('init').text, /config\.json geçersiz: checks/);
+});
+
+test('prints the rules for the default branch with the checks of the project', (t) => {
+  const { status, text } = project(t, { version: 1, checks: ['check', 'lint'] }).aw('ruleset');
+  assert.equal(status, 0, text);
+  assert.deepEqual(JSON.parse(text).rules.at(-1).parameters.required_status_checks.map(({ context }) => context), ['check', 'lint']);
+  assert.match(project(t, { version: 1, checks: [] }).aw('ruleset').text, /Ayar geçersiz:\n- checks/);
 });
 
 test('shows the roles and the settings with their mistakes', (t) => {
@@ -224,26 +276,73 @@ test('a record that was left open can be closed by hand', (t) => {
   assert.match(aw('runs end a1').text, /zaten bitmiş/);
 });
 
+/** Sets the workflow up in a project and brings its files to the default branch. */
+function setUp({ work, origin, aw, github }) {
+  aw('init');
+  for (const name of ['ci', 'post-merge']) work.put(`.github/workflows/${name}.yml`, readFileSync(join(work.root, `.github/workflows/${name}.yml`), 'utf8').replace('The commands of the project are missing in this step.', 'x'));
+  work.commit('set up');
+  origin.git('pull', '--quiet', '--ff-only', work.root, 'HEAD');
+  github.change({ rules: rulesetFor(['check', 'security', 'acceptance']).rules, scanning: 'configured' });
+}
+
 test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const complete = project(t);
-  complete.aw('init');
+  setUp(complete);
   const { status, text } = complete.aw('doctor');
   assert.equal(status, 0, text);
   assert.doesNotMatch(text, /✗/);
-  assert.match(text, /✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/);
+  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/, /✓ İş akışları\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
 
-  const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' } } }, {
+  const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' }, security: { model: 'claude-opus-8-8', enabled: false } } }, {
     claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' },
   });
   github.change({ refuse: [{ on: 'repos/', status: 404 }] });
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
   for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(high\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
+  // Neither a role that is off nor one with a wrong value is asked, and nothing on GitHub without a login.
+  assert.match(broken.text, /gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-9-9 high, claude-opus-5-6 high\)/);
+  assert.doesNotMatch(broken.text, /dalının koruması/);
   github.change({ refuse: [], login: 'someone' });
   assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh someone hesabıyla/);
   const elsewhere = project(t, null);
   elsewhere.work.git('remote', 'set-url', 'origin', elsewhere.origin.root);
   assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
+});
+
+test('doctor names what is missing on GitHub', (t) => {
+  const it = project(t);
+  const bare = it.aw('doctor');
+  assert.equal(bare.status, 1);
+  for (const expected of [/✗ İş akışları\n  - Birleştirme kapısı yok/, /✗ master dalının koruması\n  - Dala PR olmadan[^]*aw ruleset/, /✗ CodeQL\n  - Kod taranmıyor/]) assert.match(bare.text, expected);
+
+  setUp(it);
+  // What the working copy says does not count before it is on the default branch.
+  rmSync(join(it.work.root, '.github'), { recursive: true });
+  it.github.change({ scanning: 'not-configured' });
+  assert.match(it.aw('doctor').text, /✓ İş akışları\n✓ master dalının koruması\n✗ CodeQL/);
+  // Projects may have a workflow of their own for it.
+  it.origin.put('.github/workflows/codeql.yml', 'on: push\njobs:\n  scan:\n    steps:\n      - uses: github/codeql-action/analyze@x\n');
+  it.origin.commit('scan');
+  assert.match(it.aw('doctor').text, /✓ CodeQL/);
+
+  // A private repository without a paid plan has neither, and a key may not be allowed to ask. That is said, but it is no mistake of the project.
+  it.github.change({ private: true, refuse: [{ on: 'rules/branches', status: 403 }] });
+  const closed = it.aw('doctor');
+  assert.equal(closed.status, 0, closed.text);
+  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: özel depoda/);
+  it.github.change({ private: false, refuse: [{ on: 'default-setup', status: 403 }] });
+  assert.match(it.aw('doctor').text, /\n– CodeQL: durumu bu girişle okunamıyor/);
+  it.github.change({ refuse: [{ on: 'rules/branches', status: 500 }] });
+  const unknown = it.aw('doctor');
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.text, /✗ master dalının koruması\n  - .*500/);
+
+  // Settings with a mistake are named, and the rest is judged by the usual ones.
+  it.github.change({ refuse: [] });
+  it.origin.put(CONFIG, '{"version":1,"checks":"check"}');
+  it.origin.commit('mistake');
+  assert.match(it.aw('doctor').text, /✗ Proje ayarı[^\n]*\n  - checks[^]*✓ İş akışları/);
 });
 
 test('only an address on GitHub names a repository there', (t) => {

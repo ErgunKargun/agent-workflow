@@ -32,7 +32,7 @@ async function judge() {
     release ? null : readRelease(hub, branch), ...(production ? [unlessMissing(hub.get('/environments/production')), fileAt(rollback, commit)] : []),
   ]);
   return {
-    release, production,
+    release, production, rollback,
     problems: [...(facts ? releaseProblems(facts, { version, commit }, settings) : []), ...(production ? productionProblems({ owner, isPrivate, environment, rollback: Boolean(wayBack?.trim()) }, settings) : [])],
   };
 }
@@ -46,7 +46,7 @@ async function publish() {
   return release;
 }
 
-const { problems, release, production } = await judge();
+const { problems, release, production, rollback } = await judge();
 if (problems.length) {
   show(`## ${tag} çıkmadı`, '', ...problems.map((problem) => `- ${problem}`));
   fail(`${tag} çıkmadı: ${problems.join(' | ')}`);
@@ -54,6 +54,7 @@ if (problems.length) {
   const { html_url: url } = release ?? await publish();
   setOutput('tag', tag);
   setOutput('production', production);
+  setOutput('rollback', rollback);
   show(`## ${tag} ${release ? 'zaten çıkmıştı' : 'çıktı'}`, '', url, ...(production ? ['', `Production yayını GitHub'da senin onayını bekler: ${page}`] : []));
   console.log(`${tag} ${release ? 'zaten çıkmıştı' : 'çıktı'}: ${url}`);
 }

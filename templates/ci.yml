@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push makes the run of the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The gate waits for the jobs that "checks" in .agentic/config.json names: check, security and acceptance.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Replace this step with the project's build, lint, type check and tests.
+      # The tests leave JUnit reports in the folder "reports", for example:
+      #   mkdir -p reports && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/node.xml
+      #   npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/vitest.xml
+      #   PLAYWRIGHT_JUNIT_OUTPUT_FILE=reports/playwright.xml npx playwright test --reporter=list,junit
+      # Other tools write them somewhere else, Gradle to build/test-results. Name that folder under "path" then.
+      - run: |
+          echo "::error::The commands of the project are missing in this step."
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: junit
+          path: reports
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ErgunKargun/agent-workflow/actions/security@v1
+
+  # GitHub counts a skipped check as passed, so this one runs whatever happened before.
+  acceptance:
+    needs: [check, security]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit*
+          path: reports
+      - uses: ErgunKargun/agent-workflow/actions/acceptance@v1
+        with:
+          needs: ${{ toJSON(needs) }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: verification
+          path: verification.json

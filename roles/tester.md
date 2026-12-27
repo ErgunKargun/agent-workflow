@@ -15,6 +15,7 @@ test("AC-12-1 geçersiz adres reddedilir", ...)
 
 4. Watch every test fail at least once, for example against the code before the change, in a copy in a temporary folder. Product code in this working copy stays as it is. A test that cannot fail proves nothing.
 5. Run the acceptance tests and the project's full test suite.
+6. Keep what runs on every pull request quick. Broad and slow tests, and those of criteria marked `[post-merge]`, run after the merge in `post-merge.yml`. Say in your report which command runs them, so that devops can add it.
 
 - Tests are deterministic: no real network, no dependence on time or order.
 - Never adjust an expectation to what the code does. If a requirement is unclear, return the question.

@@ -75,6 +75,8 @@ function answer(hub, method, path, data) {
     if (hub.labels?.some(({ name }) => name === data.name)) throw new Refusal(422);
     return (hub.labels ??= []).push(data) && data;
   }
+  if (does('GET', 'rules/branches/[^/]+')) return hub.rules ?? [];
+  if (does('GET', 'code-scanning/default-setup')) return { state: hub.scanning ?? 'not-configured' };
   if (does('GET', 'releases/latest')) return hub.releases?.length ? { ...hub.releases.at(-1), html_url: url('releases/tag', hub.releases.at(-1).tag_name) } : (() => { throw new Refusal(404); })();
   if (does('GET', 'commits/(heads|tags)/[^/]+')) {
     // GitHub answers like this when there is no such commit, and not that it was not found.

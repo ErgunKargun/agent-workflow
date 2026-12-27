@@ -1,0 +1,67 @@
+name: Release
+run-name: v${{ inputs.version }}
+
+# The release card starts this once the user agrees. Starting it again changes nothing that is done.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without a "v", such as 1.4.0
+        required: true
+      commit:
+        description: Full number of the commit the user agreed to
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      production: ${{ steps.release.outputs.production }}
+      rollback: ${{ steps.release.outputs.rollback }}
+    steps:
+      - id: release
+        uses: ErgunKargun/agent-workflow/actions/release@v1
+        with:
+          version: ${{ inputs.version }}
+          commit: ${{ inputs.commit }}
+
+  # Only with "release.production" in .agentic/config.json. The user agrees on the page of this run.
+  production:
+    needs: release
+    if: needs.release.outputs.production == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      # Replace this step with the project's deployment, and the next one with a check that it really works there.
+      - name: Deploy
+        run: |
+          echo "::error::The commands of the project are missing in this step."
+          exit 1
+      - name: Check the deployment
+        run: |
+          echo "::error::The commands of the project are missing in this step."
+          exit 1
+      - name: Show the way back
+        if: failure()
+        run: cat "$ROLLBACK" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          ROLLBACK: ${{ needs.release.outputs.rollback }}

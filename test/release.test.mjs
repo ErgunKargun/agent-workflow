@@ -166,7 +166,7 @@ test('the action makes the release the user agreed to', async (t) => {
   const { code, writes, outputs, summary, output } = await run(t);
   assert.equal(code, 0, output);
   assert.deepEqual(writes, [['POST', '/releases', { tag_name: 'v1.3.0', target_commitish: NEW, name: 'v1.3.0', body: '- E-posta', generate_release_notes: true, make_latest: 'true' }]]);
-  assert.equal(outputs, 'tag=v1.3.0\nproduction=false\n');
+  assert.equal(outputs, 'tag=v1.3.0\nproduction=false\nrollback=docs/rollback.md\n');
   assert.match(summary, /v1\.3\.0 çıktı[^]*https/);
   assert.equal((await run(t, { files: { 'CHANGELOG.md': null } })).writes[0][2].body, '');
 });
@@ -196,7 +196,7 @@ test('the action refuses what the card would refuse', async (t) => {
 test('a release that exists is not made again', async (t) => {
   // The tests of a later commit and an open defect say nothing about what is out already.
   const { code, writes, outputs, summary } = await run(t, { tags: { 'v1.3.0': NEW }, runs: [], defects: [{ number: 15, title: 'x', body: '', user: { login: 'me' } }] });
-  assert.deepEqual([code, writes, outputs], [0, [], 'tag=v1.3.0\nproduction=false\n']);
+  assert.deepEqual([code, writes, outputs], [0, [], 'tag=v1.3.0\nproduction=false\nrollback=docs/rollback.md\n']);
   assert.match(summary, /v1\.3\.0 zaten çıkmıştı/);
   const other = await run(t, { tags: { 'v1.3.0': OLD } });
   assert.deepEqual([other.code, other.writes], [1, []]);
@@ -213,7 +213,7 @@ test('the action lets nothing go to production without its protection', async (t
   const settings = { version: 1, release: { production: true } };
   const files = { 'docs/rollback.md': 'Önceki sürümü yeniden yayınla.' };
   const good = await run(t, { settings, files, environment: PROTECTED });
-  assert.deepEqual([good.code, good.outputs], [0, 'tag=v1.3.0\nproduction=true\n'], good.output);
+  assert.deepEqual([good.code, good.outputs], [0, 'tag=v1.3.0\nproduction=true\nrollback=docs/rollback.md\n'], good.output);
   assert.match(good.summary, /senin onayını bekler: https:\/\/github\.com\/me\/app\/actions\/runs\/9/);
   for (const [options, expected] of [
     [{ files }, /"production" adlı ortam yok/], [{ files, environment: { ...PROTECTED, can_admins_bypass: true } }, /atlayabiliyor/], [{ environment: PROTECTED }, /Geri alma adımları/], [{ environment: PROTECTED, files: { 'docs/rollback.md': ' \n' } }, /Geri alma adımları/],

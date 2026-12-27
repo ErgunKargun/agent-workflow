@@ -151,15 +151,25 @@
 
 ## Görev 6: kurulum ve metinler
 
-**Dosyalar:** `templates/` (`ci.yml`, `post-merge.yml`, `release.yml`, `dependabot.yml`, `review-gate.yml`, `AGENTS.review.md`), `scripts/init.mjs`, `scripts/doctor.mjs`, `scripts/aw.mjs`, `roles/`, `README.md`, `design.md`, `.github/workflows/ci.yml`; testleri
+**Dosyalar:** `templates/` (`ci.yml`, `post-merge.yml`, `release.yml`, `dependabot.yml`, `pull_request_template.md`, `review-gate.yml`, `AGENTS.review.md`), `scripts/workflows.mjs`, `scripts/init.mjs`, `scripts/doctor.mjs`, `scripts/aw.mjs`, `actions/release/` (çıktı `rollback`), `skills/setup/`, `skills/release/`, `roles/`, `README.md`, `design.md`, `.github/workflows/ci.yml`; testleri
 
-- `aw init` eksik iş akışlarını ekler, var olanı değiştirmez. Projenin kendi CI dosyası varsa eklenecek işleri yazdırır.
+**Arayüz:**
+
+- `readWorkflows(root, commit?) → { [ad]: metin }`: çalışma kopyasının veya bir commit'in iş akışları.
+- `workflowProblems(files, { checks, release }) → string[]`: `aw init` çalışma kopyası için, `aw doctor` varsayılan dal için aynı denetimi kullanır.
+- `rulesetFor(checks)`, `ruleProblems(rules, checks) → string[]`.
+
+**Kurallar**
+
+- `aw init` eksik iş akışlarını ekler, var olanı değiştirmez ve neyin eksik kaldığını yazar. Kapı veya `check` işi başka adlı bir dosyadaysa ikincisi eklenmez.
 - `aw ruleset`: `master` kural setini projenin `checks` ayarıyla yazdırır.
-- `aw doctor`: iş akışlarını, `junit` çıktısını ve etkin kural setini denetler.
-- Bu deponun CI'ında `security`, `codeql` ve `acceptance` işleri kendi action'larıyla çalışır.
+- `aw doctor`: varsayılan daldaki iş akışlarını, `junit` çıktısını, etkin kural setini ve CodeQL'i denetler. GitHub'ın planı veya anahtar izin vermiyorsa hata saymaz, nedenini yazar.
+- Zorunlu bir iş yalnızca PR'da çalışan bir iş akışındaysa sayılır.
+- Bu deponun CI'ında `security` ve `acceptance` işleri kendi action'larıyla çalışır.
+- CodeQL için ayrı iş akışı yazılmaz, GitHub'ın hazır kurulumu kullanılır: projenin dillerini kendisi bulur, derleme adımı ve action güncellemesi istemez.
 
-- [ ] Testler: `init adds the workflows and keeps the project's own`, `the ruleset asks for every check of the settings`, `doctor names what is missing on GitHub`, `every third-party action is pinned to a full commit` (action dosyalarını da kapsar).
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `init adds the workflows and keeps the project's own`, `the rule on the default branch waits for every check and nobody can bypass it`, `names what keeps the workflows of a project from working together`, `doctor names what is missing on GitHub`, `every third-party action is pinned to a full commit` (action dosyalarını da kapsar).
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 7: kanıt
 

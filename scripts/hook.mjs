@@ -88,7 +88,8 @@ async function onGitHub(project) {
   try {
     const hub = hubOf(quick);
     const [open, items, records] = await together([isPublic(quick), listWork(quick), listRecords(hub)]);
-    const list = (entries) => [...entries.slice(0, 10).map(({ number, title }) => `  - #${number} ${title.slice(0, 100)}`), ...(entries.length > 10 ? [`  - ve ${entries.length - 10} tane daha`] : [])];
+    // Claude Code takes at most 10,000 characters from a hook, and most of them belong to the instructions.
+    const list = (entries) => [...entries.slice(0, 5).map(({ number, title }) => `  - #${number} ${title.slice(0, 80)}`), ...(entries.length > 5 ? [`  - ve ${entries.length - 5} tane daha`] : [])];
     return [
       `- Depo ${open ? 'herkese açık, iş kayıtlarını ve belgeleri herkes okuyabilir' : 'özel'}.`,
       ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...list(items)] : ['- Açık iş yok.']),
