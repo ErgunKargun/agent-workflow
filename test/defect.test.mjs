@@ -95,7 +95,7 @@ async function run(t, { needs = { test: { result: 'success' }, security: { resul
       if (method === 'POST' && path === '/issues') return { number: 20, labels: keepsLabels ? body.labels.map((name) => ({ name })) : [] };
       if (method !== 'GET') return {};
       if (path === '/issues') return query.state !== 'open' ? [] : query.creator === 'me' ? works : query.labels === 'defect' ? defects : [];
-      if (path === '/pulls') return query.state === 'closed' ? [{ number: 3, merged_at: null, head: { ref: 'feature/14' } }, merged(13, SHA, 'feature/12'), merged(15, OLD, 'feature/14')].filter(({ head: { ref } }) => query.head === `me:${ref}`) : [];
+      if (path === '/pulls') return query.state === 'closed' ? [{ number: 3, merged_at: null, head: { ref: 'feature/14' } }, merged(13, SHA, 'feature/12'), merged(15, OLD, 'feature/14'), { ...merged(17, OLD, 'feature/16'), merged_at: null }].filter(({ head: { ref } }) => query.head === `me:${ref}`) : [];
       return { '/issues/16': debt, '/commits/master': { sha: newest }, '/pulls/13': merged(13, SHA, 'feature/12'), '/pulls/15': merged(15, OLD, 'feature/14'), [`/commits/${SHA}/pulls`]: pulls, [`/compare/${OLD}...${SHA}`]: { status: contains }, ...(labels.includes('defect') && { '/labels/defect': { name: 'defect' } }) }[path];
     },
   });

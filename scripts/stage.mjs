@@ -1,5 +1,5 @@
 /** Works out where a work item stands from what is on GitHub. Nothing is remembered between two looks, and everything here is pure. */
-import { itemProblem, openCheck, reviewOf, ruleFile } from '../decide.mjs';
+import { docsProblem, itemProblem, openCheck, reviewOf, ruleFile } from '../decide.mjs';
 import { DEBT } from './labels.mjs';
 
 const byStart = (runs) => [...runs].sort((a, b) => a.startedAt - b.startedAt);
@@ -43,7 +43,7 @@ function beforeTheBranch({ number, record, approved, branch, pull }) {
 /** What the gate asks of the work item before it merges, as a step, or null. The rest of it is looked at before the work on the branch. */
 function openForTheGate({ number, record, pull, debt }, documentation) {
   const item = pull.linked ? { number, known: true, open: true, record, documents: pull.documents, debt } : null;
-  const problem = itemProblem({ item, branch: record.state.branch, files: pull.files }, documentation);
+  const problem = itemProblem({ item, branch: record.state.branch }) ?? docsProblem({ item, files: pull.files }, documentation);
   if (!problem) return null;
   if (problem.code === 'none') return step('PR_OPEN', 'orchestrator', `PR #${pull.number} açıklamasında "Work item: #${number}" satırı yok. Kapı bu yüzden birleştirmez.`, `aw pr ${number}`);
   if (problem.code === 'documents') return step('PR_OPEN', 'orchestrator', 'Daldaki belgeler onaylanan metin değil.', `aw start ${number}`);

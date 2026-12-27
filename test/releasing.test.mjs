@@ -43,6 +43,8 @@ test('criteria checked by hand need the user\'s word', (t) => {
   assert.equal(recorded().state.manual.commit, commit);
   assert.match(ok('card 12 manual'), /elle bakılacak bir kriter kalmadı/);
   assert.match(status(), /COMPLETED/);
+  github.change({ issues: github.read().issues.map((issue) => ({ ...issue, state: 'closed' })) });
+  fails('card 12 manual', /birleşmiş ve açık bir iş değil/);
 });
 
 test('there is nothing to check by hand before the merge', (t) => {

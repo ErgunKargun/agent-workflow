@@ -21,8 +21,8 @@ const record = work?.record && { ...work.record, state: { ...work.record.state, 
 
 /** Compares the criteria of the item with the reports. */
 function examine() {
-  const item = work ? { ...work, record, known: true, documents: record, debt: true } : { number, known: false };
-  const problem = itemProblem({ item, branch: event.head.ref, files: [] }, []);
+  const item = work ? { ...work, record, known: true, documents: record } : { number, known: false };
+  const problem = itemProblem({ item, branch: event.head.ref });
   if (problem) return { problems: [`#${number} ${PROBLEMS[problem.code]}.`], criteria: [] };
   const { tests, problems } = readReports(input('reports'));
   const criteria = judge(readRequirements(record.requirements, number).criteria, tests);

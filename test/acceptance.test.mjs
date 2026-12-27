@@ -76,6 +76,15 @@ test('a work item that does not cover this pull request proves nothing', async (
   assert.equal((await run(t, { issue: { record: { blocked: 'x' } } })).code, 0);
 });
 
+test('a correction after the merge is judged by its tests, whatever it corrects', async (t) => {
+  for (const label of ['defect', 'docs-debt']) {
+    const issue = { record: { fixes: { number: 15, label, pull: 5, since: 1, head: SHA } } };
+    const { code, verification, output } = await run(t, { issue });
+    assert.deepEqual([code, verification.problems], [0, []], output);
+    assert.equal((await run(t, { issue, reports: { 'junit/a.xml': report(['AC-12-1 a', '<failure/>']) } })).code, 1);
+  }
+});
+
 test('nothing passes when GitHub cannot be read or there is no pull request', async (t) => {
   for (const options of [{ refuse: [{ on: 'GET /issues/12', status: 403 }] }, { refuse: [{ on: 'GET /pulls/7', status: 404 }] }, { event: { ref: 'refs/heads/master' } }]) {
     const { code, verification } = await run(t, options);

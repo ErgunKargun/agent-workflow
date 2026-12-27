@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, itemProblem, reviewedCommit } from '../decide.mjs';
+import { decide, reviewedCommit } from '../decide.mjs';
 import { approve, EMPTY } from '../scripts/record.mjs';
 import { documents } from './support.mjs';
 
@@ -105,13 +105,14 @@ test('documentation the design asks for has to be there or be owed', () => {
   assert.equal(withItem({ plan }).action, 'wait');
   assert.equal(withItem({ plan }, { files: ['src/a.ts', 'docs/x.mdx'] }).action, 'merge');
   assert.equal(withItem({ plan, debt: true }).action, 'merge');
+  // What nobody can read is no "no".
+  assert.equal(withItem({ plan: { docs: 'maybe' } }).action, 'wait');
   // The first pull request of the item had it.
   assert.equal(withItem({ plan, state: { fixes: { number: 15, label: 'defect', since: 1 } } }).action, 'merge');
   // One that pays the debt has to bring it, whatever is owed.
   const pays = { state: { fixes: { number: 16, label: 'docs-debt', since: 1 } }, debt: true };
   assert.equal(withItem(pays).action, 'wait');
   assert.equal(withItem(pays, { files: ['docs/x.mdx'] }).action, 'merge');
-  assert.equal(itemProblem({ item: item({ plan }), branch: 'feature/x', files: [] }, options.documentation).code, 'docs');
 });
 test('asks a person after too many rounds', () => {
   const notes = ['1111111', '2222222', '3333333', '4444444', '5555555'].map((commit) => ({ author: BOT, commit, body: 'Findings' }));

@@ -72,30 +72,37 @@ export function openCheck(checks, required) {
 export const ruleFile = (files) => files.find((f) => PROTECTED.some((p) => p.test(f)));
 
 /**
- * Why the work item of a pull request does not allow the merge, or null.
- * @param item null when the pull request names none, else its number, whether that is `known` as a work item, `open`, its `record`,
- *   `documents` as they are on the branch, and whether documentation is owed (`debt`)
- * @param documentation the paths that count as documentation
+ * Why no approved work item stands behind a pull request, or null.
+ * @param item null when the pull request names none, else its number, whether that is `known` as a work item, `open`, its `record` and
+ *   `documents` as they are on the branch
  * @returns {{ code: string, reason: string } | null}
  */
-export function itemProblem({ item, branch, files }, documentation) {
+export function itemProblem({ item, branch }) {
   const no = (code, reason) => ({ code, reason });
   if (!item) return no('none', 'it belongs to no work item');
-  const { number, known, open, record, documents, debt } = item;
+  const { number, known, open, record, documents } = item;
   if (!known) return no('other', `#${number} is not a work item`);
   if (!record) return no('unreadable', `the record of #${number} cannot be read`);
-  const { blocked, branch: own, fixes } = record.state;
+  const { blocked, branch: own } = record.state;
   if (!open) return no('closed', `#${number} is closed`);
   if (blocked) return no('blocked', `#${number} is blocked`);
   if (own !== branch) return no('branch', own ? `#${number} is worked on in the branch ${own}` : `#${number} has no branch`);
   const given = approvals(record);
   if (!given.requirements || !given.design) return no('unapproved', `the documents of #${number} are not approved`);
   const other = ['requirements', 'design'].find((name) => fingerprint(documents[name] ?? '') !== fingerprint(record[name]));
-  if (other) return no('documents', `${other}.md on the branch is not the approved text`);
+  return other ? no('documents', `${other}.md on the branch is not the approved text`) : null;
+}
+
+/**
+ * Says that the documentation an approved item asks for is missing in its pull request, or null.
+ * @param item with `debt` when somebody has written down that it follows later
+ * @param documentation the paths that count as documentation
+ */
+export function docsProblem({ item: { record, debt }, files }, documentation) {
+  const { fixes } = record.state;
   // A correction after the merge follows a pull request that has settled this already, unless it is there to pay the debt.
   const wanted = fixes ? fixes.label === 'docs-debt' : readDesign(record.design, []).docs !== 'no' && !debt;
-  if (wanted && !files.some((file) => allowed(documentation, file))) return no('docs', 'documentation is asked for, but none was changed');
-  return null;
+  return wanted && !files.some((file) => allowed(documentation, file)) ? { code: 'docs', reason: 'documentation is asked for, but none was changed' } : null;
 }
 
 /**
@@ -119,7 +126,7 @@ export function decide(pr, { reviewer, checks, maxRounds, documentation }) {
   }
   if (pr.unresolvedThreads > 0) return wait(`${pr.unresolvedThreads} review threads are open`);
   if (pr.changesRequested) return wait('a reviewer asked for changes');
-  const problem = pr.item === undefined ? null : itemProblem(pr, documentation);
+  const problem = pr.item === undefined ? null : itemProblem(pr) ?? docsProblem(pr, documentation);
   if (problem && !['none', 'other'].includes(problem.code)) return wait(problem.reason);
   const file = ruleFile(pr.files);
   if (file) return ask(`${file} sets the rules of this workflow`);
