@@ -1,0 +1,68 @@
+/** The record of a work item as it stands in the body of a GitHub issue. Everything here is pure. */
+import { createHash } from 'node:crypto';
+
+/** What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself. */
+export const EMPTY = { v: 1, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
+
+const TITLES = { request: 'İstek', requirements: 'Gereksinimler', design: 'Tasarım' };
+const SECTIONS = Object.keys(TITLES);
+const MARK = /^\s*<!-- (\/?agent-workflow:[^\n]*?) -->\s*$/;
+/** GitHub refuses more than 65,536 characters. */
+const LIMIT = 65_000;
+
+/** Line endings, spaces at the end of a line and empty lines around the text say nothing, and github.com changes some of them. */
+const plain = (text) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\n+$/g, '');
+
+export const fingerprint = (text) => createHash('sha256').update(plain(text)).digest('hex');
+
+/** The text of the issue. */
+export function render(record) {
+  const lines = [`<!-- agent-workflow:state ${JSON.stringify(record.state).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')} -->`, '> Bu kaydı agent-workflow tutar. Aşağıdaki metin elle değişirse onayı düşer.'];
+  for (const name of SECTIONS.filter((section) => record[section] !== null)) {
+    const text = plain(record[name]);
+    if (text.split('\n').some((line) => MARK.test(line))) throw new Error(`${TITLES[name]} metninde kaydın kendi işareti geçiyor (<!-- agent-workflow:... -->). O satırı değiştir.`);
+    lines.push('', `# ${TITLES[name]}`, `<!-- agent-workflow:${name} -->`, '', text, '', `<!-- /agent-workflow:${name} -->`);
+  }
+  const body = `${lines.join('\n')}\n`;
+  if (body.length > LIMIT) throw new Error(`İki belge birlikte GitHub'ın sınırını aşıyor (${body.length} karakter, en çok ${LIMIT}). İşi daha küçük işlere böl.`);
+  return body;
+}
+
+/** @returns the record, or null when the text is none, is damaged or comes from a version that is not known here */
+export function parse(body) {
+  const lines = plain(body ?? '').split('\n');
+  const marks = lines.map((line, at) => ({ at, name: MARK.exec(line)?.[1] })).filter(({ name }) => name);
+  const [first, ...rest] = marks;
+  if (first?.at !== 0 || !first.name.startsWith('agent-workflow:state ')) return null;
+  let state;
+  try {
+    state = JSON.parse(first.name.slice('agent-workflow:state '.length));
+  } catch {
+    return null;
+  }
+  if (state?.v !== EMPTY.v || !Array.isArray(state.runs) || !state.approvals || typeof state.approvals !== 'object' || Array.isArray(state.approvals)) return null;
+  const record = { state, request: null, requirements: null, design: null };
+  let next = 0; // Sections come in a fixed order and each at most once.
+  for (let i = 0; i < rest.length; i += 2) {
+    const [start, end] = [rest[i], rest[i + 1]];
+    const at = SECTIONS.findIndex((name) => start.name === `agent-workflow:${name}`);
+    if (at < next || end?.name !== `/agent-workflow:${SECTIONS[at]}`) return null;
+    record[SECTIONS[at]] = plain(lines.slice(start.at + 1, end.at).join('\n'));
+    next = at + 1;
+  }
+  return record;
+}
+
+/** Which documents have an approval that was given for the text they hold now. */
+export function approvals({ state, requirements, design }) {
+  const given = state.approvals;
+  const first = requirements !== null && given.requirements?.sha256 === fingerprint(requirements);
+  // A design answers certain requirements. When they change, it has to be looked at again.
+  return { requirements: first, design: first && design !== null && given.design?.sha256 === fingerprint(design) && given.design.requirements === given.requirements.sha256 };
+}
+
+/** The record with the approval of its present documents. */
+export function approve(record, documents, at) {
+  const given = documents.map((name) => [name, { sha256: fingerprint(record[name]), ...(name === 'design' && { requirements: fingerprint(record.requirements) }), at }]);
+  return { ...record, state: { ...record.state, approvals: { ...record.state.approvals, ...Object.fromEntries(given) } } };
+}

@@ -11,6 +11,8 @@ const whole = (min, max) => (value) => (Number.isInteger(value) && value >= min 
 // An empty list would give a role every tool. A role never starts another agent.
 const tools = (value) => (Array.isArray(value) && value.length > 0 && value.every((v) => /^[A-Za-z][\w*-]*$/.test(v) && !['Agent', 'Task'].includes(v))) || 'araç adlarından oluşan, boş olmayan bir liste olmalı; Agent içeremez';
 const texts = (value) => (Array.isArray(value) && value.every((v) => typeof v === 'string' && v !== '')) || 'metinlerden oluşan bir liste olmalı';
+// Without a name nothing would have to pass.
+const names = (value) => (texts(value) === true && value.length > 0) || 'en az bir denetim adı içeren bir liste olmalı';
 
 function model(value, { provider }) {
   // Only full names: an alias such as "opus" moves to a newer model without anyone asking for it.
@@ -34,6 +36,8 @@ const ROLE = {
 };
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);
+/** Settings of the whole project. */
+const COMMON = { checks: names };
 
 /** Objects are combined, everything else is replaced. */
 function merge(base, extra) {
@@ -43,9 +47,13 @@ function merge(base, extra) {
 }
 
 function problems(config) {
-  const found = Object.keys(config).filter((key) => key !== 'agents').map((key) => `${key}: böyle bir ayar yok`);
-  if (!isObject(config.agents)) return [...found, 'agents: bir nesne olmalı'];
-  for (const [role, settings] of Object.entries(config.agents)) {
+  const { agents, ...common } = config;
+  const found = Object.entries(common).flatMap(([key, value]) => {
+    const hint = Object.hasOwn(COMMON, key) ? COMMON[key](value) : null;
+    return hint === true ? [] : [hint === null ? `${key}: böyle bir ayar yok` : `${key}: ${JSON.stringify(value)} olamaz; ${hint}`];
+  });
+  if (!isObject(agents)) return [...found, 'agents: bir nesne olmalı'];
+  for (const [role, settings] of Object.entries(agents)) {
     const path = `agents.${role}`;
     if (!Object.hasOwn(FIELDS, role)) found.push(`${path}: böyle bir rol yok; roller: ${ROLES.join(', ')}`);
     else if (!isObject(settings)) found.push(`${path}: bir nesne olmalı`);
