@@ -98,7 +98,8 @@ test('the update is prepared once and continued after an interruption', (t) => {
   const text = ok('portfolio', { CLAUDE_CODE_SESSION_ID: 's2' });
   const second = workcopy(session(null, 's2').portfolio);
   assert.match(text, /anan dosyalar: src\/projects\.js/);
-  assert.equal(readFileSync(join(second.root, 'src/projects.js'), 'utf8'), PAGE['src/projects.js']);
+  // Git on Windows may write its own line ends into the copy.
+  assert.equal(second.read('src/projects.js').replaceAll('\r\n', '\n'), PAGE['src/projects.js']);
   assert.ok(existsSync(join(second.root, 'new.txt')));
   assert.match(readFileSync(join(second.root, '.git/config'), 'utf8'), /name = Owner/);
   assert.equal(github.read().issues.length, 2);
