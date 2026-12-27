@@ -1,6 +1,6 @@
 # Kişisel ajan geliştirme sistemi: tasarım
 
-**Durum:** onayını bekliyor, 27 Aralık 2026. Sen onaylayana kadar kod yazılmaz; etiket, dal koruması ve diğer depolar değişmez.
+**Durum:** 27 Aralık 2026'da onaylandı. Onaydan sonra Duet üzerinden onay seçeneği eklendi (bölüm 6).
 
 ## 1. Özet
 
@@ -10,11 +10,11 @@ Bunun için bu depo genişletilecek: Claude Code eklentisi, PR'ları birleştire
 
 ### Onaylarken kabul ettiğin kararlar
 
-İsteğinde açık kalan veya değiştirmeyi önerdiğim noktalar bunlar. Birini istemiyorsan numarasını yazman yeterli.
+İsteğinde açık kalan veya değiştirmeyi önerdiğim noktalar bunlar. Birini değiştirmek istersen numarasını yazman yeterli.
 
 | # | Karar | Neden |
 |---|---|---|
-| 1 | **Onay, soru kartına basarak verilir.** Sohbete "onaylıyorum" yazmak veya Duet'ten mesaj göndermek onay kaydı oluşturmaz. | Yazılan mesajları okuyan kanca, başka ajanların mesajlarında da çalışıyor. Kartın cevabı ise senden gelir. |
+| 1 | **Onay, soru kartına basarak verilir.** Sohbete "onaylıyorum" yazmak onay kaydı oluşturmaz. Duet üzerinden onay ayrı bir seçenektir ve kapalı gelir (bölüm 6). | Yazılan mesajları okuyan kanca, başka ajanların mesajlarında da çalışıyor. Kartın cevabı ise senden gelir. |
 | 2 | **Küçük işte tek kart çıkar.** Ayrı analyst, designer ve tester çalışmaz. CI, Codex incelemesi ve birleştirme koşulları aynen uygulanır. | Tek satırlık düzeltme için `max` eforda üç ajan çalıştırmak kotanı boşa harcar. |
 | 3 | **İş başına dokuz dosya yerine iki belge** yazılır: `requirements.md` ve `design.md`. | Birlikte onaylanan bilgi bölünürse hangi dosyanın güncel olduğu belirsizleşir. İstediğin başlıkların hepsi bu iki belgede yer alır. |
 | 4 | **PR önce taslak açılır.** Testler, güvenlik ve doküman aynı dalda bitince incelemeye açılır. | Codex incelemesi, PR incelemeye açılınca başlıyor. Böylece yarım iş için inceleme harcanmaz. |
@@ -154,7 +154,7 @@ proje/                              sistemin kurulduğu depo
 
 Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar.
 
-Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış için Claude Code 2.1.295 veya daha yeni bir sürüm gerekir.
+Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
 
 ## 5. Roller, modeller ve ayar
 
@@ -195,6 +195,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 - Öncelik sırası: eklentinin varsayılanları, sonra proje ayarı, en son `local` veya `cloud` bölümü. Sonraki öncekini ezer.
 - Alt ajan dosyaları her oturum başında bu ayardan `.claude/agents/` altına üretilir ve commit edilmez. Böylece ayar ile çalışan ajan birbirinden ayrılamaz. Projede aynı adla elle yazılmış bir ajan varsa üzerine yazılmaz, hata verilir.
 - Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden kontrol edilir. Claude modelleri için `aw doctor`, ayar değiştiğinde model başına küçük bir gerçek çağrı yapar.
+- `approvals.duet`, Duet üzerinden onayı açar (bölüm 6). Yalnızca birleştirdiğin bir PR ile açılabilir, oturum içinden açılamaz.
 - Roller ayar dosyasını değiştiremez. Orchestrator onu yalnızca sen isteyince, `aw config` ile değiştirir.
 - Kapı ve CI, ayarı `master`'dan okur. Bir PR kendi kuralını gevşetemez.
 
@@ -264,6 +265,20 @@ Her görev ilgili gereksinimi, dosyaları, sırasını, testini, riskini ve biti
 2. Kanca, kartı açılmadan önce denetler. Soru belgenin güncel metnine ait değilse veya cevap önceden doldurulmuşsa kart açılmaz.
 3. "Onayla" dersen kanca onayı parmak iziyle birlikte Issue'ya yazar. Orchestrator'ın bu kaydı kendisinin yazması engellenir.
 4. Metin sonradan değişirse parmak izi tutmaz ve onay kendiliğinden düşer.
+
+### Duet üzerinden onay
+
+Bu yol kapalı gelir ve `approvals.duet` ayarıyla açılır. Resmî belgeler, oturumun soru kartını Duet içinden cevaplamanın bir yolunu yazmıyor. Duet oturuma mesaj gönderebiliyor, ama Claude Code bu mesajı senin onayın saymıyor. Bu yüzden ayrı bir yol kullanılır:
+
+1. Orchestrator kart açıp beklemez. Özeti ve belgenin o anki metnine bağlı, tek kullanımlık bir kodu yazıp durur. Kart açıkken oturum gelen mesajı işleyemediği için bu gerekli.
+2. Duet'e onayladığını söylersin, Duet kodu oturuma iletir.
+3. Kanca onayı üç koşul birlikte sağlanırsa kaydeder: Claude Code göndereni Duet olarak işaretlemiştir, kod güncel metne aittir ve daha önce kullanılmamıştır. Kayda `"via": "duet"` yazılır.
+
+Bu yol yalnızca gereksinim ve tasarım onayı içindir. Sürüm, production onayı ve PR birleştirme Duet'ten yapılmaz.
+
+**Bedeli:** Duet de bir yapay zekâdır ve seni yanlış anlayabilir. Ona oturumlara sormadan mesaj gönderme izni verdiysen onayla arana başka bir kontrol girmez. Yol bu yüzden kapalı gelir.
+
+3. adımda bunu senin Duet'inle denerim. Kancaya gelen belgelenmiş alanlar arasında gönderen bilgisi yok, bu yüzden sonucu şimdiden söyleyemem. Gönderen güvenilir biçimde ayırt edilemezse seçenek eklenmez, onay kartta kalır.
 
 ### Aşamalar
 
@@ -440,7 +455,7 @@ Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı 
 
 Codex'te giriş yoksa başka modele geçilmez. Doküman için `docs-debt` Issue'su açılır; riskli işin yerel incelemesi yapılamıyorsa iş BLOCKED olur. Bulutta dokümanı Claude'un yazmasını istersen `cloud` bölümüne sen yazarsın.
 
-**Claude Duet** giriş kapın olarak kalır: ondan Claude Code oturumu başlatmasını isteyebilirsin. Resmî belge, oturumun sorularını Duet içinden cevaplayabildiğini söylemiyor. Bu yüzden onay kartını oturumda cevaplarsın.
+**Claude Duet** giriş kapın olarak kalır: ondan Claude Code oturumu başlatmasını veya açık oturuma mesaj iletmesini isteyebilirsin. Onay kartını oturumda cevaplarsın; Duet üzerinden onay, bölüm 6'daki ayrı seçenektir.
 
 ## 14. Değerlendirme ve kullanım
 
@@ -470,11 +485,11 @@ Codex'te giriş yoksa başka modele geçilmez. Doküman için `docs-debt` Issue'
 
 ## 16. Uygulama sırası
 
-Onayından sonra adımların ayrıntılı planını yazıp kodlamaya geçerim. Her adım en az bir PR'dır. Bu depodaki PR'lar kuralları belirlediği için onları sen birleştirirsin. `v1` etiketi 6. adıma kadar eski commit'te kalır.
+Adımların ayrıntılı planı `plans/` klasöründedir; her adımın planı o adıma gelince yazılır. Her adım en az bir PR'dır. Bu depodaki PR'lar kuralları belirlediği için onları sen birleştirirsin. `v1` etiketi 6. adıma kadar eski commit'te kalır.
 
-1. **Temel.** Eksik `v1` etiketi, `line` projesinin kullandığı `e80775d` commit'ine konur. Önce orada gerçekten çalıştığını kayıtlarından doğrularım. `master` koruması kurulur, iş akışlarındaki action'lar commit'e sabitlenir. *Kanıt:* `@v1` çözülür, `master`'a doğrudan push reddedilir.
+1. **Temel.** Eksik `v1` etiketi, `line` projesinin kullandığı `e80775d` commit'ine konur. Önce orada gerçekten çalıştığını kayıtlarından doğrularım. `master` koruması kurulur, iş akışlarındaki action'lar commit'e sabitlenir. *Kanıt:* `@v1` çözülür, `master`'ın etkin kuralları GitHub'dan okunur. Reddedilen push, gerçek depo riske girmesin diye test deposunda denenir.
 2. **Ayar ve roller.** Ayar okuma ve doğrulama, on rol, alt ajan üretimi, model kontrolü, Codex bağdaştırıcısı, `aw doctor`. *Kanıt:* üç işletim sisteminde testler, senaryo 13.
-3. **İş kaydı ve onay.** Issue kaydı, onay kartı, aşama hesabı, devam etme. *Kanıt:* senaryo 1-5 ve 14.
+3. **İş kaydı ve onay.** Issue kaydı, onay kartı, aşama hesabı, devam etme, Duet üzerinden onayın denenmesi. *Kanıt:* senaryo 1-5 ve 14.
 4. **Kapı, test ve güvenlik.** Yeni kapı koşulları, `acceptance`, `security`, `post-merge`, `release`. *Kanıt:* senaryo 6-8 ve 15.
 5. **Doküman, portföy ve refactor.** Mintlify sitesi, portföy akışı, zamanlama, beceri kaydı. *Kanıt:* senaryo 9-12.
 6. **Uçtan uca doğrulama.** 15 senaryo test deposunda baştan çalıştırılır, ardından gerçek pilot olarak `line` güncellenir. Sonuç raporu yazılır ve `v1` ilerletilir.
@@ -522,6 +537,7 @@ Henüz bilmediklerim ve olumsuz çıkarsa ne yapacağım:
 |---|---|
 | Astra'nın aboneliğinde `max` ve `high` eforla açık olması. Giriş yapılmadan görülemiyor | Rol durur, karar senden istenir |
 | claude.ai'nin bu depodaki eklentiyi ne zaman güncellediği ve sabit commit'li becerileri buluta taşıması | Bilgisayarda marketplace'ten kurulur. Bulutta eksik beceri `aw doctor` çıktısında görünür |
+| Duet'ten gelen mesajın kancaya nasıl göründüğü | Duet üzerinden onay eklenmez, onay kartta kalır |
 | GitHub'daki otomatik incelemenin modeli ve eforu | Codex ayarlarından sen bakarsın |
 | Mintlify Free planının kaç siteye izin verdiği | Tek site yayımlanır, diğer projelerin sayfaları depoda ve CI'da denetli kalır |
 | Bulut oturumunun production onayını API'den verip veremediği | Kanca engeller, sonuç raporda sınır olarak yazılır |
