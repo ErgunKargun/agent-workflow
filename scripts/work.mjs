@@ -34,6 +34,12 @@ export async function readWork(project, number) {
   return work;
 }
 
+/** Whether everybody can read the repository, and with it the work items. */
+export async function isPublic(project) {
+  const { path, options } = placeOf(project);
+  return !(await api('GET', path, {}, options)).private;
+}
+
 /** The open work items, newest first. */
 export async function listWork(project) {
   const { path, owner, options } = placeOf(project);
@@ -45,10 +51,11 @@ const plain = (title) => title.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr
 /** Opens a work item, or finds the open one with the same title. */
 export async function createWork(project, { type, title, request }) {
   const { path, owner, options } = placeOf(project);
-  const known = (await listWork(project)).find((work) => plain(work.title) === plain(title));
+  const [works, { login }] = await together([listWork(project), api('GET', 'user', {}, options)]);
+  const known = works.find((work) => plain(work.title) === plain(title));
   if (known) return { ...known, found: true };
+  if (!same(login, owner)) throw new Error(`İş kaydı açılmadı: gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`);
   const issue = await api('POST', `${path}/issues`, { title: title.trim(), body: render({ state: { ...EMPTY, type }, request, requirements: null, design: null }) }, options);
-  if (!same(issue.user.login, owner)) throw new Error(`#${issue.number} açıldı ama iş kaydı sayılmaz: gh ${issue.user.login} hesabıyla çalışıyor, deponun sahibi ${owner}. gh hesabını değiştir ve bu Issue'yu kapat.`);
   return { ...toWork(issue, owner), found: false };
 }
 

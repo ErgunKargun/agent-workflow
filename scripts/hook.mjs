@@ -7,10 +7,11 @@ import { instructions, overview } from './agents.mjs';
 import { readStart, showCard, takeAnswer } from './approval.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate } from './git.mjs';
+import { together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, goOn, inspect, news, readRun, readRuns, saveRun, tokensOf } from './runs.mjs';
-import { listWork, syncRuns } from './work.mjs';
+import { isPublic, listWork, syncRuns } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -79,19 +80,23 @@ function review(project, run) {
   return { again: `Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.` };
 }
 
-/** The open work items in one line each, so that work an earlier session left is not forgotten. */
-async function openItems(project) {
+/** Who can read the work items, and the open ones in one line each, so that work an earlier session left is not forgotten. */
+async function onGitHub(project) {
+  const quick = { ...project, within: 8_000 };
   try {
-    const items = await listWork({ ...project, within: 8_000 });
-    if (items.length === 0) return ['- Açık iş yok.'];
-    return ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...items.slice(0, 10).map(({ number, title }) => `  - #${number} ${title.slice(0, 100)}`), ...(items.length > 10 ? [`  - ve ${items.length - 10} iş daha`] : [])];
+    const [open, items] = await together([isPublic(quick), listWork(quick)]);
+    const first = items.slice(0, 10).map(({ number, title }) => `  - #${number} ${title.slice(0, 100)}`);
+    return [
+      `- Depo ${open ? 'herkese açık, iş kayıtlarını ve belgeleri herkes okuyabilir' : 'özel'}.`,
+      ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...first, ...(items.length > 10 ? [`  - ve ${items.length - 10} iş daha`] : [])] : ['- Açık iş yok.']),
+    ];
   } catch (error) {
     return [`- Açık işler okunamadı: ${error.message}`];
   }
 }
 
 /** What the main session needs to know at its start. */
-function briefing({ config, errors, overrides, source, environment }, { ended, work, items }) {
+function briefing({ config, errors, overrides, source, environment }, { ended, work, hub }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config.agents.orchestrator),
@@ -100,7 +105,7 @@ function briefing({ config, errors, overrides, source, environment }, { ended, w
     `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
     ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
     ...(work ? [`- Bu oturumun işi: #${work}`] : []),
-    ...items,
+    ...hub,
     ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
     ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
   ].join('\n');
@@ -132,8 +137,9 @@ async function introduce(event, input, online) {
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
   if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {} });
-  const items = input.source === 'compact' ? [] : await openItems(project);
-  return { ...say(event, briefing(project, { ended, items, work: known?.work })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+  // After a summary the session goes on with what it knows.
+  const hub = input.source === 'compact' ? [] : await onGitHub(project);
+  return { ...say(event, briefing(project, { ended, hub, work: known?.work })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
 }
 
 const handlers = {

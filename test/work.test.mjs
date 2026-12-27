@@ -40,9 +40,10 @@ test('a second try finds the item it made', async (t) => {
   const second = await createWork(p, { ...wanted, title: '  e-posta  DEĞİŞSİN ' });
   assert.deepEqual([second.number, second.found], [1, true]);
   assert.equal(github.read().issues.length, 1);
-  // An issue of another account would never count, so the user has to know at once.
+  // An issue of another account would never count, so it is not opened at all.
   github.change({ login: 'someone' });
-  await failsWith(createWork(p, { ...wanted, title: 'other' }), /someone.*o/);
+  await failsWith(createWork(p, { ...wanted, title: 'other' }), /açılmadı: gh someone hesabıyla.*sahibi o /);
+  assert.equal(github.read().issues.length, 1);
 });
 
 test('a change reads the record again and keeps what others wrote', async (t) => {
@@ -92,7 +93,8 @@ test('reading goes on when GitHub is away for a moment, writing is never repeate
   github.change({ refuse: [{ on: 'POST', status: 502 }] });
   const before = github.read().calls;
   await failsWith(createWork(p, { type: 'fix', title: 'x', request: 'x' }), /HTTP 502/);
-  assert.equal(github.read().calls - before, 2);
+  // The list of open items, the account, and one try to open the item.
+  assert.equal(github.read().calls - before, 3);
   // A refusal does not go away by asking again.
   github.change({ refuse: [{ on: 'GET', status: 403 }], calls: 0 });
   await failsWith(readWork(p, 1), /HTTP 403/);

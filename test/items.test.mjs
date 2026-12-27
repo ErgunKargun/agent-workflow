@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { wait } from '../scripts/flow.mjs';
+import { afterWaiting } from '../scripts/items.mjs';
 import { readProject } from '../scripts/project.mjs';
 import { DESCRIPTION, DONE, item, onItem } from './support.mjs';
 
@@ -151,11 +152,15 @@ test('waiting ends when GitHub has news', async (t) => {
   const looks = [];
   const still = await wait(place, 12, { times: 3, pause: () => looks.push(1) });
   assert.deepEqual([still.stage, still.waitsFor, looks.length], ['REVIEWING', 'github', 3]);
+  assert.match(afterWaiting(12, still), /@codex review[^]*aw block 12/);
+  assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /Yeniden bekle/);
 
   // An answer that never comes does not end the wait. News does.
   const steps = [{ refuse: [{ on: `commits/${sha}/status`, status: 502 }] }, { refuse: [], threads: [false] }];
   const news = await wait(place, 12, { pause: () => github.change(steps.shift()) });
   assert.deepEqual([news.stage, news.waitsFor, steps.length], ['CHANGES_REQUESTED', 'orchestrator', 0]);
+  assert.equal(afterWaiting(12, news), null);
+  assert.match(ok('wait 12'), /CHANGES_REQUESTED/);
   // What does not wait for GitHub is answered at once, and a refusal ends the wait.
   assert.equal((await wait(place, 12, { pause: () => assert.fail('it waited') })).stage, 'CHANGES_REQUESTED');
   github.change({ threads: [] });

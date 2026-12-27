@@ -49,6 +49,12 @@ async function each(entries, action) {
   return done;
 }
 
+/** What to do when half an hour of waiting brought nothing. */
+export const afterWaiting = (number, { stage, waitsFor }) => {
+  if (stage === 'REVIEWING') return `Yarım saattir sonuç gelmedi. Son commit için PR'a \`@codex review\` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur: aw block ${number} Codex incelemesi gelmiyor`;
+  return waitsFor === 'github' ? 'Yarım saattir değişen bir şey yok. Yeniden bekle.' : null;
+};
+
 const amount = (number) => (number ?? 'bilinmiyor').toLocaleString('tr');
 
 export const commands = {
@@ -115,7 +121,7 @@ export const commands = {
     const project = current();
     const number = numberOf(no);
     const stage = await wait(project, number);
-    say(describe(await readWork(project, number), stage), ...(stage.waitsFor === 'github' ? ['Yarım saattir değişen bir şey yok.'] : []));
+    say(describe(await readWork(project, number), stage), afterWaiting(number, stage) ?? []);
   },
 
   async usage([no]) {

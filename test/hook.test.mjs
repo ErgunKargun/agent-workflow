@@ -139,17 +139,17 @@ test('in a worktree the files there are judged, with the settings of the project
 
 test('a session starts with the open work items', (t) => {
   const { hook, github } = hooked(t);
-  github.change({ issues: [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...Array.from({ length: 11 }, (_, i) => item(20 + i))] });
+  github.change({ issues: [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...Array.from({ length: 11 }, (_, i) => item(20 + i, { title: 'x'.repeat(250) }))] });
   const text = contextOf(hook('SessionStart', { source: 'startup' }));
-  assert.match(text, /Açık işler[^]*#12 E-posta değişsin[^]*ve 2 iş daha/);
+  assert.match(text, /Depo herkese açık[^]*Açık işler[^]*#12 E-posta değişsin[^]*ve 2 iş daha/);
   assert.doesNotMatch(text, /#13|Bu oturumun işi/);
   assert.ok(text.length < 10_000);
   const { calls } = github.read();
   // After a summary the session goes on with what it knows.
   assert.match(contextOf(hook('SessionStart', { source: 'compact' })), /Bu oturumun işi: #12/);
   assert.equal(github.read().calls, calls);
-  github.change({ issues: [] });
-  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Açık iş yok/);
+  github.change({ issues: [], private: true });
+  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Depo özel\.[^]*Açık iş yok/);
   github.change({ refuse: [{ on: 'GET', status: 401 }] });
   assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /okunamadı.*HTTP 401/);
 });

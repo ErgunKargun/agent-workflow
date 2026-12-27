@@ -238,9 +238,11 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
   for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(high\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
+  github.change({ refuse: [], login: 'someone' });
+  assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh someone hesabıyla/);
   const elsewhere = project(t, null);
   elsewhere.work.git('remote', 'set-url', 'origin', elsewhere.origin.root);
-  assert.match(elsewhere.aw('doctor').text, /✗ GitHub\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
+  assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
 });
 
 test('only an address on GitHub names a repository there', (t) => {
