@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/project.mjs';
@@ -167,6 +167,46 @@ test('files a role changed without permission send it back twice, then its resul
   assert.ok(runs()[0].endedAt);
   assert.match(contextOf(hook('PreToolUse', { ...MAIN, tool_name: 'Read', tool_input: { file_path: '/x' } })), /security.*src\/a\.js/);
   assert.equal(hook('PreToolUse', { ...MAIN, tool_name: 'Read', tool_input: { file_path: '/x' } }), null);
+});
+
+test('neither Git\'s ignore rules nor another working copy hide what a role changed', (t) => {
+  const { work, hook, role, runs } = hooked(t);
+  work.put('.git/info/exclude', '.claude/settings.local.json\n.env\nnode_modules/\n');
+  const other = join(work.root, 'copies', 'other');
+  // The same goes for a command of the main session, also while it runs in the background.
+  const command = (event, more = {}) => hook(event, { ...MAIN, tool_name: 'Bash', tool_use_id: 'c1', tool_input: { command: 'node setup.js' }, ...more });
+  hook('SessionStart', { source: 'startup' });
+  command('PreToolUse');
+  work.put('.env', 'KEY=1\n');
+  assert.match(contextOf(command('PostToolUse', { tool_response: { backgroundTaskId: 'b1' } })), /: \.env \(yeni\)\./);
+  work.put('.env', 'KEY=2\n');
+  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /: \.env \(değişti\)\./);
+  hook('Stop', { background_tasks: [] });
+  work.git('worktree', 'add', '-q', '-b', 'other', other);
+  /** What a role hears at its end after it did this. */
+  const ends = (name, act, id = `id-${name}`) => { const who = role(name, { agent_id: id }); hook('SubagentStart', who); act(); return hook('SubagentStop', who)?.reason ?? ''; };
+  const settings = (value) => work.put('.claude/settings.local.json', JSON.stringify(value));
+  const allowed = { permissions: { allow: ['Bash(npm test:*)'] } };
+
+  assert.match(ends('security', () => settings({ disableAllHooks: true })), /: \.claude\/settings\.local\.json \(yeni\)\./);
+  settings(allowed);
+  assert.equal(hook('SubagentStop', role('security')), null);
+  // What programs leave behind and what the user allowed while the role worked is none of its business.
+  assert.equal(ends('tester', () => { work.put('node_modules/p/i.js', 'x'); settings({ permissions: { allow: [...allowed.permissions.allow, 'Bash(ls:*)'] } }); }), '');
+
+  assert.match(ends('analyst', () => work.put('copies/other/src/a.js', 'two\n')), /: copies\/other\/src\/a\.js \(değişti\)\./);
+  work.put('copies/other/src/a.js', 'one\n');
+  assert.equal(hook('SubagentStop', role('analyst')), null);
+  // There a role of another session may be at work.
+  const coder = (event) => hook(event, { ...role('coder'), agent_id: 'theirs', cwd: other }, { session: 's2' });
+  coder('SubagentStart');
+  assert.equal(ends('designer', () => work.put('copies/other/src/a.js', 'three\n')), '');
+  coder('SubagentStop');
+  assert.match(ends('security', () => work.put('copies/other/src/a.js', 'four\n'), 'late'), /copies\/other\/src\/a\.js/);
+  // One that cannot be read proves nothing.
+  writeFileSync(join(work.root, '.git', 'worktrees', 'other', 'index'), 'broken');
+  hook('SubagentStop', role('security', { agent_id: 'late' }));
+  assert.match(runs().find((run) => run.id === 'late').problem, /okunamadı/);
 });
 
 test('the report waits until the files are in order again', (t) => {
