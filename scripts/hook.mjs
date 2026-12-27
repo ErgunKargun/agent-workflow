@@ -8,9 +8,9 @@ import { readStart, showCard, takeAnswer } from './approval.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
 import { together } from './github.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, settingsFor, writtenFiles } from './policy.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, goOn, inspect, news, readRun, readRuns, saveRun, tokensOf } from './runs.mjs';
+import { begin, goOn, inspect, news, readRun, readRuns, saveCommand, saveRun, settle, tokensOf, watch } from './runs.mjs';
 import { isPublic, listWork, syncRuns } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -150,7 +150,9 @@ const handlers = {
     // The plugin may have been loaded after the session had started; then this is the first chance.
     if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
     prepare(input);
-    return say('UserPromptSubmit', news(project, input.session_id));
+    // Commands in the background and those that were broken off never reported their end.
+    const files = settle(project, ({ session }) => session === input.session_id);
+    return say('UserPromptSubmit', [news(project, input.session_id), files].filter(Boolean).join('\n'));
   },
 
   async PreToolUse(input) {
@@ -212,9 +214,12 @@ const handlers = {
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
     const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch });
-    if (decision) return decide(decision);
+    if (decision?.decision === 'deny') return decide(decision);
     const refused = checkTool(tool, call);
     if (refused) return deny(refused);
+    // The files of a role are looked at when it ends. Everybody else is looked at command by command.
+    if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, root: place.root, text });
+    if (decision) return decide(decision);
     return agent ? null : say('PreToolUse', news(project, input.session_id));
   },
 
@@ -250,14 +255,26 @@ const handlers = {
 
   async PostToolUse(input) {
     const project = open(input);
-    if (input.tool_name === 'AskUserQuestion') return project && say('PostToolUse', await takeAnswer(project, input.session_id, input.tool_use_id, input.tool_response));
-    const { status, agentId } = input.tool_response ?? {};
-    const run = project && agentId ? readRun(project.folder, agentId) : null;
-    if (!run) return null;
+    if (!project) return null;
+    if (input.tool_name === 'AskUserQuestion') return say('PostToolUse', await takeAnswer(project, input.session_id, input.tool_use_id, input.tool_response));
+    const { status, agentId, backgroundTaskId } = input.tool_response ?? {};
+    if (SHELL_TOOLS.includes(input.tool_name)) {
+      // In the background it has only started now. What it changes is told with the next message.
+      if (backgroundTaskId || input.tool_input?.run_in_background) return null;
+      const files = settle(project, ({ id }) => id === input.tool_use_id);
+      // A helper only reads. The main session has to know as well when it did not.
+      if (files && input.agent_id) saveCommand(project.folder, { id: input.tool_use_id, session: input.session_id, problem: files });
+      return say(input.hook_event_name, files);
+    }
+    const run = agentId && readRun(project.folder, agentId);
     // A role that was stopped by a hook or by an error may never have reached its own end.
-    if (status === 'completed' && !run.endedAt) await record(project, { ...run, endedAt: Date.now() });
-    return say('PostToolUse', news(project, input.session_id));
+    if (run && status === 'completed' && !run.endedAt) await record(project, { ...run, endedAt: Date.now() });
+    const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
+    return say('PostToolUse', [news(project, input.session_id), files].filter(Boolean).join('\n'));
   },
+
+  /** A command that failed can have changed files before. */
+  PostToolUseFailure: (input) => handlers.PostToolUse(input),
 };
 
 let text = '';

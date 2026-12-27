@@ -100,6 +100,31 @@ test('set names a model or an effort that does not run and keeps the old one', (
   assert.equal(effort('coder'), 'high');
 });
 
+test('nothing is asked of Claude when the API would be billed for it', (t) => {
+  const log = join(folder(t), 'asked.log');
+  const asked = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+  const keys = { ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't' };
+  for (const [login, expected] of [
+    [{ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla[^]*ANTHROPIC_API_KEY/],
+    [{ loggedIn: true, authMethod: 'api_key_helper', apiProvider: 'firstParty', apiKeySource: 'apiKeyHelper' }, /ücretli bir yolla[^]*apiKeyHelper/],
+    [{ loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla/],
+    [{ loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' }, /ücretli bir yolla[^]*bedrock/], [{ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'gateway' }, /ücretli bir yolla[^]*gateway/],
+    [{ loggedIn: false, authMethod: 'none' }, /giriş yapılmamış/], [{ loggedIn: true, authMethod: 'later' }, /ücretli bir yolla[^]*later/], ['{}', /okunamadı/], ['', /okunamadı/],
+  ]) {
+    const { aw, overrides } = project(t, undefined, { claude: { login, log } });
+    const { status, text } = aw('config set agents.coder.effort max', keys);
+    assert.equal(status, 1, text);
+    assert.match(text, expected);
+    assert.deepEqual(overrides(), {});
+    assert.match(aw('doctor', keys).text, expected);
+  }
+  assert.deepEqual(asked(), []);
+  // A key from the shell stays behind, and one in the user's settings is emptied.
+  const { aw } = project(t, undefined, { claude: { login: { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' }, log } });
+  assert.equal(aw('config set agents.coder.effort max', keys).status, 0);
+  assert.deepEqual(asked(), ['[[null,""],[null,""]]']);
+});
+
 test('publish opens a pull request without touching the working copy', (t) => {
   const { origin, work, aw, github } = project(t, { version: 1, agents: { coder: { effort: 'high' } }, local: { agents: { tester: { effort: 'high' } } } });
   work.put('src/a.js', 'half done\n');
@@ -135,7 +160,15 @@ test('publish opens a pull request without touching the working copy', (t) => {
   const again = aw('config publish');
   assert.match(again.text, /pull\/7[^]*eski PR[^]*pull\/3/);
   assert.doesNotMatch(again.text, /pull\/[89]/);
-  assert.equal(github.read().writes.length, 2);
+  // The gate would merge a settings change that lacks its label, whoever failed to set it or took it away.
+  const { writes } = github.read();
+  assert.deepEqual([writes.length, writes[2].method, writes[2].path, writes[2].data], [3, 'POST', 'issues/7/labels', { labels: ['hold'] }]);
+  assert.equal(aw('config publish').status, 0);
+  assert.equal(github.read().writes.length, 3);
+  github.change({ pulls: [pull(7, branch, 'o/r')], refuse: [{ on: '/labels', status: 404 }] });
+  const refused = aw('config publish');
+  assert.equal(refused.status, 1);
+  assert.match(refused.text, /"hold" etiketi konamadı.*pull\/7/);
 });
 
 test('publish says what went wrong, and a second try continues from there', (t) => {
