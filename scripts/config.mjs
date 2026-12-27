@@ -8,7 +8,7 @@ export const defaults = {
   skills: Object.fromEntries(Object.entries(SKILLS).map(([name, { enabled }]) => [name, enabled])),
 };
 
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const APPROVALS = ['requirements', 'design'];
 /** Approvals the owner asked for. A project may ask for more, never for fewer. */
 const NEEDED = { designer: ['requirements'], coder: APPROVALS, tester: APPROVALS };

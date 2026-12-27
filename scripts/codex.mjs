@@ -29,7 +29,7 @@ export async function codexProblems(wanted) {
 }
 
 /** Reads the event lines of `codex exec --json`: the last answer, the used tokens and what went wrong, if anything did. */
-export function readEvents(text) {
+function readEvents(text) {
   const result = { text: '', usage: null, problem: null };
   for (const line of text.split('\n')) {
     let event;

@@ -31,7 +31,7 @@ export function skillProblem(config, role, name = '') {
  * @param plugins what installedPlugins in claude.mjs returned
  * @returns `ready` is true when the reviewed version is there, and null when that could not be read
  */
-export function installation(name, plugins) {
+function installation(name, plugins) {
   if (!plugins) return { ready: null, text: 'okunamadı' };
   const { commit, version, marketplace } = SKILLS[name];
   const all = plugins.filter(({ id }) => id.split('@')[0] === name);

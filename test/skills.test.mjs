@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { instructions } from '../scripts/agents.mjs';
-import { defaults, resolve, ROLES } from '../scripts/config.mjs';
+import { defaults, resolve } from '../scripts/config.mjs';
 import { checkCommand } from '../scripts/policy.mjs';
 import { installCommands, isReviewed, skillProblem, SKILLS } from '../scripts/skills.mjs';
 import { contextOf, hooked, installed } from './support.mjs';
