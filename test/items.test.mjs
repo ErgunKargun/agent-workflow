@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { wait } from '../scripts/flow.mjs';
 import { afterWaiting } from '../scripts/items.mjs';
 import { readProject } from '../scripts/project.mjs';
-import { DESCRIPTION, DONE, item, onItem } from './support.mjs';
+import { DESCRIPTION, DONE, item, land, onItem, tested } from './support.mjs';
 
 test('a pull request is opened for review only when everything is there', (t) => {
   const { work, github, texts, ok, fails, recorded } = onItem(t);
@@ -95,7 +95,8 @@ test('status shows the stage of every open item', (t) => {
 });
 
 test('an item is stopped, tried again, given up and finished', (t) => {
-  const { github, ok, fails, recorded } = onItem(t);
+  const it = onItem(t, { settings: { version: 1, release: { enabled: false } } });
+  const { github, ok, fails, recorded } = it;
   ok(['block', '12', 'API', 'anahtarı', 'yok']);
   assert.equal(recorded().state.blocked, 'API anahtarı yok.');
   assert.match(ok('status 12'), /BLOCKED[^]*API anahtarı yok\.[^]*Beklenen: sen/);
@@ -108,10 +109,9 @@ test('an item is stopped, tried again, given up and finished', (t) => {
 
   ok('start 12');
   ok('pr 12', { input: DESCRIPTION });
-  fails('done 12', /birleşmiş bir PR'ı yok/, { input: 'x' });
-  const [pull] = github.read().pulls;
-  github.change({ pulls: [{ ...pull, state: 'closed', merged_at: 'now' }] });
-  assert.match(ok('status 12'), /MERGED[^]*aw done 12/);
+  fails('done 12', /#12 kapatılmadı, aşaması PR_OPEN/, { input: 'x' });
+  tested(it, land(it, 13));
+  assert.match(ok('status 12'), /COMPLETED[^]*Beklenen: orchestrator[^]*aw done 12/);
   fails('done 12', /özet gerekli/);
   ok('done 12', { input: 'E-posta artık değişebiliyor.' });
   const [issue] = github.read().issues;
@@ -160,6 +160,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.deepEqual([still.stage, still.waitsFor, looks.length], ['REVIEWING', 'github', 3]);
   assert.match(afterWaiting(12, still), /@codex review[^]*aw block 12/);
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
+  assert.match(afterWaiting(12, { stage: 'MERGED', waitsFor: 'github' }), /aw test, sonra aw wait 12/);
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
@@ -177,4 +178,10 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.equal((await wait(place, 12, { pause: () => assert.fail('it waited') })).stage, 'CHANGES_REQUESTED');
   github.change({ threads: [] });
   await assert.rejects(wait(place, 12, { pause: () => github.change({ refuse: [{ on: 'issues/12', status: 404 }] }) }), /bulunamadı/);
+});
+
+test('a project that is not on GitHub is told so', (t) => {
+  const { work, fails } = onItem(t);
+  work.git('remote', 'set-url', 'origin', 'https://gitlab.com/o/r.git');
+  for (const command of ['status', 'status 12', 'release', 'release 1.0.0', 'test']) fails(command, /^[^\n]*origin adresi GitHub'da değil\.\n$/);
 });

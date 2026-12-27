@@ -92,9 +92,9 @@ export function itemProblem({ item, branch, files }, documentation) {
   if (!given.requirements || !given.design) return no('unapproved', `the documents of #${number} are not approved`);
   const other = ['requirements', 'design'].find((name) => fingerprint(documents[name] ?? '') !== fingerprint(record[name]));
   if (other) return no('documents', `${other}.md on the branch is not the approved text`);
-  // A correction after the merge follows a pull request that has settled this already.
-  const wanted = readDesign(record.design, []).docs !== 'no' && !fixes;
-  if (wanted && !debt && !files.some((file) => allowed(documentation, file))) return no('docs', 'the design asks for documentation, but none was changed');
+  // A correction after the merge follows a pull request that has settled this already, unless it is there to pay the debt.
+  const wanted = fixes ? fixes.label === 'docs-debt' : readDesign(record.design, []).docs !== 'no' && !debt;
+  if (wanted && !files.some((file) => allowed(documentation, file))) return no('docs', 'documentation is asked for, but none was changed');
   return null;
 }
 

@@ -1,8 +1,10 @@
 /** The work items of a project as they stand on GitHub. */
 import { describe } from '../decide.mjs';
+import { listRecords, readAfter } from './after.mjs';
 import { ROLES } from './config.mjs';
 import { pathOf, readDesign, readRequirements } from './documents.mjs';
-import { all, api, repositoryOf, together } from './github.mjs';
+import { all, api, fileOn, hubOf, placeOf, together, unlessMissing } from './github.mjs';
+import { DEBT } from './labels.mjs';
 import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
@@ -11,18 +13,12 @@ import { withLock } from './store.mjs';
 /** What the merge gate asks for as well, see action.yml. */
 const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 5 };
 
-/** Where a project lives on GitHub, and how long a request for it may take. */
-export function placeOf({ root, within }) {
-  const repository = repositoryOf(root);
-  if (!repository) throw new Error('İş kaydı GitHub\'da durur, ama bu projenin origin adresi GitHub\'da değil.');
-  return { path: `repos/${repository}`, repository, owner: repository.split('/')[0], options: { within } };
-}
-
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 
 export async function readWork(project, number) {
   const { path, owner, options } = placeOf(project);
-  const issue = await api('GET', `${path}/issues/${number}`, {}, options).catch((error) => { throw error.status === 404 ? new Error(`#${number} bulunamadı.`) : error; });
+  const issue = await unlessMissing(api('GET', `${path}/issues/${number}`, {}, options));
+  if (!issue) throw new Error(`#${number} bulunamadı.`);
   const work = toWork(issue, owner);
   if (!work) throw new Error(`#${number} bir iş kaydı değil. Yalnızca aw new ile, depo sahibinin hesabından açılan Issue sayılır.`);
   return work;
@@ -53,9 +49,9 @@ export async function createWork(project, { type, title, request }) {
   return { ...toWork(issue, owner), found: false };
 }
 
-/** What everybody may know about a run. The reason of a failure can hold file names, so it stays on this computer. */
-const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, problem, tokens }, env) => ({
-  id, role, model, effort, startedAt, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
+/** What everybody may know about a run. `commit` is what the role found at its start, if the files were just that. The reason of a failure can hold file names, so it stays on this computer. */
+const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, before, problem, tokens }, env) => ({
+  id, role, model, effort, startedAt, commit: before && Object.keys(before.dirty).length === 0 ? before.head : null, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
 });
 
 /** The record with the runs of this computer, whether they are new or have ended since. */
@@ -114,39 +110,30 @@ async function openThreads({ path, repository, options }, number, environment) {
   }
 }
 
-/** The pull request of a branch: the open one, else the merged one, else the last one that was closed. */
-export async function findPull(project, branch) {
+/**
+ * The pull request of a branch: the open one, else the merged one, else the last one that was closed.
+ * @param after only those with a higher number count. A branch that is used again still has its old ones
+ */
+export async function findPull(project, branch, after = 0) {
   const { path, owner, options } = placeOf(project);
-  const pulls = await all(`${path}/pulls`, { state: 'all', head: `${owner}:${branch}` }, options);
+  const pulls = (await all(`${path}/pulls`, { state: 'all', head: `${owner}:${branch}` }, options)).filter(({ number }) => number > after);
   const pull = pulls.find((p) => p.state === 'open') ?? pulls.find((p) => p.merged_at) ?? pulls[0];
   return pull ? { ...pull, state: pull.merged_at ? 'merged' : pull.state } : null;
 }
 
-/** The text of a file in a commit on GitHub, or null when it is not there. */
-async function fileOn({ path, options }, file, ref) {
-  const found = await api('GET', `${path}/contents/${file}`, { ref }, options).catch((error) => { if (error.status === 404) return null; throw error; });
-  return found && Buffer.from(found.content, 'base64').toString('utf8');
-}
-
-/** The open issues with a label that name a work item, whoever opened them. */
-export async function issuesOf(project, number, label) {
-  const { path, options } = placeOf(project);
-  return (await all(`${path}/issues`, { state: 'open', labels: label }, options)).filter((issue) => !issue.pull_request && linkOf(issue.body) === number);
-}
-
 /** @param number the work item the branch belongs to */
-async function readPull(project, number, branch) {
-  const pull = await findPull(project, branch);
+async function readPull(project, number, { branch, fixes }) {
+  const pull = await findPull(project, branch, fixes?.pull);
   if (!pull) return null;
   const { number: id, html_url: url, title, body, state, draft, head: { sha } } = pull;
-  const known = { number: id, url, title, body, state, draft, head: sha, linked: linkOf(body) === number };
+  const known = { number: id, url, title, body, state, draft, head: sha, linked: linkOf(body) === number, ...(state === 'merged' && { merged: { sha: pull.merge_commit_sha, at: pull.merged_at } }) };
   if (state !== 'open' || draft) return known;
   const place = placeOf(project);
   const { path, options } = place;
   const [checks, { statuses }, comments, reviews, files, unresolvedThreads, requirements, design] = await together([
     checksOf(place, sha), api('GET', `${path}/commits/${sha}/status`, {}, options), all(`${path}/issues/${id}/comments`, {}, options),
     all(`${path}/pulls/${id}/reviews`, {}, options), all(`${path}/pulls/${id}/files`, {}, options), openThreads(place, id, project.environment),
-    ...['requirements', 'design'].map((name) => fileOn(place, pathOf(number, name), sha)),
+    ...['requirements', 'design'].map((name) => fileOn(hubOf(project), pathOf(number, name), sha)),
   ]);
   return { ...known, documents: { requirements, design }, ...describe({ pull, repository: place.repository, checks, statuses, comments, reviews, files, unresolvedThreads }) };
 }
@@ -157,20 +144,23 @@ export const planOf = ({ requirements, design }, number) => readDesign(design ??
 /** Everything `stageOf` needs to know about a work item. */
 export async function readFacts(project, work) {
   const { number, open, done, record } = work;
-  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false };
+  const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false, after: null };
   if (!record || !open) return facts;
-  const { runs, retried, branch } = record.state;
+  const { runs, retried, branch, fixes } = record.state;
   const plan = planOf(record, number);
-  facts.failed = ROLES.find((role) => failures(runs, role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
-  facts.missing = neededRoles(plan, runs);
+  // A correction is a new round: what the roles did before it says nothing about it.
+  const round = fixes ? runs.filter(({ startedAt }) => startedAt >= fixes.since) : runs;
+  facts.failed = ROLES.find((role) => failures(round, role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
+  facts.missing = neededRoles(plan, round, fixes);
   if (!branch) return facts;
   const { path, options } = placeOf(project);
-  const [refs, pull, debts] = await together([
-    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, number, branch), plan.docs === 'yes' ? issuesOf(project, number, 'docs-debt') : [],
+  const [refs, pull, records] = await together([
+    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, number, record.state), plan.docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
   ]);
-  const debt = debts.length > 0;
+  const debt = records.some(({ item, label }) => item === number && label === DEBT.name);
+  const after = pull?.state === 'merged' ? await readAfter(hubOf(project), project.defaultBranch, work, pull, project.rules) : null;
   // What is owed is written down and gets a pull request of its own.
-  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, runs) };
+  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, round, fixes) };
 }
 
 /** Where a work item stands. */

@@ -68,12 +68,14 @@ test('two roles that end together are both kept', async (t) => {
   assert.deepEqual(await Promise.all([child('a', 'coder'), child('b', 'security')]), [0, 0]);
   const { runs } = (await readWork(p, 1)).record.state;
   assert.deepEqual(runs.map((run) => run.id).sort(), ['a', 'b', 'cloud-1']);
-  assert.deepEqual({ ...runs.find((run) => run.id === 'a'), startedAt: 0 }, { id: 'a', role: 'coder', model: 'm', effort: 'high', startedAt: 0, minutes: 1, failed: false, tokens: null, env: 'local' });
+  assert.deepEqual({ ...runs.find((run) => run.id === 'a'), startedAt: 0 }, { id: 'a', role: 'coder', model: 'm', effort: 'high', startedAt: 0, commit: work.git('rev-parse', 'HEAD'), minutes: 1, failed: false, tokens: null, env: 'local' });
 });
 
 test('runs that could not be written follow later, without what went wrong', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', times: 1 }] });
+  // A role that found changes nobody has committed did not look at a commit.
+  work.put('src/draft.js', 'x');
   const run = begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1 });
   saveRun(p.folder, run);
   saveRun(p.folder, begin({ id: 'b', role: 'coder', session: 's1', root: work.root, work: 2 }));
@@ -82,7 +84,7 @@ test('runs that could not be written follow later, without what went wrong', asy
   saveRun(p.folder, { ...run, endedAt: Date.now(), problem: 'src/secret.js', tokens: { in: 5, cached: 2, out: 1 } });
   const { runs } = (await syncRuns(p, 1)).record.state;
   assert.equal(runs.length, 1);
-  assert.deepEqual([runs[0].failed, runs[0].tokens], [true, { in: 5, cached: 2, out: 1 }]);
+  assert.deepEqual([runs[0].failed, runs[0].commit, runs[0].tokens], [true, null, { in: 5, cached: 2, out: 1 }]);
   assert.doesNotMatch(github.read().issues[0].body, /secret/);
 });
 

@@ -168,7 +168,7 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b',
     'gh api -X PUT repos/a/b/pulls/12/merge', 'gh api --method=PUT /repos/a/b/pulls/12/merge', 'gh api repos/a/b/pulls/12/merge -XPUT', 'gh api repos/a/b/rulesets --input x.json', 'gh api -X DELETE repos/a/b/branches/master/protection',
     'gh api repos/a/b/merges -f base=master -f head=x', 'gh api -X PATCH repos/a/b/git/refs/heads/master -f sha=1', 'gh api -X PUT repos/a/b/contents/a.js -f message=x', 'gh api repos/a/b/actions/workflows/release.yml/dispatches -f ref=master',
-    'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
+    'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PATCH repos/a/b/security-advisories/GHSA-1 -f state=published', 'gh api repos/a/b/releases -f tag_name=v1.0.0', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
     "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json',
     'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1",
   ]) for (const role of ['orchestrator', 'coder', 'devops', 'security']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
@@ -191,7 +191,7 @@ test('everyday commands stay allowed', () => {
     'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
     "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
-    'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', "gh api graphql -f query='query { viewer { login } }'",
+    'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', 'gh api -X POST repos/a/b/security-advisories --input advisory.json', "gh api graphql -f query='query { viewer { login } }'",
     "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version', 'codex login status', 'claude --version', 'npm test', 'node tools/build.mjs cancel 12', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
   ]) assert.equal(command(text), null, text);
 });
@@ -226,7 +226,7 @@ test('the record is written by aw and by the approval card only', () => {
 });
 
 test('work items move only from the main session, and the user decides about the rest', () => {
-  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw block 12 x', 'aw done 12']) {
+  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw card 12 manual', 'aw test', 'aw release', 'aw release 1.4.0', 'aw fix 12 15', 'aw debt 12 x', 'aw defect 12 x', 'aw block 12 x', 'aw done 12']) {
     assert.equal(command(text, 'orchestrator'), null, text);
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
   }

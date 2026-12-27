@@ -1,14 +1,14 @@
-/** The way from a draft on disk to an approval in the record. `aw card` prepares the card; only the hooks show it and write the answer down. */
+/** The approval of the two documents of a work item: from the draft on disk to the record, and what a role needs of it. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APPROVE, card, example, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
+import { card, example, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
-import { currentBranch } from './git.mjs';
+import { currentBranch, git } from './git.mjs';
 import { changeSession, readSession } from './project.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, planOf, readWork, syncRuns } from './work.mjs';
+import { changeWork, findPull, planOf, readWork, syncRuns } from './work.mjs';
 
 /** The text of a document in a working copy, or null when it is not there. */
 export function readDocument(root, number, name) {
@@ -30,12 +30,8 @@ function cardOf({ number, title, url, record }, kind) {
   return card({ kind, number, title, url, requirements, design: kind === 'requirements' ? null : readDesign(record.design, requirements.ids, { small }) });
 }
 
-/**
- * Checks the drafts, puts them into the record and gets the card ready.
- * @param session the id of the session that will show it
- * @returns the card, or null when these texts are approved already
- */
-export async function prepareCard(project, session, number, kind) {
+/** Checks the drafts and puts them into the record. Returns null when these texts are approved already. */
+async function prepare(project, { number }, kind) {
   const names = KINDS[kind];
   const small = kind === 'small';
   const texts = { requirements: readDocument(project.root, number, 'requirements'), design: readDocument(project.root, number, 'design') };
@@ -53,55 +49,32 @@ export async function prepareCard(project, session, number, kind) {
     return { ...record, ...Object.fromEntries(names.map((name) => [name, texts[name]])) };
   });
   const given = approvals(work.record);
-  if (names.every((name) => given[name])) return null;
-  changeSession(project, session, { card: { number, kind, prints: printsOf(work.record, names) } });
-  return cardOf(work, kind);
+  return names.every((name) => given[name]) ? null : { about: { number, mark: `#${number}`, prints: printsOf(work.record, names) }, question: cardOf(work, kind) };
 }
 
-/** Options that would make the user believe that something was approved. */
-const asksForApproval = ({ options }) => options?.some(({ label }) => /onayl|approv/i.test(label));
+/** A card for documents, see CARDS in cards.mjs. */
+export const documentCard = (kind) => ({
+  prepare: (project, wanted) => prepare(project, wanted, kind),
 
-/**
- * Puts the card that `aw card` prepared in the place of the one the main session wrote.
- * @param id the tool call that shows the card
- * @returns {Promise<{ refused?: string, questions?: object[] } | null>} null for a question that is not about an approval
- */
-export async function showCard(project, session, id, questions) {
-  if (!questions.some(asksForApproval)) return null;
-  const ready = readSession(project, session)?.card;
-  if (!ready) return { refused: 'Onay kartını aw hazırlar: aw card <no> <requirements | design | small>. Bu soru bir onay kartı değilse seçeneğin adında "onayla" geçmesin.' };
-  if (questions.length > 1 || !new RegExp(`#${ready.number}\\b`).test(questions[0].question)) return { refused: `Hazırlanan kart #${ready.number} için. Onu tek soru olarak, aw card çıktısındaki gibi göster.` };
-  const work = await readWork(project, ready.number);
-  if (!work.record || !same(printsOf(work.record, KINDS[ready.kind]), ready.prints)) return { refused: `#${ready.number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${ready.number} ${ready.kind}` };
-  const question = cardOf(work, ready.kind);
-  changeSession(project, session, { shown: { ...ready, id, question: question.question } });
-  return { questions: [question] };
-}
+  async show(project, { number, prints }) {
+    const work = await readWork(project, number);
+    return work.record && same(printsOf(work.record, KINDS[kind]), prints) ? { question: cardOf(work, kind) } : { refused: `#${number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${number} ${kind}` };
+  },
 
-/**
- * Writes an approval into the record, if the user gave one for a text that is still the same.
- * @returns {Promise<string | null>} what the main session should know, or null when this was no approval card
- */
-export async function takeAnswer(project, session, id, { answers, annotations } = {}) {
-  const { shown } = readSession(project, session) ?? {};
-  if (shown?.id !== id) return null;
-  const { number, kind, prints, question } = shown;
-  if (answers?.[question] !== APPROVE || annotations?.[question]?.notes?.trim()) {
-    changeSession(project, session, { shown: undefined, card: undefined });
-    return `#${number} için onay verilmedi. Kullanıcının yazdığını belgeye işle, sonra yeni kart hazırla. Onay gelmeden hiçbir şey başlamaz.`;
-  }
-  changeSession(project, session, { shown: undefined });
-  try {
+  async approve(project, { number, prints }) {
     await changeWork(project, number, (record) => {
       if (!same(printsOf(record, KINDS[kind]), prints)) throw new Error('metin, kart açıkken değişmiş');
       return approve(record, KINDS[kind], new Date().toISOString());
     });
-  } catch (error) {
-    return `#${number} için verilen onay kaydedilemedi: ${error.message}. Kullanıcıya söyle ve kartı yeniden göster: aw card ${number} ${kind}`;
-  }
-  changeSession(project, session, { card: undefined });
-  return `Onay #${number} kaydına yazıldı (${KINDS[kind].map((name) => `${name}.md`).join(' ve ')}). Sıradaki adım: aw status ${number}`;
-}
+    return `Onay #${number} kaydına yazıldı (${KINDS[kind].map((name) => `${name}.md`).join(' ve ')}). Sıradaki adım: aw status ${number}`;
+  },
+
+  again: ({ number }) => `aw card ${number} ${kind}`,
+  decline: ({ number }) => `#${number} için onay verilmedi. Kullanıcının yazdığını belgeye işle, sonra yeni kart hazırla. Onay gelmeden hiçbir şey başlamaz.`,
+});
+
+/** Whether a working copy shows the default branch with a commit in it and nothing of its own. */
+const shows = (place, base, commit) => git(place.root, ['merge-base', '--is-ancestor', commit, 'HEAD']) !== null && git(place.root, ['rev-list', '--count', 'HEAD', '--not', `refs/remotes/origin/${base}`])?.trim() === '0';
 
 /**
  * The work item of a session as far as the start of a role depends on it.
@@ -113,12 +86,15 @@ async function selected(project, session, place) {
   const number = known.work;
   try {
     const { open, record } = await syncRuns(project, number);
-    const { branch, blocked, runs, retried } = record.state;
+    const { branch, blocked, runs, retried, fixes } = record.state;
     const small = planOf(record, number).size === 'small';
     if (small !== Boolean(known.small)) changeSession(project, session, { small });
+    const current = currentBranch(place);
+    // After the merge nobody writes for the item any more, but what was merged can still be looked at.
+    const pull = branch && current !== branch ? await findPull(project, branch, fixes?.pull) : null;
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
-      number, open, blocked, branch, current: currentBranch(place), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
+      number, open, blocked, branch, current, merged: pull?.state === 'merged' && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
       failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
     };
   } catch (error) {

@@ -15,6 +15,8 @@ const PULL = {
 };
 const record = (patch = {}, texts = TEXTS) => approve({ state: { ...EMPTY, branch: 'feature/x', ...patch }, request: 'x', ...texts }, ['requirements', 'design'], 'then');
 const FACTS = { number: 12, open: true, done: false, record: record(), approved: { requirements: true, design: true }, failed: null, branch: true, pull: PULL, missing: [], debt: false };
+const AFTER = { tests: { state: 'passed', url: 'run' }, defects: [], debts: [], others: [], manual: [], release: null };
+const release = (state, out = false) => ({ after: { ...AFTER, release: { state, tag: 'v1.3.0', url: 'run', out } } });
 const at = (patch = {}, pull = {}) => stageOf({ ...FACTS, ...(patch.pull !== null && { pull: { ...PULL, ...pull } }), ...patch }, options);
 
 test('every stage follows from what is on GitHub', () => {
@@ -37,17 +39,33 @@ test('every stage follows from what is on GitHub', () => {
     [{}, { checks: [] }, 'CI_VALIDATION', 'github'],
     [{}, { checks: [{ name: 'check', status: 'completed', conclusion: 'failure' }] }, 'CI_VALIDATION', 'orchestrator'],
     [{}, {}, 'READY_TO_MERGE', 'github'],
-    [{}, { state: 'merged' }, 'MERGED', 'orchestrator'],
     [{ open: false, done: true }, {}, 'COMPLETED', null],
     [{ open: false }, {}, 'COMPLETED', null],
     [{ record: record({ blocked: 'Codex girişi yok' }) }, {}, 'BLOCKED', 'user'],
     [{ failed: 'coder' }, {}, 'FAILED', 'user'],
-    [{ failed: 'coder', approved: {} }, { state: 'merged' }, 'MERGED', 'orchestrator'],
+    [{ after: { ...AFTER, tests: { state: 'unknown' } } }, { state: 'merged' }, 'MERGED', 'orchestrator'],
+    [{ after: { ...AFTER, tests: { state: 'none' } } }, { state: 'merged' }, 'MERGED', 'github'],
+    [{ after: { ...AFTER, tests: { state: 'running', url: 'run' } } }, { state: 'merged' }, 'POST_MERGE_TESTING', 'github'],
+    [{ after: { ...AFTER, tests: { state: 'failed', url: 'run' } } }, { state: 'merged' }, 'POST_MERGE_TESTING', 'orchestrator'],
+    [{ after: { ...AFTER, defects: [{ number: 15 }] } }, { state: 'merged' }, 'POST_MERGE_TESTING', 'orchestrator'],
+    [{ after: { ...AFTER, debts: [{ number: 16 }] } }, { state: 'merged' }, 'DOCUMENTING', 'orchestrator'],
+    [{ after: { ...AFTER, manual: ['AC-12-3'] } }, { state: 'merged' }, 'RELEASE_READY', 'user'],
+    [release('none'), { state: 'merged' }, 'RELEASE_READY', 'user'],
+    [release('running'), { state: 'merged' }, 'RELEASE_READY', 'github'],
+    [release('failed'), { state: 'merged' }, 'RELEASE_READY', 'orchestrator'],
+    [release('running', true), { state: 'merged' }, 'DEPLOYING', 'github'],
+    [release('waiting', true), { state: 'merged' }, 'DEPLOYING', 'user'],
+    [release('failed', true), { state: 'merged' }, 'DEPLOYING', 'orchestrator'],
+    [release('lost', true), { state: 'merged' }, 'DEPLOYING', 'user'],
+    [release('done', true), { state: 'merged' }, 'COMPLETED', 'orchestrator'],
+    [{ after: AFTER }, { state: 'merged' }, 'COMPLETED', 'orchestrator'],
+    // What went wrong on the way there does not count any more.
+    [{ after: AFTER, failed: 'coder', approved: {} }, { state: 'merged' }, 'COMPLETED', 'orchestrator'],
   ]) {
     const found = at(patch, pull);
     assert.deepEqual([found.stage, found.waitsFor], [stage, waitsFor], JSON.stringify([patch, pull]));
     assert.ok(found.why);
-    assert.equal(found.next === null, stage === 'COMPLETED');
+    assert.equal(found.next === null, waitsFor === null);
   }
 });
 
@@ -94,6 +112,39 @@ test('what the gate asks of the work item is work for the orchestrator', () => {
   assert.equal(at(owed, { documents: texts, checks: [] }).stage, 'CI_VALIDATION');
 });
 
+test('the steps after the merge name what they are about', () => {
+  const after = (patch) => at({ after: { ...AFTER, ...patch } }, { state: 'merged' });
+  assert.match(after({ tests: { state: 'unknown' } }).next, /aw init/);
+  // As long as the tests run, nobody works on what an older run has found.
+  assert.equal(after({ tests: { state: 'running', url: 'run' }, defects: [{ number: 15 }] }).waitsFor, 'github');
+  const defect = after({ tests: { state: 'failed', url: 'run' }, defects: [{ number: 15 }, { number: 17 }], debts: [{ number: 16 }] });
+  assert.match(defect.why, /#15, #17/);
+  assert.match(defect.next, /aw fix 12 15[^]*aw test$/);
+  const elsewhere = after({ tests: { state: 'failed', url: 'run' }, others: [{ number: 20 }] });
+  assert.match(elsewhere.why, /run[^]*#20/);
+  assert.match(elsewhere.next, /aw test$/);
+  assert.match(after({ debts: [{ number: 16 }], manual: ['AC-12-3'] }).next, /aw fix 12 16/);
+  // The user looks at what is merged before it comes out, not after.
+  const manual = after({ manual: ['AC-12-3', 'AC-12-4'], release: release('none').after.release });
+  assert.match(`${manual.why} ${manual.next}`, /AC-12-3, AC-12-4[^]*aw card 12 manual/);
+  assert.match(after({}).next, /aw done 12/);
+  const released = (...args) => { const { why, next } = at(release(...args), { state: 'merged' }); return `${why} ${next}`; };
+  assert.match(released('none'), /henüz bir sürümde değil[^]*aw release/);
+  assert.match(released('running'), /v1\.3\.0 hazırlanıyor: run[^]*aw wait 12/);
+  assert.match(released('failed'), /v1\.3\.0 çıkmadı: run[^]*aw release/);
+  assert.match(released('waiting', true), /onayını bekliyor: run[^]*Review deployments/);
+  assert.match(released('failed', true), /tamamlanmadı: run[^]*geri alma/);
+  assert.match(released('done', true), /v1\.3\.0 çıktı[^]*aw done 12/);
+});
+
+test('a correction names the issue it is about', () => {
+  const fixes = (label) => ({ record: record({ fixes: { number: 15, label, since: 1, pull: 7 } }), pull: null });
+  const found = at({ ...fixes('defect'), missing: ['coder', 'tester'] });
+  assert.deepEqual([found.stage, found.waitsFor], ['IMPLEMENTING', 'orchestrator']);
+  assert.match(`${found.why} ${found.next}`, /#15[^]*coder rolünü başlat[^]*#15[^]*aw pr 12/);
+  assert.match(at({ ...fixes('docs-debt'), missing: ['documentation'] }).next, /documentation rolünü başlat/);
+});
+
 test('a closed pull request asks the user', () => assert.deepEqual([at({}, { state: 'closed' }).stage, at({}, { state: 'closed' }).waitsFor], ['BLOCKED', 'user']));
 
 test('a draft names the roles that still have to work', () => {
@@ -108,6 +159,16 @@ test('the design decides which roles have to work', () => {
   assert.deepEqual(neededRoles({ ...normal, risk: 'high', docs: 'yes' }, done('coder')), ['tester', 'security', 'reviewer', 'documentation']);
   assert.deepEqual(neededRoles({ size: 'small', risk: 'normal', docs: 'no' }, done('coder')), []);
   assert.deepEqual(neededRoles(normal, [{ role: 'coder', failed: true, minutes: 1 }, { role: 'tester', failed: false, minutes: null }]), ['coder', 'tester']);
+});
+
+test('a correction needs the roles for what it corrects', () => {
+  const plan = { size: 'normal', risk: 'high', docs: 'yes' };
+  const needed = (label, patch, runs = []) => neededRoles({ ...plan, ...patch }, runs, { number: 15, label });
+  assert.deepEqual(needed('defect'), ['coder', 'tester', 'security', 'reviewer']);
+  assert.deepEqual(needed('defect', { size: 'small', risk: 'normal' }), ['coder']);
+  assert.deepEqual(needed('docs-debt'), ['documentation']);
+  assert.deepEqual(needed('docs-debt', { docs: 'no' }), ['documentation']);
+  assert.deepEqual(needed('docs-debt', {}, [{ role: 'documentation', startedAt: 1, minutes: 1, failed: false }]), []);
 });
 
 test('only tries since the last success or since the user said go on count', () => {

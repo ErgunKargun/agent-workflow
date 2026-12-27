@@ -70,6 +70,9 @@ export function approvals({ state, requirements, design }) {
   return { requirements: first, design: first && design !== null && given.design?.sha256 === fingerprint(design) && given.design.requirements === given.requirements.sha256 };
 }
 
+/** Whether the user has checked the criteria no test covers, in this commit and as the requirements say today. */
+export const confirmed = ({ state: { manual }, requirements }, commit) => Boolean(manual) && requirements !== null && manual.commit === commit && manual.sha256 === fingerprint(requirements);
+
 /** The record with the approval of its present documents. */
 export function approve(record, documents, at) {
   const given = documents.map((name) => [name, { sha256: fingerprint(record[name]), ...(name === 'design' && { requirements: fingerprint(record.requirements) }), at }]);

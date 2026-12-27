@@ -35,7 +35,7 @@ function answer(hub, method, path, data) {
   if (does('GET', 'issues')) return page([...hub.issues.map(issue), ...hub.pulls.map((p) => ({ ...issue(p), pull_request: {}, user: { login: hub.login } }))].filter((i) => i.state === data.state && (!data.creator || i.user.login.toLowerCase() === data.creator.toLowerCase()) && (!data.labels || i.labels?.some(({ name }) => name === data.labels))));
   if (does('GET', 'issues/\\d+')) return hub.pulls.some((p) => p.number === Number(number)) ? { ...issue(one(hub.pulls, number)), pull_request: {}, user: { login: hub.login } } : issue(one(hub.issues, number));
   if (does('POST', 'issues')) {
-    hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data });
+    hub.issues.push({ number: next(), state: 'open', state_reason: null, user: { login: hub.login }, ...data, labels: (data.labels ?? []).map((name) => ({ name })) });
     return issue(hub.issues.at(-1));
   }
   if (does('PATCH', 'issues/\\d+')) return issue(Object.assign(one(hub.issues, number), data));
@@ -55,6 +55,33 @@ function answer(hub, method, path, data) {
   if (does('GET', 'commits/\\w+/status')) return { statuses: hub.statuses ?? [] };
   if (does('GET', 'actions/runs')) return { workflow_runs: page((hub.runs ?? []).map(({ jobs, ...run }) => run)) };
   if (does('GET', 'actions/runs/\\d+/jobs')) return { jobs: page(one(hub.runs.map((r) => ({ ...r, number: r.id })), part).jobs) };
+  if (does('GET', 'actions/workflows/[\\w.-]+/runs')) {
+    const runs = hub.workflows?.[part] ?? (() => { throw new Refusal(404); })();
+    return { workflow_runs: page(runs.filter((r) => (!data.branch || r.head_branch === data.branch) && (!data.created || r.created_at >= data.created.slice(2)) && (!data.head_sha || r.head_sha === data.head_sha)).map((r) => ({ ...r, html_url: url('actions/runs', r.id) }))) };
+  }
+  if (does('POST', 'actions/workflows/[\\w.-]+/dispatches')) {
+    if (!hub.workflows?.[part]) throw new Refusal(404);
+    const id = 900 + hub.workflows[part].length;
+    hub.workflows[part].unshift({ id, status: 'queued', conclusion: null, head_branch: data.ref, head_sha: git(hub, 'rev-parse', data.ref), created_at: new Date().toISOString(), ...(data.inputs?.version && { display_title: `v${data.inputs.version}` }) });
+    return data.return_run_details ? { workflow_run_id: id, html_url: url('actions/runs', id) } : null;
+  }
+  if (does('GET', 'compare/.+')) {
+    const [base, head] = way.slice(1).join('/').split('...').map((name) => git(hub, 'rev-parse', `${name}^{commit}`));
+    const isIn = (older, newer) => spawnSync('git', ['-C', hub.origin, 'merge-base', '--is-ancestor', older, newer]).status === 0;
+    return { status: base === head ? 'identical' : isIn(base, head) ? 'ahead' : isIn(head, base) ? 'behind' : 'diverged' };
+  }
+  if (does('GET', 'labels/[\\w-]+')) return (hub.labels ?? []).find(({ name }) => name === number) ?? (() => { throw new Refusal(404); })();
+  if (does('POST', 'labels')) {
+    if (hub.labels?.some(({ name }) => name === data.name)) throw new Refusal(422);
+    return (hub.labels ??= []).push(data) && data;
+  }
+  if (does('GET', 'releases/latest')) return hub.releases?.length ? { ...hub.releases.at(-1), html_url: url('releases/tag', hub.releases.at(-1).tag_name) } : (() => { throw new Refusal(404); })();
+  if (does('GET', 'commits/(heads|tags)/[^/]+')) {
+    // GitHub answers like this when there is no such commit, and not that it was not found.
+    const { status, stdout } = spawnSync('git', ['-C', hub.origin, 'rev-parse', '--verify', '--quiet', `refs/${number}/${decodeURIComponent(part)}^{commit}`], { encoding: 'utf8' });
+    if (status !== 0) throw new Refusal(422, `No commit found for SHA: ${number}/${part}`);
+    return { sha: stdout.trim() };
+  }
   if (does('GET', 'contents/.+')) {
     const { status, stdout } = spawnSync('git', ['-C', hub.origin, 'show', `${data.ref}:${way.slice(1).join('/')}`]);
     if (status !== 0) throw new Refusal(404);

@@ -1,0 +1,20 @@
+name: Release
+description: Makes the release the user agreed to on the card, unless something speaks against it by now.
+inputs:
+  token:
+    description: Token that may write contents and read actions, issues and pull requests.
+    default: ${{ github.token }}
+  version:
+    description: The version without a "v", such as 1.4.0.
+    required: true
+  commit:
+    description: The full number of the commit the user agreed to.
+    required: true
+outputs:
+  tag:
+    description: The tag of the release, such as v1.4.0.
+  production:
+    description: Whether the project wants this release to go on to production, and may. "true" or "false".
+runs:
+  using: node24
+  main: main.mjs

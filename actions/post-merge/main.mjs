@@ -6,12 +6,13 @@ import { all, api, input, owner, repository, unlessMissing } from '../hub.mjs';
 import { fail, page, quoted, show } from '../output.mjs';
 import { readReports, resultsOf } from '../reports.mjs';
 
-const commit = process.env.GITHUB_SHA;
+const { GITHUB_SHA: commit, GITHUB_REF_NAME: branchOfRun } = process.env;
 const here = `repos/${repository}`;
+const BOT = 'github-actions[bot]';
 
-/** Whether the merge of a branch is part of this commit. */
-async function holds(branch) {
-  const merged = (await all(`${here}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`)).find((pull) => pull.merged_at);
+/** Whether an item was merged with this commit or before it. One that is being corrected has another branch by now, and its criteria are due all the same. */
+async function holds({ branch, fixes }) {
+  const merged = fixes ? await api(`${here}/pulls/${fixes.pull}`) : (await all(`${here}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`)).find((pull) => pull.merged_at);
   return Boolean(merged) && (merged.merge_commit_sha === commit || ['ahead', 'identical'].includes((await api(`${here}/compare/${merged.merge_commit_sha}...${commit}`)).status));
 }
 
@@ -25,7 +26,7 @@ const work = pull && works.find(({ number }) => number === linkOf(pull.body));
 const due = [];
 for (const other of works) {
   const criteria = criteriaOf(other).filter(({ marks }) => marks.includes('post-merge'));
-  if (criteria.length && other.record.state.branch && await holds(other.record.state.branch)) due.push(...criteria);
+  if (criteria.length && other.record.state.branch && await holds(other.record.state)) due.push(...criteria);
 }
 
 const run = { jobs: resultsOf(input('needs')), reported: input('reported').split(',').map((name) => name.trim()), ...readReports(input('reports')) };
@@ -35,7 +36,7 @@ const failures = [
   ...failuresOf({ ...run, criteria: due }),
   ...(work && !work.record ? [{ name: `#${work.number} kaydı okunamadı, kriterleri bilinmiyor`, criterion: null }] : []),
 ];
-const defects = (await all(`${here}/issues?state=open&labels=${DEFECT.name}`)).filter(({ user }) => user?.login === 'github-actions[bot]');
+const defects = (await all(`${here}/issues?state=open&labels=${DEFECT.name}`)).filter(({ user }) => user?.login === BOT);
 const { fresh, known, gone } = compare(failures, defects);
 
 if (fresh.length && !await unlessMissing(api(`${here}/labels/${DEFECT.name}`))) await api(`${here}/labels`, { method: 'POST', body: DEFECT });
@@ -53,13 +54,15 @@ async function close(number, reason) {
   await api(`${here}/issues/${number}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
 }
 for (const number of known) await note(number, `Hata ${commit} commit'inde de var: ${page}`);
-const settled = ended(run) && run.problems.length === 0 ? gone : [];
+// A failure that is not in an older commit may have come after it.
+const proves = gone.length > 0 && ended(run) && run.problems.length === 0 && (await api(`${here}/commits/${encodeURIComponent(branchOfRun)}`)).sha === commit;
+const settled = proves ? gone : [];
 for (const number of settled) await close(number, `Bu hata ${commit} commit'inde yok: ${page}`);
-// The pull request that pays a debt of documentation has no test that could show it.
-const paid = work?.record?.state.fixes;
-if (paid?.label === DEBT.name && work.record.state.branch === pull.head.ref) {
-  const debt = await unlessMissing(api(`${here}/issues/${paid.number}`));
-  if (debt?.state === 'open' && linkOf(debt.body) === work.number) await close(debt.number, `Doküman #${pull.number} ile geldi.`);
+// Missing documentation and what a person has found by hand show in no test. The pull request that puts it right closes the record.
+const fixes = work?.record?.state.fixes;
+if (fixes && work.record.state.branch === pull.head.ref) {
+  const found = await unlessMissing(api(`${here}/issues/${fixes.number}`));
+  if (found?.state === 'open' && linkOf(found.body) === work.number && (fixes.label === DEBT.name || found.user?.login !== BOT)) await close(found.number, `#${pull.number} ile giderildi.`);
 }
 
 const list = (numbers) => numbers.map((number) => `#${number}`).join(', ');

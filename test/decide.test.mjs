@@ -101,12 +101,16 @@ test('merges only what the user approved', () => {
 });
 test('documentation the design asks for has to be there or be owed', () => {
   const plan = { docs: 'yes' };
-  assert.match(withItem({ plan }).reason, /asks for documentation/);
+  assert.match(withItem({ plan }).reason, /documentation is asked for/);
   assert.equal(withItem({ plan }).action, 'wait');
   assert.equal(withItem({ plan }, { files: ['src/a.ts', 'docs/x.mdx'] }).action, 'merge');
   assert.equal(withItem({ plan, debt: true }).action, 'merge');
   // The first pull request of the item had it.
   assert.equal(withItem({ plan, state: { fixes: { number: 15, label: 'defect', since: 1 } } }).action, 'merge');
+  // One that pays the debt has to bring it, whatever is owed.
+  const pays = { state: { fixes: { number: 16, label: 'docs-debt', since: 1 } }, debt: true };
+  assert.equal(withItem(pays).action, 'wait');
+  assert.equal(withItem(pays, { files: ['docs/x.mdx'] }).action, 'merge');
   assert.equal(itemProblem({ item: item({ plan }), branch: 'feature/x', files: [] }, options.documentation).code, 'docs');
 });
 test('asks a person after too many rounds', () => {

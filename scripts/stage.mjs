@@ -1,5 +1,6 @@
 /** Works out where a work item stands from what is on GitHub. Nothing is remembered between two looks, and everything here is pure. */
 import { itemProblem, openCheck, reviewOf, ruleFile } from '../decide.mjs';
+import { DEBT } from './labels.mjs';
 
 const byStart = (runs) => [...runs].sort((a, b) => a.startedAt - b.startedAt);
 
@@ -9,9 +10,14 @@ export function failures(runs, role, since = 0) {
   return own.length - 1 - own.findLastIndex((run) => !run.failed);
 }
 
-/** The roles whose last run has to be a success before the pull request may be reviewed. */
-export function neededRoles({ size, risk, docs }, runs) {
-  const wanted = ['coder', ...(size === 'small' ? [] : ['tester']), ...(risk === 'high' ? ['security', 'reviewer'] : []), ...(docs === 'yes' ? ['documentation'] : [])];
+/**
+ * The roles whose last run has to be a success before the pull request may be reviewed.
+ * @param fixes the issue a merged item is corrected for, or undefined. A debt of documentation needs nobody else, a defect no new documentation
+ */
+export function neededRoles({ size, risk, docs }, runs, fixes) {
+  const documentation = fixes ? fixes.label === DEBT.name : docs === 'yes';
+  const code = fixes?.label === DEBT.name ? [] : ['coder', ...(size === 'small' ? [] : ['tester']), ...(risk === 'high' ? ['security', 'reviewer'] : [])];
+  const wanted = [...code, ...(documentation ? ['documentation'] : [])];
   const done = (role) => {
     const last = byStart(runs).findLast((run) => run.role === role);
     return last?.minutes != null && !last.failed;
@@ -46,8 +52,13 @@ function openForTheGate({ number, record, pull, debt }, documentation) {
 }
 
 function onTheBranch(facts, { reviewer, checks, maxRounds, documentation }) {
-  const { number, pull, missing } = facts;
-  if (!pull) return step('IMPLEMENTING', 'orchestrator', 'Dal var, PR yok.', `coder rolünü başlat; ilk commit gelince: aw pr ${number}`);
+  const { number, pull, missing, record: { state: { fixes } } } = facts;
+  if (!pull) {
+    const role = missing[0] ?? 'coder';
+    return fixes
+      ? step('IMPLEMENTING', 'orchestrator', `#${fixes.number} kaydını düzeltecek dal var, PR yok.`, `${role} rolünü başlat, görevine #${fixes.number} kaydını yaz; ilk commit gelince: aw pr ${number}`)
+      : step('IMPLEMENTING', 'orchestrator', 'Dal var, PR yok.', `${role} rolünü başlat; ilk commit gelince: aw pr ${number}`);
+  }
   if (pull.state === 'closed') return step('BLOCKED', 'user', `PR #${pull.number} birleşmeden kapatılmış.`, 'Kullanıcıya sor: PR yeniden açılsın mı, iş iptal mi edilsin?');
   if (pull.draft) {
     return missing.length
@@ -72,11 +83,41 @@ function onTheBranch(facts, { reviewer, checks, maxRounds, documentation }) {
   return step('READY_TO_MERGE', 'github', 'İnceleme temiz, denetimler yeşil. Kapı birleştirecek.', `Bekle: aw wait ${number}`);
 }
 
+const numbers = (records) => records.map(({ number }) => `#${number}`).join(', ');
+
+/** What is left of the release of a merged item, or null when it is out. */
+function releaseStep({ number, after: { release: { state, tag, url, out } } }, merged) {
+  const [wait, stage] = [`Bekle: aw wait ${number}`, out ? 'DEPLOYING' : 'RELEASE_READY'];
+  if (state === 'done') return null;
+  if (state === 'none') return step(stage, 'user', `${merged}, testleri geçti, henüz bir sürümde değil.`, 'Sürümün ne zaman çıkacağına kullanıcı karar verir: aw release');
+  if (state === 'running') return step(stage, 'github', `${tag} hazırlanıyor: ${url}`, wait);
+  if (state === 'waiting') return step(stage, 'user', `${tag} production için kullanıcının GitHub'daki onayını bekliyor: ${url}`, `Kullanıcı bu sayfada "Review deployments" ile karar verir. Sonra: aw wait ${number}`);
+  if (state === 'lost') return step(stage, 'user', `${tag} çıktı, ama production yayınının nasıl bittiği görünmüyor: ${url}`, 'Actions sayfasındaki release çalışmasını kullanıcıya göster.');
+  return out
+    ? step(stage, 'orchestrator', `${tag} çıktı, ama production yayını tamamlanmadı: ${url}`, 'Günlüğe bak. Nedeni ve projenin yazılı geri alma adımlarını kullanıcıya göster.')
+    : step(stage, 'orchestrator', `${tag} çıkmadı: ${url}`, 'Günlüğe bak. Neden giderilince: aw release');
+}
+
+/** What comes after the merge, up to the end of the item. */
+function afterTheMerge(facts) {
+  const { number, pull, after: { tests, defects, debts, others, manual, release } } = facts;
+  const [wait, merged] = [`Bekle: aw wait ${number}`, `PR #${pull.number} birleşti`];
+  if (tests.state === 'unknown') return step('MERGED', 'orchestrator', `${merged}, ama projede sonraki testleri çalıştıran post-merge.yml yok.`, 'Dosyayı ekle: aw init. Onu ekleyen PR birleşince testler başlar.');
+  if (tests.state === 'none') return step('MERGED', 'github', `${merged}, sonraki testler henüz başlamadı.`, wait);
+  if (tests.state === 'running') return step('POST_MERGE_TESTING', 'github', `${merged}, sonraki testler çalışıyor: ${tests.url}`, wait);
+  if (defects.length) return step('POST_MERGE_TESTING', 'orchestrator', `Birleştirmeden sonra bulunan hata açık: ${numbers(defects)}.`, `Nedenini bul. Düzeltmek için: aw fix ${number} ${defects[0].number}. Hata ortamdansa testleri yeniden başlat: aw test`);
+  if (tests.state === 'failed') return step('POST_MERGE_TESTING', 'orchestrator', `Birleştirmeden sonraki testler geçmedi: ${tests.url} Bu işe yazılmış hata kaydı yok${others.length ? `, başka kayıtlar var: ${numbers(others)}` : ''}.`, 'Çalışmanın günlüğüne bak. Neden giderilince: aw test');
+  if (debts.length) return step('DOCUMENTING', 'orchestrator', `Eksik doküman kaydı açık: ${numbers(debts)}.`, `aw fix ${number} ${debts[0].number}`);
+  if (manual.length) return step('RELEASE_READY', 'user', `Testler geçti. Yalnızca kullanıcının bakabileceği kriterler kaldı: ${manual.join(', ')}.`, `Nasıl deneneceğini anlat, sonra: aw card ${number} manual`);
+  return (release && releaseStep(facts, merged)) ?? step('COMPLETED', 'orchestrator', `${merged}, sonraki testler geçti${release ? `, ${release.tag} çıktı` : ''}.`, `aw done ${number}`);
+}
+
 /**
  * @param facts what was read just now:
  *   `open` and `done` from the issue, `record` (null when unreadable), `approved` for each document, `failed` the role whose tries are used up,
  *   `branch` whether it is on GitHub, `pull` the pull request or null, `missing` the roles that still have to work,
- *   `debt` whether its documentation is written down as missing. An open `pull` says whether it is `linked` to the item and holds the `documents` of its branch
+ *   `debt` whether its documentation is written down as missing. An open `pull` says whether it is `linked` to the item and holds the `documents` of its branch.
+ *   For a merged one `after` holds what readAfter in after.mjs returns
  * @returns {{ stage: string, waitsFor: 'user' | 'orchestrator' | 'github' | null, why: string, next: string | null }}
  */
 export function stageOf(facts, options) {
@@ -84,7 +125,7 @@ export function stageOf(facts, options) {
   if (!open) return step('COMPLETED', null, done ? 'İş tamamlandı.' : 'Issue kapatılmış.', null);
   if (!record) return step('BLOCKED', 'user', 'Issue içindeki kayıt okunamıyor. Onaylar bilinmediği için hiçbir şey başlamaz.', 'Issue\'nun düzenleme geçmişinden son sağlam metni geri yükle.');
   if (record.state.blocked) return step('BLOCKED', 'user', record.state.blocked, `Neden ortadan kalkınca: aw block ${number}`);
-  if (pull?.state === 'merged') return step('MERGED', 'orchestrator', `PR #${pull.number} birleşti.`, `aw done ${number}`);
+  if (pull?.state === 'merged') return afterTheMerge(facts);
   if (failed) return step('FAILED', 'user', `${failed} rolünün deneme sınırı doldu.`, `Kanıtı ve seçenekleri kullanıcıya göster. Devam edilecekse: aw retry ${number} ${failed}`);
   return beforeTheBranch(facts) ?? onTheBranch(facts, options);
 }

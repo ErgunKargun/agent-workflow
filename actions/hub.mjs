@@ -38,6 +38,10 @@ export async function all(path, pick = (page) => page) {
   }
 }
 
+const withQuery = (path, query) => `repos/${repository}${path}${query ? `?${new URLSearchParams(query)}` : ''}`;
+/** The repository for code that also runs in a session, see hubOf in scripts/github.mjs. */
+export const hub = { owner, get: (path, query) => api(withQuery(path, query)), all: (path, query, pick) => all(withQuery(path, query), pick) };
+
 /** Turns the answer that something does not exist, or not any more, into null. */
 export const unlessMissing = (promise) => promise.catch((error) => { if ([404, 410].includes(error.status)) return null; throw error; });
 

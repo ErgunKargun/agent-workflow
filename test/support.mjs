@@ -82,6 +82,24 @@ export function hub({ folder: home, origin }) {
   return { file, read, change };
 }
 
+/** Merges the branch of a pull request the way the gate does, as one commit on the default branch. Returns that commit. */
+export function land({ origin, github }, number) {
+  const { pulls } = github.read();
+  const pull = pulls.find((p) => p.number === number);
+  origin.git('merge', '--quiet', '--squash', pull.head);
+  origin.git('commit', '--quiet', '--allow-empty', '-m', pull.title);
+  const commit = origin.git('rev-parse', 'HEAD');
+  Object.assign(pull, { state: 'closed', draft: false, sha: origin.git('rev-parse', pull.head), merged_at: new Date().toISOString(), merge_commit_sha: commit });
+  github.change({ pulls });
+  return commit;
+}
+
+/** Adds a run of the tests after a merge. */
+export function tested({ github }, commit, { status = 'completed', conclusion = 'success', ...run } = {}) {
+  const runs = github.read().workflows?.['post-merge.yml'] ?? [];
+  github.change({ workflows: { ...github.read().workflows, 'post-merge.yml': [{ id: 700 + runs.length, status, conclusion, head_branch: 'master', head_sha: commit, created_at: new Date().toISOString(), ...run }, ...runs] } });
+}
+
 /**
  * Puts stand-ins for programs first on the path, in the form npm installs them.
  * @param plans what each program does, by its name; test/fake-<name>.mjs reads it from FAKE_<NAME>

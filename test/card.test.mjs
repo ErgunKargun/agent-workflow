@@ -13,7 +13,7 @@ function carded(t) {
   const it = hooked(t);
   it.hook('SessionStart', { source: 'startup' });
   const { requirements } = it.prepare({ approved: [], branch: null });
-  const ready = () => it.session({ card: { number: 12, kind: 'requirements', prints: { requirements: fingerprint(requirements) } } });
+  const ready = () => it.session({ card: { kind: 'requirements', number: 12, mark: '#12', prints: { requirements: fingerprint(requirements) } } });
   ready();
   return { ...it, ready, requirements };
 }

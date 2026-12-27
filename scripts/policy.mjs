@@ -21,12 +21,12 @@ const writerIn = (config, runs, root, now) => runs
   .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
 
 /** Why the work item a session is on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
-function workProblem({ approval, retries }, role, work) {
+function workProblem({ approval, retries, write }, role, work) {
   // The analyst writes the text that gets approved, so it needs an open item but no approval.
   if (approval.length === 0 && role !== 'analyst') return null;
   if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
   if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
-  const { number, open, blocked, approvals, differs, branch, current, failures } = work;
+  const { number, open, blocked, approvals, differs, branch, current, merged, failures } = work;
   if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
   if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
   const missing = approval.filter((name) => !approvals[name]);
@@ -34,7 +34,7 @@ function workProblem({ approval, retries }, role, work) {
   const other = approval.filter((name) => differs.includes(name));
   if (other.length) return `Bu kopyadaki ${other.map((name) => `${name}.md`).join(' ve ')} onaylanan metin değil. Onaylananı almak için: aw resume ${number}. Değişikliği onaylatmak için: aw card ${number} ${other[0]}`;
   if (approval.includes('design') && !branch) return `#${number} için dal açılmadı: aw start ${number}`;
-  if (approval.includes('design') && current !== branch) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
+  if (approval.includes('design') && current !== branch && !(merged && write.length === 0)) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
   return failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number} ${role}` : null;
 }
 
@@ -156,6 +156,8 @@ const API_WRITES = [
   /^POST repos\/[^/]+\/[^/]+\/issues$/, /^POST repos\/[^/]+\/[^/]+\/issues\/\d+\/(comments|labels)$/, /^PATCH repos\/[^/]+\/[^/]+\/issues\/comments\/\d+$/,
   /^POST repos\/[^/]+\/[^/]+\/pulls$/, /^PATCH repos\/[^/]+\/[^/]+\/pulls\/\d+$/, /^POST repos\/[^/]+\/[^/]+\/pulls\/\d+\/comments(\/\d+\/replies)?$/,
   /^POST repos\/[^/]+\/[^/]+\/pulls\/\d+\/ccr\/(ready_for_review|convert_to_draft|comments\/\d+\/(un)?resolve)$/,
+  // An advisory is a draft that only the maintainers see.
+  /^POST repos\/[^/]+\/[^/]+\/security-advisories$/,
   /^POST repos\/[^/]+\/[^/]+\/actions\/(runs\/\d+\/rerun(-failed-jobs)?|jobs\/\d+\/rerun)$/,
 ];
 const MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread', 'addPullRequestReviewThreadReply', 'addComment', 'markPullRequestReadyForReview', 'convertPullRequestToDraft']);
@@ -197,7 +199,7 @@ function ownScript([name, ...args]) {
 }
 
 /** Commands that change something. Everybody may look. */
-const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'block', 'retry', 'done', 'cancel'];
+const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'block', 'retry', 'done', 'cancel'];
 /** Commands the user decides about, with the question they get. */
 const QUESTIONS = {
   cancel: (number) => `#${number} işi iptal edilsin mi? Issue ve açık PR'ı kapanır.`,

@@ -96,47 +96,58 @@
 
 ## Görev 4: birleştirmeden sonra
 
-**Dosyalar:** `scripts/defect.mjs`, `scripts/after.mjs`, `scripts/stage.mjs`, `scripts/work.mjs`, `scripts/flow.mjs`, `scripts/items.mjs`, `actions/post-merge/`; testleri
+**Dosyalar:** `scripts/defect.mjs`, `scripts/after.mjs`, `scripts/repair.mjs`, `scripts/stage.mjs`, `scripts/work.mjs`, `scripts/flow.mjs`, `scripts/items.mjs`, `actions/post-merge/`; testleri
 
 **Arayüz:**
 
-- `failuresOf({ needs, tests, criteria }) → { name, criterion }[]`
-- `fresh(failures, issues) → failures`: açık bir `defect` kaydında yazmayanlar.
-- `report(failures, { item, pull, commit, run }) → { title, body }`
-- `readAfter(project, work, pull) → { tests: { state, url }, defects, debts, manual, release, releaseRun }`
-- Kayıtta yeni alan: `fixes: { number, label, since }`. Birleşmiş işin sonraki dalını gösterir.
-- `aw test <no>`, `aw fix <no> <kayıt> [dal]`, `aw debt <no> [neden]`.
+- `failuresOf({ jobs, reported, tests, problems, criteria }) → { name, criterion, item? }[]`
+- `compare(failures, issues) → { fresh, known, gone }`: yeni hatalar, hatası süren kayıtlar, hatası kalmayan kayıtlar.
+- `report(failures, { item, pull, commit, run, criteria }) → { title, body }`
+- `readAfter(project, number, pull) → { tests: { state, url }, defects, debts, others }`
+- Kayıtta yeni alan: `fixes: { number, label, since, pull, head }`. Birleşmiş işin sonraki dalını gösterir.
+- `aw test <no>`, `aw fix <no> <kayıt> [dal]`, `aw debt <no> <neden>`, `aw defect <no> <başlık>`.
 
 **Kurallar**
 
-- `post-merge` `master`'da çalışır. Başarısız test, başarısız iş ve testi olmayan `[post-merge]` kriteri tek bir `defect` kaydına yazılır.
-- `aw fix` yeni bir onay istemez. Dal güncel `master`'dan açılır, `Fixes #15` satırı PR'a eklenir ve rollerin eski çalışmaları sayılmaz.
+- `post-merge` `master`'da çalışır. Başarısız test, başarısız iş ve testi olmayan `[post-merge]` kriteri, iş başına tek bir `defect` kaydına yazılır.
+- Kaydı, hatanın kalmadığını gösteren çalışma kapatır. Bunu yalnızca `master`'ın son commit'indeki, testleri sonuna kadar çalışmış bir çalışma yapabilir. PR'a `Fixes #15` yazılmaz, çünkü GitHub kaydı testlerden önce kapatırdı.
+- Eksik dokümanı ve elle bulunan hatayı hiçbir test göstermez. O kaydı, onu gideren PR'ın birleşmesi kapatır.
+- `aw fix` yeni bir onay istemez. Dal güncel `master`'dan açılır, PR'a `Düzelttiği kayıt: #15` satırı eklenir ve rollerin eski çalışmaları sayılmaz.
+- Düzeltme sürerken işin `[post-merge]` kriterleri aranmaya devam eder.
 - `aw done` yalnızca aşama COMPLETED iken çalışır.
 
-- [ ] Testler: `a failure that is on record is not reported again`, `a job that failed without a test is a failure too`, `a criterion for after the merge needs its test there`, `the stage follows the tests after the merge`, `a defect leads to a new branch without a new approval`, `a debt of documentation needs only the documentation role`, `an item with an open step cannot be closed`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a failure that is on record is not reported again`, `a job that failed without a test is a failure too`, `a criterion for after the merge needs its test there`, `the stage follows the tests after the merge`, `a defect leads to a new branch without a new approval`, `a debt of documentation needs only the documentation role`, `an item with an open step cannot be closed`, `a criterion stays due while its correction is under way`, `what the user finds after the merge becomes a record like any other`, `a session with one branch uses it again after the merge`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 5: elle kontrol ve sürüm
 
-**Dosyalar:** `scripts/cards.mjs`, `scripts/approval.mjs`, `scripts/release.mjs`, `scripts/hook.mjs`, `scripts/policy.mjs`, `actions/release/`; testleri
+**Dosyalar:** `scripts/cards.mjs`, `scripts/approval.mjs`, `scripts/release.mjs`, `scripts/after.mjs`, `scripts/stage.mjs`, `scripts/flow.mjs`, `scripts/hook.mjs`, `scripts/policy.mjs`, `actions/release/`; testleri
 
 **Arayüz:**
 
-- `aw card <no> manual`: `[elle]` işaretli kriterleri kartta sorar. Onay, gereksinim metninin parmak iziyle kayda yazılır.
+- `cards.mjs`: bütün kartların ortak yolu. Her tür dört işlev verir: `prepare`, `show`, `approve`, `decline`. Türler: `requirements`, `design`, `small`, `manual`, `release`.
+- `aw card <no> manual`: `[elle]` işaretli kriterleri kartta sorar. Onay, gereksinim metninin parmak izi ve birleşen commit ile kayda yazılır.
 - `aw release`: sürümün içindeki işleri, engelleri ve önerilen numarayı gösterir. `aw release 1.4.0`: kartı hazırlar.
-- `releaseProblems({ version, last, commit, head, tests, issues }) → string[]`: `aw`, kanca ve action aynı fonksiyonu kullanır.
-- `notesOf(changelog, version) → string | null`: `CHANGELOG.md` içindeki bölüm. Yoksa GitHub'ın PR listesi kullanılır.
-- `release` action çıktısı: `tag`, `production`.
+- `hubOf(project)` ve `actions/hub.mjs` içindeki `hub`: aynı biçimde `{ owner, get, all }`. Sürüm ve birleştirme sonrası kodu böylece oturumda da iş akışında da çalışır.
+- `readRelease(hub, branch) → { commit, last, records, tests, items, unreadable, security }`, `releaseProblems(facts, { version, commit }, settings) → string[]`: `aw`, kanca ve action aynı fonksiyonları kullanır.
+- `productionProblems({ owner, isPrivate, environment, rollback }, settings) → string[]`: yalnızca action.
+- `notesOf(changelog, version) → string | null`: `CHANGELOG.md` içindeki sürüm bölümü, yoksa "Unreleased" veya "Yayınlanmadı" bölümü. GitHub'ın PR listesi her durumda eklenir.
+- Rol kaydında yeni alan `commit`: rolün başlarken gördüğü, üstünde başka değişiklik olmayan commit.
+- `aw resume <no>` birleşmiş işte varsayılan dalın son hâline geçer. Orada yalnızca yazma yetkisi olmayan roller başlar.
+- `aw test` numara almaz, testler her zaman varsayılan dalın son commit'inde çalışır.
+- `release` action girdisi: `version`, `commit`. Çıktısı: `tag`, `production`.
 
 **Kurallar**
 
 - Kart onaylanınca kanca `release.yml` iş akışını sürüm ve commit ile başlatır. Başka bir yol kancada kapalıdır.
-- Commit, `master`'ın son commit'i olmalı, `post-merge` onda geçmeli, açık `defect` ve `docs-debt` olmamalı, security rolü son birleştirmeden sonra çalışmış olmalı.
+- Commit, `master`'ın son commit'i olmalı, `post-merge` onda geçmeli, açık `defect` ve `docs-debt` olmamalı, security rolü o commit'e bakmış olmalı, elle bakılacak kriter kalmamalı.
+- Kart açılırken, onaylanırken ve iş akışında koşullar yeniden okunur.
+- İş akışını yalnızca deponun sahibi, yalnızca varsayılan daldan başlatabilir. Var olan sürüm yeniden çıkarılmaz, etiket taşınmaz.
 - Production için depo public olmalı, `production` ortamında onaylayan biri bulunmalı ve yönetici korumayı atlayamamalı, geri alma dokümanı depoda olmalı. Biri eksikse sürüm de çıkmaz.
 - `chore` ve `docs` türündeki iş sürüm beklemez.
 
-- [ ] Testler: `a release needs the newest commit, its tests and no open defect`, `an answer for an older commit releases nothing`, `only the card starts the release`, `a release that exists is not made again`, `production needs a protected environment and a written way back`, `the notes come from the changelog`, `criteria checked by hand need the user's word`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `a release needs the newest commit, its tests and no open defect`, `an answer for an older commit releases nothing`, `only the card starts the release`, `a release that exists is not made again`, `production needs a protected environment and a written way back`, `the notes come from the changelog`, `criteria checked by hand need the user's word`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 6: kurulum ve metinler
 

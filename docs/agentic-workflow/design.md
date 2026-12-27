@@ -110,7 +110,7 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 | Kancalar | Aşama, model, yetki ve onay kurallarını modelin takdirine bırakmadan uygular |
 | `aw` komutu | Ayar, iş kaydı, durum, devam etme ve kurulum denetimi. Orchestrator çalıştırır, sen de çalıştırabilirsin |
 | Birleştirme kapısı | Bugünkü GitHub Action'ın genişletilmiş hâli |
-| İzlenebilirlik denetimi | CI'da her kabul kriterinin geçen bir testi olup olmadığına bakar |
+| Denetim action'ları | `acceptance` her kabul kriterinin geçen bir testini arar, `security` bağımlılık ve gizli bilgi tarar, `post-merge` birleştirmeden sonraki hatayı kayda geçirir, `release` sürümü çıkarır |
 | Şablonlar | Projeye kurulan iş akışları, PR şablonu, Dependabot ayarı ve `.agentic/config.json` |
 
 **Orchestrator neden ana oturum?** Alt ajanlar seninle konuşamıyor. Claude Code'un `agent` ayarını da denedim. Ajan dosyasındaki efor ana oturuma uygulanmıyor; eklenti yüklü değilse oturum uyarı vermeden sıradan Claude olarak açılıyor. Talimatı oturum başlangıcındaki kanca verince bu sorunlar kalmıyor. Konuşma özetlendiğinde talimat yeniden eklenir. Kancanın ekleyebildiği metin 10.000 karakterle sınırlı olduğu için ayrıntılar beceri dosyalarında durur. Bu yol bulutta da çalışıyor: kurulu `superpowers` eklentisi aynı yöntemi kullanıyor.
@@ -118,8 +118,8 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 ```text
 agent-workflow/                     bu depo
   decide.mjs  gate.mjs  action.yml    birleştirme kapısı
-  trace/                              izlenebilirlik denetimi (ikinci action)
-  scripts/                            aw, kancalar, Codex bağdaştırıcısı
+  actions/                            acceptance, security, post-merge ve release action'ları
+  scripts/                            aw, kancalar, Codex bağdaştırıcısı; kuralları action'lar da buradan alır
   roles/                              orchestrator ve dokuz rolün talimatı
   hooks/hooks.json                    kanca bağlantıları
   defaults.json  skills.json          varsayılan ayarlar, beceri kaydı
@@ -186,7 +186,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
   "cloud": { "agents": { "documentation": { "timeoutMinutes": 40 } } },
   "checks": ["check", "security", "acceptance"],
   "security": { "blockAt": "high" },
-  "release": { "approval": true, "production": false },
+  "release": { "enabled": true, "production": false, "rollback": "docs/rollback.md" },
   "portfolio": { "enabled": true }
 }
 ```
@@ -195,6 +195,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 - Öncelik sırası: eklentinin varsayılanları, proje ayarı, `local` veya `cloud` bölümü, en son oturumun geçici ayarı. Sonraki öncekini ezer.
 - Alt ajan dosyaları her oturum başında bu ayardan `.claude/agents/` altına üretilir ve commit edilmez. Böylece ayar ile çalışan ajan birbirinden ayrılamaz. Projede aynı adla elle yazılmış bir ajan varsa üzerine yazılmaz, hata verilir.
 - Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden, Claude modelleri küçük bir gerçek çağrıyla kontrol edilir. Bunu `aw doctor` ve modeli veya eforu değiştiren `aw config set` yapar.
+- `checks`, `security` ve `release` projenin tamamı için yazılır; bilgisayar ve bulut için ayrı değer alamaz. Sürüm onayı ayardan kapatılamaz.
 - `approvals.duet`, Duet üzerinden onayı açar (bölüm 6). Yalnızca birleştirdiğin bir PR ile açılabilir, oturum içinden açılamaz.
 - Roller ayar dosyasını değiştiremez. Orchestrator ayarı yalnızca sen isteyince `aw config set` ile değiştirir ve her seferinde izin sorusu çıkar. Değişiklik yalnızca o oturumda geçerlidir. Çalışmayan bir model veya efor kaydedilmez, eskisi kalır.
 - `aw config publish` oturumun ayarını kalıcı yapan PR'ı açar. Kapı bu PR'ı kendiliğinden birleştirmesin diye `hold` etiketi koyar.
@@ -247,17 +248,21 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
     "design": { "sha256": "41ab...", "requirements": "9f2c...", "at": "2026-12-27T11:02:00Z" }
   },
   "runs": [{
-    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "startedAt": 1798343070372, "minutes": 14, "failed": false,
+    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "startedAt": 1798343070372, "commit": "4f1c...", "minutes": 14, "failed": false,
     "tokens": { "in": 20727, "cached": 87749, "out": 3051 }, "env": "local"
   }],
   "retried": {},
-  "blocked": null
+  "blocked": null,
+  "fixes": { "number": 15, "label": "defect", "since": 1798350000000, "pull": 13, "head": "88d0..." },
+  "manual": { "sha256": "9f2c...", "commit": "c07e...", "at": "2026-12-27T15:40:00Z" }
 }
 ```
 
+`fixes`, birleşmiş işin sonradan düzeltilen kaydını gösterir. `manual`, `[elle]` işaretli kriterleri hangi metin ve hangi commit için kontrol ettiğini söyler; metin veya birleşen commit değişince geçerliliği biter. İkisi de gerekmedikçe yazılmaz.
+
 Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
 
-Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
+Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. `commit`, rolün başlarken gördüğü commit'tir; o sırada commit edilmemiş dosya varsa boş kalır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
 
 `aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve sonraki komutta eklenir. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
@@ -366,7 +371,7 @@ CI, test sonucunu JUnit biçiminde üretir; Node, Vitest ve Playwright bunu dest
 
 **Bağımsızlık.** Tester beklenen sonucu gereksinimden çıkarır, koda sonra bakar. Testler normal kullanımı, sınırları, geçersiz girdiyi, hatayı, eşzamanlılığı, yinelemeyi ve iş kurallarını kapsar. Kabul testleri ayrı bir klasörde durur ve kanca coder'ın orayı değiştirmesini engeller; bu kısıt yalnızca küçük işte kalkar. Coder testin yanlış olduğunu düşünüyorsa gerekçesini yazar, tester karar verir.
 
-**Hata kaydı.** Kapının yaptığı birleştirme GitHub'da başka iş akışını tetiklemez, bu yüzden `post-merge` işini kapı başlatır. PR'ı sen birleştirirsen GitHub kendisi başlatır. `post-merge` başarısız olursa iş akışı `defect` etiketli bir Issue açar: hatalı test, commit, çalışma bağlantısı ve ilgili kriter. Aynı hata ikinci kez Issue açmaz. Beklenen davranış onaylı bir kriterde yazıyorsa düzeltme PR'ı o işin onayına dayanır, yeni onay gerekmez. `defect` açıkken sürüm çıkmaz. Engellememesi gereken bir kayıt varsa etiketini sen kaldırırsın.
+**Hata kaydı.** Kapının yaptığı birleştirme GitHub'da başka iş akışını tetiklemez, bu yüzden `post-merge` işini kapı başlatır. PR'ı sen birleştirirsen GitHub kendisi başlatır. `post-merge` başarısız olursa iş akışı `defect` etiketli bir Issue açar: hatalı test, commit, çalışma bağlantısı ve ilgili kriter. Aynı hata ikinci kez Issue açmaz. Kaydı, hatanın kalmadığını gösteren sonraki `post-merge` çalışması kapatır; birleştirme tek başına kapatmaz. Beklenen davranış onaylı bir kriterde yazıyorsa düzeltme PR'ı o işin onayına dayanır, yeni onay gerekmez. Birleşen işte senin elle bulduğun hata da aynı türden kayıt olur; onu düzelten PR'ın birleşmesi kapatır. `defect` açıkken sürüm çıkmaz. Engellememesi gereken bir kayıt varsa etiketini sen kaldırırsın.
 
 **Güvenlik.** Bağımlılıklar OSV-Scanner, gizli bilgiler gitleaks ve GitHub'ın açık olan push koruması, kod ise CodeQL ile taranır. CodeQL kişisel hesaplarda yalnızca public depolarda çalışır; özel depoda bu katman "yok" diye raporlanır. Security rolü riskli işlerde ve yayından önce çalışır; her bulgusu dosya, tetikleyen adım ve kanıt taşır. Public depoda henüz düzeltilmemiş bir kod açığının ayrıntısı Issue'ya yazılmaz: taslak güvenlik bildirimi açılır, açılamıyorsa yalnızca sana iletilir.
 
@@ -374,14 +379,18 @@ CI, test sonucunu JUnit biçiminde üretir; Node, Vitest ve Playwright bunu dest
 
 ## 9. Yayın ve production
 
-Sürüm kartında "Onayla" dersen kanca `release` iş akışını o sürüm numarası ve commit için başlatır. Orchestrator'ın bunu kartsız yapması engellenir. İş akışı:
+`aw release` sürümün içindeki işleri, engelleri ve önerilen numarayı gösterir. Numarayı sen seçersin. Sürüm kartında "Onayla" dersen kanca `release` iş akışını o sürüm numarası ve commit için başlatır. Orchestrator'ın bunu kartsız yapması engellenir. Koşullardan biri bile sağlanmazsa sürüm çıkmaz. İlk ikisini kart, onayın ve iş akışı ayrı ayrı arar. Üçüncüsüne yalnızca iş akışı bakar, çünkü ajanın anahtarı ortam ayarını okuyamaz:
 
-1. Commit'in hâlâ `master`'ın son commit'i olduğunu, testlerin ve güvenlik taramasının onda geçtiğini, açık `defect` ve `docs-debt` olmadığını denetler.
-2. Etiketi ve GitHub sürümünü oluşturur. Bunu Actions yaptığı için bulut oturumunun etiket gönderememesi engel olmaz.
-3. Projede production açıksa `production` ortamında bekler. Onayı GitHub'daki çalışma sayfasından verirsin.
-4. Yayını denetler. Sorun varsa projenin yazılı geri alma adımlarını gösterir.
+1. Commit hâlâ `master`'ın son commit'idir, `post-merge` testleri ve güvenlik taraması onda geçmiştir. Security rolü kapalı değilse o commit'e bakmıştır.
+2. Açık `defect` ve `docs-debt` yoktur, senin elle bakacağın bir kriter kalmamıştır, sürüme giren her kayıt okunabilir.
+3. Production açıksa depo public'tir, `production` ortamında onaylayan biri vardır, yönetici korumayı atlayamaz ve geri alma dokümanı depodadır.
 
-Production varsayılan olarak kapalıdır ve projede ayrıca kurulur. Yöneticinin korumayı atlaması da kapatılır. GitHub, zorunlu onaylayıcıyı kişisel planlarda yalnızca public depolarda sunuyor. Özel depoda sistem production'a yayın yapmaz, adımları sana yazar.
+Koşullar tamamsa iş akışı etiketi ve GitHub sürümünü oluşturur, sonra ikisini geri okur. Bunu Actions yaptığı için bulut oturumunun etiket gönderememesi engel olmaz. Sürüm notu `CHANGELOG.md` içindeki bölümle GitHub'ın PR listesinden oluşur. Var olan bir sürüm ikinci kez çıkarılmaz, etiket başka bir commit'e taşınmaz. Production açıksa:
+
+1. İş akışı `production` ortamında bekler. Onayı GitHub'daki çalışma sayfasından verirsin.
+2. Projenin yayın komutu, ardından yayın sonrası kontrolü çalışır. Biri başarısızsa projenin yazılı geri alma adımları gösterilir.
+
+Production varsayılan olarak kapalıdır ve projede ayrıca kurulur. GitHub, zorunlu onaylayıcıyı kişisel planlarda yalnızca public depolarda sunuyor. Özel depoda sistem production'a yayın yapmaz, adımları sana yazar.
 
 ## 10. Doküman, portföy ve refactor
 
@@ -503,7 +512,7 @@ Adımların ayrıntılı planı `plans/` klasöründedir; her adımın planı o 
 5. **Doküman, portföy ve refactor.** Mintlify sitesi, portföy akışı, zamanlama, beceri kaydı. *Kanıt:* senaryo 9-12.
 6. **Uçtan uca doğrulama.** 15 senaryo `line` ve `line-server` projelerinde çalıştırılır. Bunlar gerçek projeler olduğu için bilerek bozulan her şey geçici bir dalda ve taslak PR'da kalır, `master`'a girmez. Sonuç raporu yazılır ve `v1` ilerletilir.
 
-**Geri dönüş.** Projeden `.agentic/config.json` silinince kancalar durur. Kapının yeni koşulları tek girişle kapanır.
+**Geri dönüş.** Projeden `.agentic/config.json` silinince kancalar durur, kapı da o projede eski koşullarıyla çalışır.
 
 **Uygulayıcıya bırakılanlar.** Dosyaların iç yapısı, `aw` çıktılarının biçimi, taslak belgelerin yerel klasörü, tarayıcıların sürümü.
 

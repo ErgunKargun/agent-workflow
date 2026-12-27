@@ -86,17 +86,17 @@ const work = (number, mark = '[test]', issue = {}) => {
 };
 
 /** Runs the action after the merge of pull request 13, which belongs to item 12. Pull request 15 of item 14 was merged before it. */
-async function run(t, { needs = { test: { result: 'success' }, security: { result: 'success' } }, tests = '<testcase name="a"/>', reports = { 'junit/a.xml': `<testsuites>${tests}</testsuites>` }, works = [work(12)], defects = [], labels = ['defect'], pulls = [merged(13, SHA, 'feature/12')], contains = 'ahead', keepsLabels = true, reported = 'test', debt, refuse } = {}) {
+async function run(t, { needs = { test: { result: 'success' }, security: { result: 'success' } }, tests = '<testcase name="a"/>', reports = { 'junit/a.xml': `<testsuites>${tests}</testsuites>` }, works = [work(12)], defects = [], labels = ['defect'], pulls = [merged(13, SHA, 'feature/12')], contains = 'ahead', keepsLabels = true, reported = 'test', debt, newest = SHA, refuse } = {}) {
   const { root, put } = workcopy(folder(t));
   for (const [path, text] of Object.entries(reports)) put(`reports/${path}`, text);
   const answer = await runAction('actions/post-merge/main.mjs', {
-    cwd: root, refuse, inputs: { reports: 'reports', needs: JSON.stringify(needs), reported }, env: { GITHUB_SHA: SHA, GITHUB_RUN_ID: '9', GITHUB_STEP_SUMMARY: join(root, 'summary.md') },
+    cwd: root, refuse, inputs: { reports: 'reports', needs: JSON.stringify(needs), reported }, env: { GITHUB_SHA: SHA, GITHUB_REF_NAME: 'master', GITHUB_RUN_ID: '9', GITHUB_STEP_SUMMARY: join(root, 'summary.md') },
     answer({ method, path, query, body }) {
       if (method === 'POST' && path === '/issues') return { number: 20, labels: keepsLabels ? body.labels.map((name) => ({ name })) : [] };
       if (method !== 'GET') return {};
       if (path === '/issues') return query.state !== 'open' ? [] : query.creator === 'me' ? works : query.labels === 'defect' ? defects : [];
       if (path === '/pulls') return query.state === 'closed' ? [{ number: 3, merged_at: null, head: { ref: 'feature/14' } }, merged(13, SHA, 'feature/12'), merged(15, OLD, 'feature/14')].filter(({ head: { ref } }) => query.head === `me:${ref}`) : [];
-      return { '/issues/16': debt, [`/commits/${SHA}/pulls`]: pulls, [`/compare/${OLD}...${SHA}`]: { status: contains }, ...(labels.includes('defect') && { '/labels/defect': { name: 'defect' } }) }[path];
+      return { '/issues/16': debt, '/commits/master': { sha: newest }, '/pulls/13': merged(13, SHA, 'feature/12'), '/pulls/15': merged(15, OLD, 'feature/14'), [`/commits/${SHA}/pulls`]: pulls, [`/compare/${OLD}...${SHA}`]: { status: contains }, ...(labels.includes('defect') && { '/labels/defect': { name: 'defect' } }) }[path];
     },
   });
   return { ...answer, requests: answer.writes.map(([method, path]) => `${method} ${path}`), summary: existsSync(join(root, 'summary.md')) ? readFileSync(join(root, 'summary.md'), 'utf8') : '' };
@@ -142,15 +142,31 @@ test('a record is closed when its failure is gone', async (t) => {
   // Tests that did not end, or whose report is lost, prove nothing.
   assert.deepEqual((await run(t, { defects, needs: { test: { result: 'failure' } }, reports: {} })).requests, ['POST /issues']);
   assert.deepEqual((await run(t, { defects, reports: { 'a.xml': '<testsuites>' } })).requests, ['POST /issues']);
+  // Somebody has started the run of an older merge again. The failure may have come after it.
+  assert.deepEqual((await run(t, { defects, newest: OLD })).requests, []);
 });
 
-test('a debt of documentation is closed by the pull request that pays it', async (t) => {
-  const debt = { number: 16, state: 'open', body: 'Work item: #12\n\nx' };
-  const fixes = (label, branch = 'feature/12') => ({ works: [work(12, '[test]', { record: { branch, fixes: { number: 16, label, since: 1 } } })] });
-  const { requests, writes } = await run(t, { debt, ...fixes('docs-debt') });
-  assert.deepEqual(requests, ['POST /issues/16/comments', 'PATCH /issues/16']);
-  assert.match(writes[0][2].body, /#13/);
-  for (const options of [{ debt, ...fixes('defect') }, { debt, ...fixes('docs-debt', 'docs/16') }, { debt: { ...debt, state: 'closed' }, ...fixes('docs-debt') }, { debt: { ...debt, body: 'Work item: #14' }, ...fixes('docs-debt') }, fixes('docs-debt')]) assert.deepEqual((await run(t, options)).requests, []);
+test('a criterion stays due while its correction is under way', async (t) => {
+  const correcting = { works: [work(14, '[post-merge]', { record: { branch: 'fix/20', fixes: { number: 20, label: 'defect', since: 1, pull: 15 } } })] };
+  const { body } = (await run(t, correcting)).writes[0][2];
+  assert.match(body, /AC-14-1 için geçen test yok/);
+  assert.deepEqual((await run(t, { ...correcting, defects: [{ number: 20, body, user: BOT }] })).requests, ['POST /issues/20/comments']);
+  assert.equal((await run(t, { ...correcting, contains: 'behind' })).code, 0);
+});
+
+test('what no test can show is closed by the pull request that puts it right', async (t) => {
+  const debt = { number: 16, state: 'open', body: 'Work item: #12\n\nx', user: { login: 'me' } };
+  const fixes = (label, branch = 'feature/12') => ({ works: [work(12, '[test]', { record: { branch, fixes: { number: 16, label, since: 1, pull: 15 } } })] });
+  for (const label of ['docs-debt', 'defect']) {
+    const { requests, writes } = await run(t, { debt, ...fixes(label) });
+    assert.deepEqual(requests, ['POST /issues/16/comments', 'PATCH /issues/16']);
+    assert.match(writes[0][2].body, /#13/);
+  }
+  for (const options of [
+    // A record of this action is closed by the tests alone.
+    { debt: { ...debt, user: BOT }, ...fixes('defect') }, { debt, ...fixes('docs-debt', 'docs/16') }, { debt: { ...debt, state: 'closed' }, ...fixes('docs-debt') },
+    { debt: { ...debt, body: 'Work item: #14' }, ...fixes('docs-debt') }, fixes('docs-debt'),
+  ]) assert.deepEqual((await run(t, options)).requests, []);
 });
 
 test('the action refuses a job it knows nothing about', async (t) => {

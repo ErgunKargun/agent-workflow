@@ -118,8 +118,8 @@ test('a missing approval, another text and owed documentation keep it waiting', 
   await waits({ approved: ['requirements'] }, /not approved/);
   await waits({ texts: { ...documents(12), design: 'x' } }, /design\.md on the branch/);
   await waits({ issue: item(12, { user: { login: 'me' }, body: '<!-- agent-workflow:state {} -->' }) }, /cannot be read/);
-  await waits({ plan: { docs: 'yes' } }, /asks for documentation/);
-  await waits({ plan: { docs: 'yes' }, debts: [{ number: 20, body: 'Work item: #13' }] }, /asks for documentation/);
+  await waits({ plan: { docs: 'yes' } }, /documentation is asked for/);
+  await waits({ plan: { docs: 'yes' }, debts: [{ number: 20, body: 'Work item: #13' }] }, /documentation is asked for/);
   assert.ok(merged(await managed({ plan: { docs: 'yes' }, debts: [{ number: 20, body: 'Work item: #12' }] })));
   assert.ok(merged(await managed({ plan: { docs: 'yes' }, files: [{ filename: 'README.md' }] })));
 });
