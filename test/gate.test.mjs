@@ -13,7 +13,7 @@ const BOT = 'chatgpt-codex-connector[bot]';
  */
 function run({
   files = [{ filename: 'src/a.ts' }], comments = [{ user: { login: BOT }, body: `Didn't find any major issues. Reviewed commit: ${SHA.slice(0, 10)}` }], threads = [[]], broken = false,
-  required = 'check', checks = ['check'], statuses = [], body = 'x', settings, issue, texts = {}, debts = [], refuse,
+  required = 'check', next = 'ci.yml', checks = ['check'], statuses = [], body = 'x', settings, issue, texts = {}, debts = [], refuse,
 } = {}) {
   const pull = (number) => ({ number, body, draft: false, labels: [], head: { sha: SHA, ref: 'feature/x', repo: { full_name: 'me/app' } } });
   const answers = {
@@ -22,7 +22,7 @@ function run({
     [`/commits/${SHA}/status`]: { statuses },
   };
   return runAction('gate.mjs', {
-    refuse, inputs: { reviewer: BOT, 'required-check': required, 'max-rounds': '5', 'after-merge': 'ci.yml', job: 'gate' },
+    refuse, inputs: { reviewer: BOT, 'required-check': required, 'max-rounds': '5', 'after-merge': next, job: 'gate' },
     answer({ method, path, query, body: sent }) {
       if (path === '/graphql') {
         const at = Number(sent.variables.after ?? 0);
@@ -46,6 +46,18 @@ test('merges one pull request at the reviewed commit, then starts CI', async () 
     ['PUT', '/pulls/7/merge', { sha: SHA, merge_method: 'squash' }],
     ['POST', '/actions/workflows/ci.yml/dispatches', { ref: 'main' }],
   ]);
+});
+test('starts every workflow that is named, also when one of them cannot be started', async () => {
+  const starts = ({ writes }) => writes.map(([, path]) => path).filter((path) => path.endsWith('/dispatches'));
+  const both = ['/actions/workflows/post-merge.yml/dispatches', '/actions/workflows/ci.yml/dispatches'];
+  const all = await run({ next: 'post-merge.yml, ci.yml' });
+  assert.deepEqual([all.code, starts(all)], [0, both]);
+  const one = await run({ next: 'post-merge.yml, ci.yml', refuse: [{ on: 'POST /actions/workflows/post-merge.yml/dispatches', status: 404 }] });
+  assert.notEqual(one.code, 0);
+  assert.ok(merged(one));
+  assert.ok(starts(one).includes(both[1]));
+  assert.deepEqual(starts(await run({ next: '' })), []);
+  assert.deepEqual(starts(await run({ next: 'post-merge.yml', checks: [] })), []);
 });
 test('looks at every check and status, however many there are', async () => {
   const statuses = (last) => [...Array.from({ length: 120 }, (_, i) => ({ context: `status ${i}`, state: 'success' })), { context: 'last', state: last }];
