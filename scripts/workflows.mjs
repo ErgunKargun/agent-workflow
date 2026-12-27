@@ -60,12 +60,14 @@ export function workflowProblems(files, { checks, release }) {
   const { gate, forPulls: ours } = survey(files);
   const missing = checks.filter((name) => !ours.some(({ jobs }) => jobs.includes(name)));
   const heard = gate ? valuesOf(keysOf(keysOf(gate.on).workflow_run ?? '').workflows) : [];
+  // Some projects bring out their versions in a workflow that is named here, so what stands there has to stay.
+  const next = (/^\s*after-merge:\s*(.*?)\s*(?:#.*)?$/m.exec(gate?.text ?? '')?.[1] ?? '').replace(/['"]/g, '').split(',').map((file) => file.trim()).filter(Boolean);
   const unheard = ours.filter(({ name, jobs }) => checks.some((check) => jobs.includes(check)) && !heard.includes(name)).map(({ name }) => name);
   const open = Object.entries(files).filter(([file, text]) => text.includes(GAP) && (file !== RELEASE || release.production)).map(([file]) => file);
   return [
     ...(gate ? [] : ['Birleştirme kapısı yok (review-gate.yml), hiçbir PR kendiliğinden birleşmez.']),
     ...(gate && unheard.length ? [`${gate.file} şu iş akışlarının bittiğini duymuyor, bu yüzden kapı ancak saatte bir bakar: ${unheard.join(', ')}. Adlarını workflow_run altındaki listeye yaz.`] : []),
-    ...(gate && !new RegExp(`^\\s*after-merge:\\s*['"]?${TESTS.replaceAll('.', '\\.')}['"]?\\s*$`, 'm').test(gate.text) ? [`${gate.file} birleştirmeden sonra ${TESTS} iş akışını başlatmıyor. Gereken satır: after-merge: ${TESTS}`] : []),
+    ...(gate && !next.includes(TESTS) ? [`${gate.file} birleştirmeden sonra ${TESTS} iş akışını başlatmıyor. Gereken satır: after-merge: ${[...next, TESTS].join(', ')}`] : []),
     ...(missing.length ? [`PR'da çalışan şu işler yok: ${missing.join(', ')}. Ayardaki "checks" onları istediği için hiçbir PR birleşmez.`] : []),
     ...(checks.includes('acceptance') && !ours.some(({ text }) => /^\s*name:\s*['"]?junit/m.test(text)) ? ['PR\'da çalışan hiçbir iş test raporunu "junit" adıyla yüklemiyor, bu yüzden kriterlerin testi görülemez.'] : []),
     ...(uses(files[TESTS], '/actions/post-merge') ? [] : [`${TESTS} yok veya hatayı kayda geçiren action'ı kullanmıyor.`]),

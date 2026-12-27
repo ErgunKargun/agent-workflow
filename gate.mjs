@@ -75,7 +75,8 @@ for (const pr of await all(`repos/${repo}/pulls?state=open&base=${encodeURICompo
   // The next pull request was tested against the old base; its turn comes with the next event.
   break;
 }
-// A merge made with the workflow token starts no other workflow by itself.
-if (merged && input('after-merge')) {
-  await api(`repos/${repo}/actions/workflows/${input('after-merge')}/dispatches`, { method: 'POST', body: { ref: base } });
-}
+// A merge made with the workflow token starts no other workflow by itself. One that cannot be started must not hold up the others.
+const next = merged ? input('after-merge').split(',').map((file) => file.trim()).filter(Boolean) : [];
+const started = await Promise.allSettled(next.map((file) => api(`repos/${repo}/actions/workflows/${file}/dispatches`, { method: 'POST', body: { ref: base } })));
+const failed = started.filter(({ status }) => status === 'rejected').map(({ reason }) => reason.message);
+if (failed.length) throw new Error(failed.join('\n'));

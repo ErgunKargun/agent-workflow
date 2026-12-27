@@ -89,7 +89,8 @@ test('names what keeps the workflows of a project from working together', () => 
   const job = '  check:\n    runs-on: ubuntu-latest\n';
   for (const [change, expected, settings = defaults] of [
     [{ 'review-gate.yml': null }, /^Birleştirme kapısı yok[^,]*, hiçbir PR kendiliğinden birleşmez\.$/],
-    [{ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: ci.yml']] }, /^review-gate\.yml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor/],
+    [{ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: ci.yml']] }, /^review-gate\.yml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor\. Gereken satır: after-merge: ci\.yml, post-merge\.yml$/],
+    [{ 'review-gate.yml': [['          after-merge: post-merge.yml\n', '']] }, /Gereken satır: after-merge: post-merge\.yml$/],
     [{ 'ci.yml': [['name: CI', 'name: Build']] }, /^review-gate\.yml şu iş akışlarının bittiğini duymuyor[^:]*: Build\./],
     [{ 'ci.yml': [['name: CI\n', '']] }, /: \.github\/workflows\/ci\.yml\./],
     // It has to hear of every workflow that holds one of the checks.
@@ -106,6 +107,8 @@ test('names what keeps the workflows of a project from working together', () => 
     [{ 'post-merge.yml': `on: push\njobs:\n  test:\n${steps}` }, /^post-merge\.yml yok veya hatayı kayda geçiren/],
     [{ 'release.yml': null }, /^release\.yml yok/],
   ]) assert.match(workflowProblems(workflows(change), settings).join(' | '), expected);
+  // A project that brings out its versions in its CI keeps that beside the wider tests.
+  assert.deepEqual(workflowProblems(workflows({ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: "ci.yml, post-merge.yml" # both']] }), defaults), []);
   // What the settings leave out is not missed.
   assert.deepEqual(workflowProblems(workflows({ 'release.yml': null }), { ...defaults, release: { enabled: false } }), []);
   assert.deepEqual(workflowProblems(workflows({ 'ci.yml': `name: CI\non: pull_request\njobs:\n  check:\n${steps}` }), { ...defaults, checks: ['check'] }), []);
