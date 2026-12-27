@@ -40,8 +40,9 @@ function readWorkflow([file, text]) {
 }
 const forPulls = ({ on }) => /\bpull_request\b/.test(on);
 
-/** Whether a workflow uses an action of this repository; without a path that is the gate. */
-const uses = (text, path = '') => new RegExp(`^\\s*(?:- )?uses:\\s*['"]?ErgunKargun/agent-workflow${path}@`, 'im').test(text ?? '');
+/** The actions of this repository that a workflow uses, as "/path@version". The gate has no path. */
+export const actionsIn = (text = '') => [...text.matchAll(/^\s*(?:- )?uses:\s*['"]?ErgunKargun\/agent-workflow((?:\/[\w.-]+)*@[\w./-]+)/gim)].map(([, action]) => action);
+const uses = (text, path = '') => actionsIn(text).some((action) => action.startsWith(`${path}@`));
 /** Stands in the templates where a project has to write its own commands. */
 const GAP = 'The commands of the project are missing in this step.';
 

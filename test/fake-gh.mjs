@@ -1,6 +1,7 @@
 /**
  * Stands in for the GitHub command in tests: a small GitHub that keeps everything in the file FAKE_GH names, see hub() in support.mjs.
  * Branches are those of the folder that plays "origin". `refuse` lists { on, status, times }: part of a request, the code it gets, how often.
+ * `others` holds further repositories by their name, each with an `origin`, `issues`, `pulls` and so on of its own.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -16,6 +17,14 @@ class Refusal extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** The repository a request is about. */
+function repositoryOf(hub, path, { variables } = {}) {
+  const name = path === 'graphql' ? `${variables.owner}/${variables.name}` : /^repos\/([^/]+\/[^/]+)/.exec(path)?.[1] ?? hub.repository;
+  if (name === hub.repository) return hub;
+  if (!hub.others?.[name]) throw new Refusal(404);
+  return Object.assign(hub.others[name], { repository: name, login: hub.login });
 }
 
 function answer(hub, method, path, data) {
@@ -111,8 +120,9 @@ await withLock(dirname(file), 'hub', () => {
       if (refusal.times) refusal.times -= 1;
       throw new Refusal(refusal.status);
     }
-    const result = answer(hub, method, path, data);
-    if (method !== 'GET' && path !== 'graphql') hub.writes.push({ method, path: path.replace(/^repos\/[^/]+\/[^/]+\//, ''), data });
+    const place = repositoryOf(hub, path, data);
+    const result = answer(place, method, path, data);
+    if (method !== 'GET' && path !== 'graphql') hub.writes.push({ method, path: path.replace(/^repos\/[^/]+\/[^/]+\//, ''), data, ...(place !== hub && { repository: place.repository }) });
     console.log(JSON.stringify(result));
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;

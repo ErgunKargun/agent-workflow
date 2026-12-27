@@ -20,7 +20,7 @@ There are two sizes. **The gate alone** merges a pull request once Codex found n
 
 ## With the roles
 
-The system has not run in a real project yet, so tell the user to use a trial project for now.
+The system has not run in a real project yet, so tell the user to use a trial project for now. The tag `v1` does not have all of its actions yet either: in the workflows of a trial project write `@master` where `aw init` has written `@v1` behind `ErgunKargun/agent-workflow`.
 
 1. On a new branch run `aw init`. It adds the files that are missing, keeps the ones that are there, and names what is left to do.
 2. Put the project's own commands into `ci.yml` and `post-merge.yml`: build, lint, types and the quick tests into the first, all tests into the second. The tests leave JUnit reports, because the criteria of a work item are looked up there.

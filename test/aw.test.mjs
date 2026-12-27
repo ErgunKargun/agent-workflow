@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { repositoryOf } from '../scripts/github.mjs';
@@ -276,6 +276,18 @@ test('a record that was left open can be closed by hand', (t) => {
   assert.match(aw('runs end a1').text, /zaten bitmiş/);
 });
 
+/** The repository the actions come from, beside a project. Its tag v1 has all that the templates use. */
+function withActions({ folder: home, github }) {
+  mkdirSync(join(home, 'actions'));
+  const origin = workcopy(join(home, 'actions'));
+  origin.git('init', '-q', '-b', 'master');
+  for (const path of ['', 'actions/security/', 'actions/acceptance/', 'actions/post-merge/', 'actions/release/']) origin.put(`${path}action.yml`, 'x\n');
+  origin.commit('actions');
+  origin.git('tag', 'v1');
+  github.change({ others: { ...github.read().others, 'ErgunKargun/agent-workflow': { origin: origin.root } } });
+  return origin;
+}
+
 /** Sets the workflow up in a project and brings its files to the default branch. */
 function setUp({ work, origin, aw, github }) {
   aw('init');
@@ -288,10 +300,11 @@ function setUp({ work, origin, aw, github }) {
 test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const complete = project(t);
   setUp(complete);
+  withActions(complete);
   const { status, text } = complete.aw('doctor');
   assert.equal(status, 0, text);
   assert.doesNotMatch(text, /✗/);
-  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/, /✓ İş akışları\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
+  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/, /✓ İş akışları\n✓ Action sürümleri\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
 
   const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' }, security: { model: 'claude-opus-8-8', enabled: false } } }, {
     claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' },
@@ -320,7 +333,7 @@ test('doctor names what is missing on GitHub', (t) => {
   // What the working copy says does not count before it is on the default branch.
   rmSync(join(it.work.root, '.github'), { recursive: true });
   it.github.change({ scanning: 'not-configured' });
-  assert.match(it.aw('doctor').text, /✓ İş akışları\n✓ master dalının koruması\n✗ CodeQL/);
+  assert.match(it.aw('doctor').text, /✓ İş akışları\n– Action sürümleri: okunamadı\. .*404.*\n✓ master dalının koruması\n✗ CodeQL/);
   // Projects may have a workflow of their own for it.
   it.origin.put('.github/workflows/codeql.yml', 'on: push\njobs:\n  scan:\n    steps:\n      - uses: github/codeql-action/analyze@x\n');
   it.origin.commit('scan');
@@ -343,6 +356,32 @@ test('doctor names what is missing on GitHub', (t) => {
   it.origin.put(CONFIG, '{"version":1,"checks":"check"}');
   it.origin.commit('mistake');
   assert.match(it.aw('doctor').text, /✗ Proje ayarı[^\n]*\n  - checks[^]*✓ İş akışları/);
+});
+
+test('doctor notices a version that does not have the actions', (t) => {
+  const it = project(t);
+  assert.doesNotMatch(it.aw('doctor').text, /Action sürümleri/);
+  setUp(it);
+  const actions = withActions(it);
+  const versions = () => /^. Action sürümleri.*(?:\n  - .*)*/m.exec(it.aw('doctor').text)[0];
+  assert.equal(versions(), '✓ Action sürümleri');
+  // The tag still stands on a commit from before two of them.
+  actions.git('rm', '-q', 'actions/security/action.yml', 'actions/release/action.yml');
+  actions.git('commit', '-q', '--amend', '-m', 'the gate alone');
+  actions.git('tag', '-f', 'v1');
+  assert.match(versions(), /^✗ Action sürümleri\n  - Yazılan sürümde bulunmuyor: agent-workflow\/actions\/security@v1, agent-workflow\/actions\/release@v1\. .*"master"/);
+  // A version nobody has made, and one that is a branch.
+  actions.git('tag', '-d', 'v1');
+  assert.match(versions(), /agent-workflow\/actions\/acceptance@v1.* agent-workflow@v1\. /);
+  for (const name of ['ci', 'post-merge', 'release', 'review-gate']) {
+    const path = `.github/workflows/${name}.yml`;
+    it.origin.put(path, readFileSync(join(it.origin.root, path), 'utf8').replace(/(ErgunKargun\/agent-workflow\S*)@v1/g, '$1@master'));
+  }
+  it.origin.commit('trial');
+  actions.put('actions/security/action.yml', 'x\n');
+  actions.put('actions/release/action.yml', 'x\n');
+  actions.commit('all of them');
+  assert.equal(versions(), '✓ Action sürümleri');
 });
 
 test('only an address on GitHub names a repository there', (t) => {

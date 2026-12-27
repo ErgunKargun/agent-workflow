@@ -3,10 +3,10 @@ import { claudeProblems, claudeVersion } from './claude.mjs';
 import { codexProblems } from './codex.mjs';
 import { resolve } from './config.mjs';
 import { git } from './git.mjs';
-import { api, repositoryOf, together } from './github.mjs';
+import { api, repositoryOf, together, unlessMissing } from './github.mjs';
 import { compareClaude } from './init.mjs';
 import { defaults } from './project.mjs';
-import { readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
+import { actionsIn, readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
 
 /** Why roles with these settings cannot run. Every pair of model and effort is looked at once. */
 export async function modelProblems(roles) {
@@ -48,11 +48,30 @@ function protection(root) {
 /** Reads something from GitHub and judges it. GitHub answers 403 when the plan of the repository or the key does not cover it; `note` says so. */
 const judged = (path, name, judge, note) => api('GET', path).then((found) => ({ name, problems: judge(found) }), (error) => (error.status === 403 ? { name, problems: [], note } : { name, problems: [error.message] }));
 
-/** Whether GitHub itself protects the default branch and scans the code. */
+/** Whether these actions are there in the versions the workflows name. GitHub says so only when it runs them, and then nothing merges. */
+async function versions(used) {
+  const [source, name] = ['repos/ErgunKargun/agent-workflow', 'Action sürümleri'];
+  try {
+    // A session in the cloud may not be allowed to read this repository. That must not look like an action that is missing.
+    await api('GET', source);
+    const found = await together(used.map((action) => {
+      const [path, ref] = action.split('@');
+      return unlessMissing(api('GET', `${source}/contents${path}/action.yml`, { ref }));
+    }));
+    const missing = used.filter((_, i) => !found[i]).map((action) => `agent-workflow${action}`);
+    return { name, problems: missing.length ? [`Yazılan sürümde bulunmuyor: ${missing.join(', ')}. İş akışlarına bu action'ları içeren bir sürüm yazılmalı; deneme projesinde bu "master" olabilir.`] : [] };
+  } catch (error) {
+    return { name, problems: [], note: `okunamadı. ${error.message}` };
+  }
+}
+
+/** Whether GitHub has the actions, protects the default branch and scans the code. */
 function onGitHub(root, branch, { checks }, { files, isPrivate }) {
   const path = `repos/${repositoryOf(root)}`;
   const scanned = Object.values(files).some((text) => /uses:\s*github\/codeql-action\/analyze@/.test(text));
+  const used = [...new Set(Object.values(files).flatMap((text) => actionsIn(text)))];
   return Promise.all([
+    ...(used.length ? [versions(used)] : []),
     judged(`${path}/rules/branches/${encodeURIComponent(branch)}`, `${branch} dalının koruması`, (rules) => {
       const problems = ruleProblems(rules, checks);
       return problems.length ? [...problems, 'Kural dosyasını aw ruleset yazar. Kullanıcı onu GitHub\'da Settings > Rulesets > New ruleset > Import a ruleset ile içe aktarır.'] : [];
