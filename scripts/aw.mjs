@@ -9,6 +9,7 @@ import { bullets, current, input, refuse, say, session, table } from './cli.mjs'
 import { runCodex } from './codex.mjs';
 import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
+import { commitDocs } from './flow.mjs';
 import { locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
@@ -102,13 +103,16 @@ async function runRole(role) {
   process.once('exit', stopped);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
   const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, timeoutMs: settings.timeoutMinutes * 60_000 });
-  const problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
+  let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
+  // Its sandbox keeps it from committing, and pages that are not in order would only come back from the review.
+  const docs = role === 'documentation' && work && !problem ? await commitDocs(project, work).catch((error) => ({ files: [], problems: [error.message] })) : { files: [], problems: [] };
+  if (docs.problems.length) problem = `Hiçbir doküman commit edilmedi, önce bunlar düzelmeli:\n${bullets(docs.problems)}`;
   process.off('exit', stopped);
   const endedAt = Date.now();
   const { tokens = null } = answer;
   await record({ ...run, endedAt, problem, tokens, told: true });
   if (problem) refuse(`${role} rolünün sonucu kullanılamaz: ${problem}`);
-  say(answer.text, '', '---', `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
+  say(answer.text, '', '---', ...(docs.files.length ? [`Denetimden geçti ve commit edildi: ${docs.files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
 }
 
 const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} dakika`;

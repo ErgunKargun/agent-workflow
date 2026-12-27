@@ -139,6 +139,7 @@ function gitProblem(args, { role, config, branch, defaultBranch }) {
   const elsewhere = args.slice(0, i).some((arg) => /^(-C$|--(git-dir|work-tree))/.test(arg));
   const [verb, ...rest] = args.slice(i);
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
+  if (['commit', 'push'].includes(verb) && role === 'documentation') return 'Sayfaları iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.';
   if (verb !== 'push') return null;
   const { flags, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
@@ -226,11 +227,12 @@ function problem(argv, context) {
     return refused === null && args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : deny(refused);
   }
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
+  if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Mintlify aracının yalnızca denetleyen ve önizleyen komutları serbest. Hesabı ve yayını kullanıcı yönetir.');
   const { script, own } = ownScript(argv);
   if (!script) return null;
   if (script === 'hook') return deny('Kancayı yalnızca Claude Code çalıştırır.');
   const [verb, action, ...more] = own;
-  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
+  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
   if (Object.hasOwn(QUESTIONS, verb)) return ask(QUESTIONS[verb](action, more[0]));
   if (verb === 'resume' && own.includes('--takeover')) return ask(`#${action} işini bu oturum devralsın mı? Başka bir oturumda bir rol hâlâ çalışıyor olabilir.`);
   if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
@@ -239,7 +241,7 @@ function problem(argv, context) {
 }
 
 /** What has to be readable before it may run. */
-const UNREADABLE = new RegExp(`\\b(git\\s+push|gh|codex|claude|aw(\\.mjs)?|${BLOCKED.join('|')})\\b`);
+const UNREADABLE = new RegExp(`\\b(git\\s+push|gh|codex|claude|mint(lify)?|aw(\\.mjs)?|${BLOCKED.join('|')})\\b`);
 
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".

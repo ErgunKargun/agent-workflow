@@ -2,10 +2,12 @@
 import { listRecords } from './after.mjs';
 import { ITEM_CARDS, prepareCard } from './cards.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
-import { ROLES } from './config.mjs';
-import { cancel, finish, openPull, resume, start, wait } from './flow.mjs';
+import { defaults, ROLES } from './config.mjs';
+import { cancel, commitDocs, finish, openPull, resume, start, wait } from './flow.mjs';
+import { locate } from './git.mjs';
 import { fileOn, hubOf, together } from './github.mjs';
-import { changeSession, readSession } from './project.mjs';
+import { checkPages, pagesOf } from './pages.mjs';
+import { changeSession, readProject, readSession } from './project.mjs';
 import { nextVersion, notesOf, readRelease, releaseProblems } from './release.mjs';
 import { complain, fix, owe, test } from './repair.mjs';
 import { changeWork, createWork, listWork, readStage, readWork, syncRuns } from './work.mjs';
@@ -16,6 +18,7 @@ export const USAGE = `  aw new [fix|chore|docs] <başlık>
                                  belgeyi denetler, kayda yazar ve onay kartını hazırlar; manual, birleşen işte
                                  yalnızca kullanıcının bakabileceği kriterleri sorar
   aw start <no> [dal]            onaylı işin dalını açar, onaylanan belgeleri commit eder
+  aw docs [no]                   doküman sayfalarını denetler; iş numarası yazılırsa, denetim temizse commit eder
   aw pr <no> [başlık]            dalı gönderir, taslak PR'ı açar veya günceller; açıklamayı standart girdiden okur
   aw pr <no> ready               gereken roller bittiyse PR'ı incelemeye açar
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
@@ -100,6 +103,23 @@ export const commands = {
     const number = own(project, no);
     const name = await start(project, number, branch);
     say(`${name} dalı hazır. Onaylanan belgeler commit edildi ve gönderildi.`, `Sıradaki adım: aw status ${number}`);
+  },
+
+  async docs([no]) {
+    if (no) {
+      const project = current();
+      const number = own(project, no);
+      const { files, problems } = await commitDocs(project, number);
+      if (problems.length) refuse(`Hiçbir doküman commit edilmedi, önce bunlar düzelmeli:\n${bullets(problems)}`);
+      return say(files.length ? [`Denetimden geçti ve commit edildi: ${files.join(', ')}`, `Göndermek için: aw pr ${number}`] : 'Commit edilmemiş doküman yok. Sayfalar denetimden geçti.');
+    }
+    // This one also runs where no roles are set up, such as in the checks of this repository.
+    const { root } = locate(process.cwd()) ?? refuse('Bu klasör bir Git deposu değil.');
+    const { config } = readProject({ dir: root, session }) ?? {};
+    const paths = pagesOf(root, (config ?? defaults).agents.documentation.write);
+    const { site, problems } = await checkPages(root, paths);
+    if (problems.length) refuse(`Dokümanda sorun var:\n${bullets(problems)}`);
+    return say(`${site === null ? 'Mintlify sitesi yok.' : `${site || 'Kök'} klasöründeki Mintlify sitesi denetimden geçti.`} Diğer Markdown dosyalarında kırık bağlantı yok.`);
   },
 
   async pr([no, ...rest]) {

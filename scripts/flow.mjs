@@ -1,12 +1,14 @@
 /** The steps of a work item from the approval to its end. Each one looks for what an interrupted try has left before it makes something. */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readDocument } from './approval.mjs';
 import { KINDS, pathOf } from './documents.mjs';
 import { attempt, commitOf, currentBranch, fileAt, git, locate } from './git.mjs';
 import { api, placeOf } from './github.mjs';
+import { allowed } from './globs.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
+import { checkPages } from './pages.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
 import { readRun } from './runs.mjs';
@@ -112,6 +114,12 @@ export async function approvedWork(project, number) {
   return work;
 }
 
+/** The branch of an item, if this copy shows it. */
+function ownBranch({ root }, { number, record: { state: { branch } } }) {
+  if (branch && currentBranch(locate(root)) === branch) return branch;
+  throw new Error(`Bu kopyada #${number} işinin dalı açık değil: aw ${branch ? 'resume' : 'start'} ${number}`);
+}
+
 /**
  * Gives an item its branch and writes that down.
  * @returns what is new in the record. `earlier` says how far an earlier use of the branch went: its last pull request and its last commit
@@ -182,6 +190,23 @@ export async function resume(project, session, number, { takeover = false } = {}
   return { work, notes };
 }
 
+/**
+ * Commits the documentation of an item once it is in order: every changed file the documentation role may write, also what an earlier try has left.
+ * @returns {Promise<{ files: string[], problems: string[] }>} with problems nothing was committed
+ */
+export async function commitDocs(project, number) {
+  const { root, config } = project;
+  ownBranch(project, await approvedWork(project, number));
+  const files = openChanges(root).filter((path) => allowed(config.agents.documentation.write, path));
+  const { problems } = await checkPages(root, files);
+  if (files.length && problems.length === 0) {
+    // Git takes a deleted file only from the second command.
+    await attempt(root, 'Doküman eklenemedi', ['--literal-pathspecs', 'add', '--', ...files.filter((path) => existsSync(join(root, path)))]);
+    await attempt(root, 'Doküman commit edilemedi', ['--literal-pathspecs', 'commit', '--quiet', '-m', `docs: update the documentation of #${number}`, '--', ...files]);
+  }
+  return { files, problems };
+}
+
 /** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
 export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
 const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
@@ -202,8 +227,8 @@ async function markReady(project, number) {
 export async function openPull(project, number, { title, text = '', ready = false }) {
   const { root } = project;
   const work = await approvedWork(project, number);
-  const { branch, type, fixes } = work.record.state;
-  if (!branch || currentBranch(locate(root)) !== branch) throw new Error(`Bu kopyada #${number} işinin dalı açık değil: aw ${branch ? 'resume' : 'start'} ${number}`);
+  const { type, fixes } = work.record.state;
+  const branch = ownBranch(project, work);
   const missing = text ? PULL_HEADINGS.filter((names) => !names.some((name) => new RegExp(`^#+\\s+${name}\\s*$`, 'im').test(text))) : [];
   if (missing.length) throw new Error(`PR açıklamasında eksik başlıklar: ${missing.map((names) => names.join(' / ')).join(', ')}`);
   const { pull, missing: roles } = await readFacts(project, work);
@@ -212,7 +237,8 @@ export async function openPull(project, number, { title, text = '', ready = fals
   if (ready) {
     if (roles.length) throw new Error(`PR incelemeye açılmadı, bu roller henüz bitmedi: ${roles.join(', ')}`);
     const changed = openChanges(root);
-    if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}`);
+    const docs = changed.some((path) => allowed(project.config.agents.documentation.write, path));
+    if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}.${docs ? ` Dokümanı denetleyip commit etmek için: aw docs ${number}` : ''}`);
     const other = pathsOf(work, compare(work, (name) => fileAt(root, 'HEAD', pathOf(number, name))));
     if (other.length) throw new Error(`PR incelemeye açılmadı, dalda onaylanan metin yok: ${list(other)}. Eklemek için: aw start ${number}`);
   }

@@ -20,8 +20,8 @@ function repository(t) {
 
 test('every role has instructions and the orchestrator text fits into a hook', () => {
   for (const role of ROLES) assert.ok(instructions(role, config).length > 900, role);
-  // A hook may add 10,000 characters; the state of the session needs some of them.
-  assert.ok(instructions('orchestrator', config).length <= 7000);
+  // A hook may add 10,000 characters. The state of a busy session takes about 2,000 of them, see hook.test.mjs.
+  assert.ok(instructions('orchestrator', config).length <= 7_700);
 });
 
 test('the roles share the common rules and learn where they may write', () => {

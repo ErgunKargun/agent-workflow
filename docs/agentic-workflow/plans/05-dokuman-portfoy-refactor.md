@@ -17,7 +17,8 @@
 - `security-audit` becerisinin tek değişiklik incelemesi çalışıyor: yalnızca `git` okuyor, ağa çıkmıyor, depoya yazmıyor. Tam denetimi alt ajan başlattığı için rollere uygun değil.
 - `impeccable` ilk adımında derlenmiş bir programı indirip çalıştırıyor. Bu program incelenemedi. Beceri, program çalışmadığında izlenecek yolu kendisi yazıyor.
 - `mint` hesap olmadan çalışıyor. `npm_config_before` ile alt bağımlılıkları da belli bir güne sabitleniyor (124 paket, ilk çalışma 10 saniye, sonrakiler 2 saniye).
-- `mint validate` bozuk sayfayı buluyor, kırık bağlantıyı bulmuyor. `mint broken-links` ise bozuk sayfayı atlayıp 0 ile bitiyor. İkisi birlikte gerekir.
+- `mint validate` bozuk sayfayı ve ayarı buluyor, kırık bağlantıyı bulmuyor. `mint broken-links` kırık bağlantıyı buluyor, `docs.json` okunamıyorsa hiçbir şeye bakmadan 0 ile bitiyor. İkisi birlikte gerekir.
+- `npx`, çalıştığı klasördeki `.npmrc` dosyasına uyuyor: `docs/.npmrc` içindeki `script-shell` satırı orada yazan programı çalıştırdı. Documentation rolü `docs/` altına yazabildiği için bu, Codex'in korumalı alanından çıkış olurdu. `npx` bu yüzden eklentinin kendi klasöründe başlatılır; site klasörüne `scripts/mint.mjs` geçer. Aynı dosyayla yeniden denendi, program çalışmadı.
 - `mint`'in metin çıktısı ajanlara siteyi yayınlamalarını söylüyor. Yalnızca JSON çıktısı okunur; yayın ve hesap komutları kancada kapatılır.
 - Göreli `kurulum.md` bağlantısı hem GitHub'da hem Mintlify'da çalışıyor.
 - Bulut oturumu, deponun ayarında yazan marketplace'leri yüklemiyor. Eklentiler claude.ai'de hesaba eklenir.
@@ -61,29 +62,31 @@
 
 ## Görev 2: doküman bağdaştırıcısı
 
-**Dosyalar:** `scripts/pages.mjs`, `scripts/flow.mjs`, `scripts/aw.mjs`, `scripts/items.mjs`, `scripts/policy.mjs`, `scripts/run.mjs`, `roles/documentation.md`, `roles/orchestrator.md`; testleri
+**Dosyalar:** `scripts/pages.mjs`, `scripts/mint.mjs`, `scripts/flow.mjs`, `scripts/aw.mjs`, `scripts/items.mjs`, `scripts/policy.mjs`, `scripts/run.mjs`, `roles/documentation.md`, `roles/orchestrator.md`; `test/pages.test.mjs`, `test/fake-npx.mjs`
 
 **Arayüz:**
 
-- `siteOf(root) → string | null`: Mintlify'ın `docs.json` dosyasının klasörü.
-- `checkPages(root) → { site, problems }`: `mint validate --format json` ve `mint broken-links --check-anchors`. Okunamayan sonuç da `problems` içindedir.
-- `commitDocs(project, number) → { files, problems }`: rolün yazabildiği, commit edilmemiş dosyaları denetimden geçerse commit eder.
-- `aw docs`: sayfaları denetler, herkes çalıştırabilir. `aw docs 12`: denetler ve commit eder. `aw run documentation` sonunda bunu kendisi yapar.
+- `siteOf(root) → string | null`: köke en yakın Mintlify sitesinin klasörü. Başka araçların `docs.json` dosyaları sayılmaz.
+- `pagesOf(root, rules) → string[]`: bir rolün yazabildiği Markdown dosyaları.
+- `checkPages(root, paths) → { site, problems }`: site için `mint validate --format json` ve `mint broken-links --check-anchors`, sitenin dışındaki `paths` için kırık göreli bağlantı. Çalışamayan denetim de `problems` içindedir.
+- `commitDocs(project, number) → { files, problems }` (`flow.mjs`): rolün yazabildiği, commit edilmemiş dosyaları denetimden geçerse commit eder. Sorun varsa hiçbirini etmez.
+- `aw docs`: sayfaları denetler, herkes çalıştırabilir, ayar dosyası istemez. `aw docs 12`: denetler ve commit eder, yalnızca orchestrator. `aw run documentation` sonunda bunu kendisi yapar. `aw pr 12 ready`, denetlenmemiş doküman varsa bunu söyler.
+- Documentation rolü commit ve push yapamaz.
 - `mint` komutlarından yalnızca `validate`, `broken-links`, `a11y`, `format`, `dev` ve `version` serbesttir.
 
-- [ ] Testler: `finds the site wherever the project keeps it`, `a page that is wrong and a link that leads nowhere are both named`, `a check that cannot run does not pass`, `commits only documentation, and only when it is in order`, `files of a failed try are part of the next commit`, `an agent cannot publish the site or use the account`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `finds the site wherever the project keeps it`, `a page that is wrong and a link that leads nowhere are both named`, `a check that cannot run does not pass`, `commits only documentation, and only when it is in order`, `files of a failed try are part of the next commit`, `an agent cannot publish the site or use the account`.
+- [x] Yazılır, testler geçer, commit edilir. Gerçek araçla küçük sitelerde de denendi: kırık bağlantı, yanlış `docs.json`, temiz site.
 
 ## Görev 3: bu deponun dokümanı
 
-**Dosyalar:** `docs/docs.json`, `docs/.mintignore`, `docs/index.md`, `docs/kurulum.md`, `docs/kullanim.md`, `docs/ayarlar.md`, `docs/beceriler.md`, `docs/mimari.md`, `docs/sorun-giderme.md`, `docs/sinirlar.md`, `README.md`, `.github/workflows/ci.yml`; `test/texts.test.mjs`
+**Dosyalar:** `docs/docs.json`, `docs/.mintignore`, `docs/index.md`, `docs/kurulum.md`, `docs/kullanim.md`, `docs/ayarlar.md`, `docs/beceriler.md`, `docs/mimari.md`, `docs/sorun-giderme.md`, `docs/sinirlar.md`, `README.md`, `AGENTS.md`, `.github/workflows/ci.yml`; `test/texts.test.mjs`
 
 - README tanıtım, hızlı başlangıç ve bağlantılardır. Ayrıntı tek yerde, sayfalarda durur.
 - `sinirlar.md` bilinen sınırları ve ileride API ajanlarına geçişi anlatır.
 - CI'da `docs` işi `aw docs` çalıştırır; `check` onu da bekler.
 
-- [ ] Testler: `every command the pages name exists`, `every command is explained`, `every setting is explained with its default`, `the pages show the registry as it is`.
-- [ ] Yazılır, gerçek `mint` denetiminden ve testlerden geçer, commit edilir.
+- [x] Testler: `every command the texts name exists, and the page about using it shows them all`, `the page about the settings names each of them with its default`, `the page about the skills shows the registry as it is`, `the pages name every stage and only messages that exist`, `every page of the site can be reached from its navigation`. Bilerek bozulan on sayfanın onunu da fark ettiler.
+- [x] Yazılır, gerçek `mint` denetiminden ve testlerden geçer, commit edilir.
 
 ## Görev 4: portföy
 

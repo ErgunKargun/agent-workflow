@@ -126,13 +126,13 @@ export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalConte
 
 /**
  * A project in which `aw` and the hooks run as they do in the session "s1", with stand-ins for the programs they call.
- * @param plans what the stand-ins of Claude and Codex do
+ * @param plans what the stand-ins of Claude, Codex and npx do
  */
 export function installed(t, settings, plans = {}) {
   const { folder: home, origin, work } = clone(t, settings);
   const github = hub({ folder: home, origin });
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
-  const env = { ...standIns(t, { claude: {}, codex: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
+  const env = { ...standIns(t, { claude: {}, codex: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
   const place = { common: join(work.root, '.git') };
   /** What is remembered of a session, after changing it if asked to. */
   const session = (change, id = 's1') => {
@@ -182,8 +182,8 @@ export const DONE = (role, more = {}) => ({ id: `run-${role}`, role, model: 'cla
 export const DESCRIPTION = '## Özet\n\nx\n\n## Gereksinimler\n\nx\n\n## Teknik değişiklikler\n\nx\n\n## Testler\n\nx\n\n## Bilinen riskler\n\nx\n\n## Bozucu değişiklikler\n\nx\n\n## Doküman etkisi\n\nx';
 
 /** An installed project whose session is on item 12, with both documents approved unless said otherwise. */
-export function onItem(t, { settings, ...issue } = {}) {
-  const it = installed(t, settings);
+export function onItem(t, { settings, plans, ...issue } = {}) {
+  const it = installed(t, settings, plans);
   const texts = documents(12);
   it.github.change({ issues: [item(12, { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts, ...issue })] });
   it.session({ work: 12 });
