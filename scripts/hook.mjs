@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
+import { ANSWERS, answers } from './answers.mjs';
 import { readStart, showCard, takeAnswer } from './approval.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
@@ -119,6 +120,15 @@ function briefing({ config, errors, overrides, source, environment }, { ended, w
   ].join('\n');
 }
 
+/** What was allowed for good since the last look. A program can have done that as well as the user, so the user hears of it. */
+function allowances(project, id) {
+  const [session, { allowed }] = [readSession(project, id), answers(project.root)];
+  if (!session || JSON.stringify(session.allowed) === JSON.stringify(allowed)) return '';
+  saveSession(project, { ...session, allowed });
+  const added = allowed.filter((rule) => !session.allowed?.includes(rule)).slice(0, 10).map((rule) => `\`${String(rule).slice(0, 80)}\``);
+  return session.allowed && added.length ? `${ANSWERS} dosyasına kalıcı izin eklendi: ${added.join(', ')}. Bir izin sorusunda "bir daha sorma" seçildiyse beklenen budur. Kullanıcıya bir cümleyle söyle; o seçmediyse izni kendisi silsin.` : '';
+}
+
 const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
 /** The project of an event. A hook has a minute, so its requests to GitHub get only a part of that. */
 function open(input) {
@@ -144,7 +154,7 @@ async function introduce(event, input, online) {
   }
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
-  if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {} });
+  if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, allowed: answers(project.root).allowed });
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
   return { ...say(event, briefing(project, { ended, hub, work: known?.work })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
@@ -160,7 +170,7 @@ const handlers = {
     prepare(input);
     // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on.
     const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent);
-    return say('UserPromptSubmit', [news(project, input.session_id), files].filter(Boolean).join('\n'));
+    return say('UserPromptSubmit', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
 
   async PreToolUse(input) {
@@ -284,7 +294,7 @@ const handlers = {
     // A role that was stopped by a hook or by an error may never have reached its own end.
     if (run && status === 'completed' && !run.endedAt) await record(project, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
     const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
-    return say('PostToolUse', [news(project, input.session_id), files].filter(Boolean).join('\n'));
+    return say('PostToolUse', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
 
   /** A command that failed can have changed files before. */
