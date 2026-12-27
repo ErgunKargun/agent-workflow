@@ -8,9 +8,13 @@ export function repositoryOf(root) {
   return /[/:]([\w.-]+\/[\w.-]+?)(\.git)?\/?$/.exec(address ?? '')?.[1] ?? null;
 }
 
-/** Calls the REST API. Throws an error that says what GitHub answered. */
-export async function api(method, path, body) {
-  const { code, stdout, stderr, missing, timedOut } = await run('gh', ['api', '--method', method, path, ...(body ? ['--input', '-'] : [])], { input: body && JSON.stringify(body), timeoutMs: 30_000 });
+/**
+ * Calls the REST API. Throws an error that says what GitHub answered.
+ * @param data the query of a GET, the body of everything else
+ */
+export async function api(method, path, data = {}) {
+  const query = Object.entries(data).flatMap(([key, value]) => ['-f', `${key}=${value}`]);
+  const { code, stdout, stderr, missing, timedOut } = await run('gh', ['api', '--method', method, path, ...(method === 'GET' ? query : ['--input', '-'])], { input: JSON.stringify(data), timeoutMs: 30_000 });
   if (missing) throw new Error('gh kurulu değil: https://cli.github.com');
   if (code !== 0) throw new Error(`GitHub isteği başarısız (${method} ${path}): ${timedOut ? 'cevap gelmedi' : stderr.trim().slice(0, 500) || `kod ${code}`}`);
   return stdout.trim() ? JSON.parse(stdout) : null;

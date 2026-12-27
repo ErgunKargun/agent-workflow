@@ -1,6 +1,6 @@
 ---
 name: pr-loop
-description: Use when work should go through a pull request that another agent reviews, when review findings arrive on such a pull request, or when asked to set up the agent review workflow (agent-workflow) in a repository.
+description: Use when work should go through a pull request that another agent reviews, when review findings arrive on such a pull request, or when asked to set up the agent review workflow (agent-workflow) or its roles (the `aw` command) in a repository.
 ---
 
 # Pull request loop
@@ -25,3 +25,13 @@ The gate merges when the reviewer found nothing in the latest commit, all checks
 4. Open this as a pull request. A person merges it, because it sets the rules.
 5. Protect the default branch with `templates/ruleset.json`. Put the name of the job that must pass in `context`. Give the user the file to import under Settings > Rulesets > New ruleset > Import a ruleset, unless they asked you to create it. Never loosen this rule to get a merge through.
 6. Tell the user to connect the repository in Codex settings and turn on automatic review for every push.
+
+## Switch on the roles
+
+With `.agentic/config.json` on the default branch, the main session becomes an orchestrator that hands work to roles with fixed models. Do this only when the user asks for the roles.
+
+The approval card does not exist yet. Roles that need an approval (designer, coder, tester, reviewer, security, documentation, devops) do not start without it, so tell the user to use a trial project for now.
+
+1. In the project run `node "${CLAUDE_PLUGIN_ROOT}/scripts/aw.mjs" init`. It adds two files and changes nothing that is there.
+2. Run the same command with `doctor` and show the user what it reports.
+3. Open the two files as a pull request. A person merges it. New sessions use the roles from then on.

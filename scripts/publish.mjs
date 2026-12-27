@@ -55,7 +55,9 @@ export async function publish(project) {
   if (!tree) throw new Error('Git yeni ayar dosyasını hazırlayamadı.');
   // The same change on the same commit gets the same name, so a second try continues where the first one stopped.
   const branch = `chore/agentic-config-${tree.slice(0, 10)}`;
-  const open = (await api('GET', `repos/${repository}/pulls?state=open&per_page=100`)).filter((pr) => pr.head.ref.startsWith('chore/agentic-config-'));
+  // A branch of the same name in a fork belongs to somebody else.
+  const ours = ({ head }) => head.repo?.full_name.toLowerCase() === repository.toLowerCase() && head.ref.startsWith('chore/agentic-config-');
+  const open = (await api('GET', `repos/${repository}/pulls`, { state: 'open', per_page: 100 })).filter(ours);
   const others = open.filter((pr) => pr.head.ref !== branch).map((pr) => pr.html_url);
   const found = open.find((pr) => pr.head.ref === branch);
   if (found) return { url: found.html_url, others };

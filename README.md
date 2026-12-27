@@ -43,6 +43,8 @@ Kapının ayarları `action.yml` içindedir: `reviewer`, `required-check`, `max-
 
 **Gerekenler:** Node 22, Git 2.29, Claude Code 2.1.345, `gh` ve Codex rolleri için `codex login` yapılmış Codex CLI. Daha yenileri de olur.
 
+Orchestrator `max` eforla çalışır, ama Claude Code bu değeri oturumlar arasında saklamaz. Her yeni oturumda bir kez `/effort max` yaz; yazmazsan rol başlamaz ve bunu sana hatırlatır. `xhigh` yeterliyse ayarda `agents.orchestrator.effort` değerini `xhigh` yap.
+
 Orchestrator'a söyleyebileceklerin:
 
 | Sen dersin | Çalışan komut |

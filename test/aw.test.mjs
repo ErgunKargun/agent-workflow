@@ -70,6 +70,7 @@ test('set changes the settings of this session only and at once', (t) => {
   const { status, text } = aw('config set agents.coder.effort max agents.coder.maxTurns 40');
   assert.equal(status, 0, text);
   assert.match(text, /agents\.coder\.effort = "max"[^]*aw config publish/);
+  assert.doesNotMatch(text, /\/effort/);
   assert.deepEqual(overrides(), { agents: { coder: { effort: 'max', maxTurns: 40 } } });
   assert.equal(effort('coder'), 'max');
   assert.match(aw('agents', { CLAUDE_CODE_SESSION_ID: 's2' }).text, /\| coder \| Claude \| claude-opus-5-6 \| high \|/);
@@ -132,16 +133,19 @@ test('publish opens a pull request without touching the working copy', (t) => {
   assert.equal(origin.git('rev-parse', `${branch}^`), origin.git('rev-parse', 'master'));
   // A value the project sets for this environment is changed there. One that is already so is left out.
   assert.deepEqual(JSON.parse(origin.git('show', `${branch}:${CONFIG}`)), { version: 1, agents: { coder: { effort: 'max' } }, local: { agents: { tester: { effort: 'xhigh' } } } });
-  const [pull, label] = github();
-  assert.deepEqual([pull.body.head, pull.body.base], [branch, 'master']);
-  assert.match(pull.body.body, /`agents\.coder\.effort` \| `"high"` \| `"max"`/);
+  const [opened, label] = github();
+  assert.deepEqual([opened.body.head, opened.body.base], [branch, 'master']);
+  assert.match(opened.body.body, /`agents\.coder\.effort` \| `"high"` \| `"max"`/);
   // Without this label a gate that does not know the file would merge the change by itself.
   assert.match(label.path, /issues\/7\/labels$/);
   assert.deepEqual(label.body, { labels: ['hold'] });
 
-  const pulls = [{ head: { ref: branch }, html_url: 'https://github.com/o/r/pull/7' }, { head: { ref: 'chore/agentic-config-old' }, html_url: 'https://github.com/o/r/pull/3' }];
+  // Anybody can open a pull request from a fork with a branch of the same name; it is never taken for ours.
+  const pull = (number, ref, from) => ({ head: { ref, repo: from && { full_name: from } }, html_url: `https://github.com/o/r/pull/${number}` });
+  const pulls = [pull(8, branch, 'stranger/r'), pull(9, 'chore/agentic-config-x', null), pull(7, branch, 'O/r'), pull(3, 'chore/agentic-config-old', 'o/r')];
   const again = aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls }) });
   assert.match(again.text, /pull\/7[^]*eski PR[^]*pull\/3/);
+  assert.doesNotMatch(again.text, /pull\/[89]/);
   assert.equal(github().length, 2);
 });
 
@@ -254,6 +258,10 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
 
 test('an unknown command shows the usage', (t) => {
   const { aw } = project(t);
-  assert.deepEqual([aw('agent').status, aw('help').status], [1, 0]);
-  assert.match(aw('agent').text, /aw agents/);
+  assert.equal(aw('help').status, 0);
+  for (const args of ['agent', 'config sett', 'runs stop']) {
+    const { status, text } = aw(args);
+    assert.equal(status, 1, args);
+    assert.match(text, /Kullanım:[^]*aw agents/);
+  }
 });
