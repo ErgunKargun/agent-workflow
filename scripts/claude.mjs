@@ -3,10 +3,28 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sameModel } from './config.mjs';
-import { find, run } from './run.mjs';
+import { find, run, without } from './run.mjs';
 import { readJson } from './store.mjs';
 
 const program = () => process.env.CLAUDE_CODE_EXECPATH || 'claude';
+
+/** With one of these Claude Code would bill the API instead of using the subscription. */
+const KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+
+/** Why Claude may not be asked anything with this login, or null. Nothing is sent to a model. */
+async function loginProblem(env) {
+  const { stdout, missing } = await run(program(), ['auth', 'status', '--json'], { env: without(KEYS, env), timeoutMs: 30_000 });
+  if (missing) return 'Claude Code bulunamadı';
+  let login;
+  try {
+    login = JSON.parse(stdout);
+  } catch { /* It answered with something else or not at all. */ }
+  if (login?.loggedIn === false) return 'Claude Code\'da giriş yapılmamış: claude auth login';
+  if (!login?.authMethod) return 'Claude Code\'un nasıl giriş yaptığı okunamadı, bu yüzden modeller denenmedi. Bakmak için: claude auth status';
+  const { authMethod, apiProvider = 'firstParty', apiKeySource } = login;
+  if (['claude.ai', 'oauth_token'].includes(authMethod) && apiProvider === 'firstParty' && !apiKeySource) return null;
+  return `Claude Code aboneliğinle değil, ücretli bir yolla giriş yapmış (${apiKeySource ?? (apiProvider === 'firstParty' ? authMethod : apiProvider)}), bu yüzden modeller denenmedi. Anahtarı veya sağlayıcıyı Claude Code ayarından kaldır, sonra claude auth login çalıştır`;
+}
 
 /** The installed version, or null when Claude Code cannot be started. */
 export async function claudeVersion() {
@@ -43,7 +61,7 @@ function eventsIn(text) {
 }
 
 /**
- * Runs Claude Code once with nobody there to answer, so that whatever it would have to ask for is refused.
+ * Runs Claude Code once, on the subscription and with nobody there to answer, so that whatever it would have to ask for is refused.
  * @param args further options, such as the role or a plugin
  * @param until tools at which the session ends before they do anything, as a pattern
  * @param aside the folder inside `cwd` for the files this needs
@@ -51,13 +69,16 @@ function eventsIn(text) {
  *   `calls` are the tools the session itself used, `denied` what was refused apart from `until`. With a problem the text must not be used
  */
 export async function runClaude({ prompt, model, effort, args = [], until, cwd, aside = '', env = process.env, timeoutMs }) {
+  const blocked = await loginProblem(env);
+  if (blocked) return { text: '', calls: [], tokens: null, denied: [], problem: blocked };
   const seen = join(cwd, aside, 'aw-seen.json');
   const note = (matcher, answer = '') => [{ matcher, hooks: [{ type: 'command', command: process.execPath, args: ['-e', NOTE, seen, answer] }] }];
   const settings = join(aside, 'aw-settings.json');
-  writeFileSync(join(cwd, settings), JSON.stringify({ switchModelsOnFlag: false, hooks: { Stop: note(), ...(until && { PreToolUse: note(until, STOP) }) } }));
+  // The user's settings can hold a key as well. `claude auth status` does not tell a token there from a subscription.
+  writeFileSync(join(cwd, settings), JSON.stringify({ env: Object.fromEntries(KEYS.map((name) => [name, ''])), switchModelsOnFlag: false, hooks: { Stop: note(), ...(until && { PreToolUse: note(until, STOP) }) } }));
   const { code, stdout, stderr, timedOut } = await run(find(program()) ?? program(), [
     '-p', '--model', model, '--effort', effort, '--settings', settings, '--no-session-persistence', '--output-format', 'stream-json', '--verbose', ...args,
-  ], { cwd, input: prompt, timeoutMs, env: { ...env, CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' } });
+  ], { cwd, input: prompt, timeoutMs, env: { ...without(KEYS, env), CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' } });
   const events = eventsIn(stdout);
   const result = events.findLast(({ type }) => type === 'result');
   const problem = () => {
@@ -90,5 +111,5 @@ async function problem({ model, effort }) {
 
 /** Why Claude cannot run these models, one sentence per reason. */
 export async function claudeProblems(wanted) {
-  return (await Promise.all(wanted.map(problem))).filter(Boolean);
+  return [...new Set((await Promise.all(wanted.map(problem))).filter(Boolean))];
 }

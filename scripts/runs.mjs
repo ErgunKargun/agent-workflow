@@ -1,5 +1,5 @@
 /** The record of every role that worked in this repository, whichever program ran it. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
 import { checkChanges, checkWrite, limitsOf, settingsFor } from './policy.mjs';
@@ -52,11 +52,12 @@ export function tokensOf(transcript) {
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 
 /**
- * Looks at the files that changed while a role worked.
+ * Looks at the files that changed while a role or a command worked.
+ * @param made see changedSince
  * @returns {{ problem: string | null, files?: string }} `files` lists those that nobody who worked then may change
  */
-export function inspect(project, run) {
-  const changes = changedSince(run.root, run.before, project.defaultBranch);
+export function inspect(project, run, made) {
+  const changes = changedSince(run.root, run.before, project.defaultBranch, made);
   if (!changes) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
   const foreign = checkChanges({ config: project.config, run, runs: readRuns(project.folder), paths: Object.keys(changes) });
   if (foreign.length === 0) return { problem: null };
@@ -75,6 +76,25 @@ export function writtenBy(project, run, paths) {
   const changes = changedSince(run.root, tries.findLast(({ before }) => before)?.before, project.defaultBranch) ?? {};
   const config = settingsFor(project.config, run);
   return paths.filter((path) => Object.hasOwn(changes, path) && checkWrite({ config, role: run.role, path }) === null);
+}
+
+const commandFile = (folder, id) => join(folder, 'commands', `${id.replace(/[^\w-]/g, '_')}.json`);
+export const saveCommand = (folder, command) => writeJson(commandFile(folder, command.id), command);
+
+/** Remembers the files a command finds that no role runs. Which files a program writes cannot be read from its command. */
+export function watch(project, { id, session, root, text }) {
+  const startedAt = Date.now();
+  saveCommand(project.folder, { id, session, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root) });
+}
+
+/** What the main session needs to know about the files that watched commands changed. Each command is looked at once. */
+export function settle(project, wanted) {
+  return readFolder(join(project.folder, 'commands')).filter(wanted).flatMap((command) => {
+    rmSync(commandFile(project.folder, command.id), { force: true });
+    if (command.problem) return [command.problem];
+    const { problem } = inspect(project, command, command.startedAt);
+    return problem ? [`\`${command.text}\` komutundan sonra: ${problem}`] : [];
+  }).join('\n');
 }
 
 /** Problems of finished roles that the main session has not heard of yet. */

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { runClaude } from '../scripts/claude.mjs';
+import { claudeProblems, runClaude } from '../scripts/claude.mjs';
 import { alive, folder, useStandIns, waitFor } from './support.mjs';
 
 const MODEL = 'claude-opus-5-6';
@@ -47,6 +47,19 @@ test('an answer is worth nothing when the run failed or another model or effort 
     [{ as: 'claude-opus-4-8' }, {}, /cevap veren model: claude-opus-4-8$/],
     [{ effort: 'low' }, {}, /çalışan efor: low$/],
   ]) assert.match((await ask(fake(t, () => ({ models: { [MODEL]: real }, does })))).problem, expected);
+});
+
+test('no run is paid for with a key', async (t) => {
+  const keys = { ANTHROPIC_API_KEY: 'k', anthropic_auth_token: 't' };
+  const home = fake(t, (f) => ({ log: join(f, 'asked.log') }));
+  assert.equal((await ask(home, { env: { ...process.env, ...keys } })).problem, null);
+  assert.equal(readFileSync(join(home, 'asked.log'), 'utf8'), '[[null,""],[null,""]]\n');
+  const paid = fake(t, (f) => ({ login: { authMethod: 'api_key_helper', apiKeySource: 'apiKeyHelper' }, log: join(f, 'asked.log') }));
+  const { text, tokens, problem } = await ask(paid);
+  assert.match(problem, /ücretli bir yolla.*apiKeyHelper/);
+  assert.deepEqual([text, tokens, existsSync(join(paid, 'asked.log'))], ['', null, false]);
+  // One reason for all models is told once.
+  assert.deepEqual(await claudeProblems([{ model: MODEL, effort: 'max' }, { model: MODEL, effort: 'high' }]), [problem]);
 });
 
 test('tokens that are not reported stay unknown', async (t) => {

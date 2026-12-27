@@ -236,7 +236,11 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     "Q='mutation { mergePullRequest(input: {}) { id } }'; gh api graphql -f query=\"$Q\"", 'gh api graphql -f query="query { viewer { login } } ${Q}"', "gh api graphql -f query='{ viewer { login } }' -f query='mutation { mergePullRequest(input: {}) { id } }'",
     "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\"}) { clientMutationId } mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -f query="$(cat merge.graphql)"', "gh api graphql -f query='query { viewer { login } }' --input body.json",
     'gh issue delete 12', 'gh issue transfer 12 a/c',
-    'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1",
+    'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1", 'npx -p x @openai/codex@latest exec x', 'npm exec -- codex exec x', 'pnpm dlx codex exec x',
+    'env -u GIT_DIR git push origin HEAD:refs/heads/master', 'timeout -s KILL 10 gh pr merge 12', "su me -c 'git push origin master'", 'find . -exec git push origin master \\;', 'echo master | xargs git push origin',
+    'git push --mirr', 'git push --forc origin x', 'git push --del origin x', 'git push --recurse=on-demand origin x', 'git push -qf origin x', 'git push --receive-pack=./x origin x', 'git push origin HEAD:{master,x}', 'git push origin {}',
+    'V=push; git $V origin master', 'V=merge; gh pr $V 12', 'G=git; $G push origin master', '$(which git) push origin master', 'git -c alias.p=push p origin master', 'git --config-env=alias.p=X p origin master', 'git config alias.p push && git p origin master',
+    'gh api -iXPUT repos/a/b/pulls/12/merge', 'gh pr review 12 -a -- x', 'curl -X PUT -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/a/b/pulls/12/merge', "Invoke-RestMethod -Method Put https://api.github.com/repos/a/b/pulls/12/merge", "echo 'git -C x push",
   ]) for (const role of ['orchestrator', 'coder', 'devops', 'security']) assert.equal(command(text, role)?.decision, 'deny', `${role}: ${text}`);
 });
 
@@ -247,7 +251,9 @@ test('a plain push depends on the branch that is checked out', () => {
   // Another branch or repository may be checked out by the time the push runs.
   for (const text of ['git checkout master && git push', 'git switch - ; git push', 'cd ../other && git push', 'git -C ../other push', 'git --git-dir=../o/.git push origin HEAD']) assert.equal(command(text)?.decision, 'deny', text);
   for (const start of ['git branch -M master', 'gh pr checkout 12', 'git symbolic-ref HEAD refs/heads/master']) for (const text of ['git push', 'git push origin HEAD']) assert.equal(command(`${start} && ${text}`)?.decision, 'deny', `${start} && ${text}`);
-  for (const text of ['git push && git checkout master', 'npm test && git add . && git push']) assert.equal(command(text), null, text);
+  for (const text of ['git push && git checkout master', 'npm test && git add . && git push', 'time git push', 'timeout 60 git push -u origin HEAD']) assert.equal(command(text), null, text);
+  // Another program can change the folder, the user and the settings.
+  for (const text of ['env -C ../other git push', 'sudo -u me git push', 'env -u GIT_DIR git push -u origin HEAD', 'unset GIT_DIR; git push']) assert.equal(command(text)?.decision, 'deny', text);
   assert.equal(command('git push origin main')?.decision, 'deny');
   assert.equal(command('git push origin trunk', 'coder', { defaultBranch: 'trunk' })?.decision, 'deny');
 });
@@ -294,7 +300,8 @@ test('everyday commands stay allowed', () => {
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', 'gh api -X POST repos/a/b/security-advisories --input advisory.json', "gh api graphql -f query='query { viewer { login } }'",
     "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version',
     "gh api graphql -f query='query($owner: String!, $n: Int = 1) { repository(owner: $owner, name: \"mutation (\") { id } }' -f owner=a", "gh api graphql -f query='{ viewer { login } }'",
-    "gh api graphql -f query='mutation Done($id: ID!) { a: resolveReviewThread(input: {threadId: $id}) { clientMutationId } addComment(input: {subjectId: $id, body: \"mergePullRequest(input: x) costs 5$ # really\"}) { clientMutationId } }' -f id=x", 'codex login status', 'claude --version', 'npm test', 'node tools/build.mjs cancel 12', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
+    "gh api graphql -f query='mutation Done($id: ID!) { a: resolveReviewThread(input: {threadId: $id}) { clientMutationId } addComment(input: {subjectId: $id, body: \"mergePullRequest(input: x) costs 5$ # really\"}) { clientMutationId } }' -f id=x", 'codex login status', 'claude --version', 'npm test', 'node tools/build.mjs cancel 12', 'command -v codex', 'npm install -g @openai/codex', 'sudo npm install -g @openai/codex', 'xargs -0r grep -l claude', 'find . -name codex -type d',
+    'git push -vu --atomic -o ci.skip origin feature/x', 'git push -u origin -- feature/x', 'git commit -m alias.x', 'git config --get-regexp alias', 'curl -s https://example.org/api.github', '$PYTHON build.py', '"$(npm bin)/eslint" .', 'gh pr view 12 -- x', 'cat <<EOF > a.md\ngit push origin master\nEOF', "echo 'open",
   ]) assert.equal(command(text), null, text);
 });
 
@@ -324,7 +331,7 @@ test('a new repository is made only after the user agreed to its name and to who
 });
 
 test('settings change only from the main session and only with the consent of the user', () => {
-  for (const text of ['node "/p/scripts/aw.mjs" config set agents.coder.effort max', 'aw config unset agents.coder.effort', 'aw config publish', 'node /p/scripts/aw.mjs runs end a1']) {
+  for (const text of ['node "/p/scripts/aw.mjs" config set agents.coder.effort max', 'aw config unset agents.coder.effort', 'aw config publish', 'node /p/scripts/aw.mjs runs end a1', 'node --import ./x.mjs /p/scripts/aw.mjs config publish', '/p/scripts/aw.mjs config publish', 'timeout 60 aw config publish']) {
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
     assert.equal(command(text, 'orchestrator')?.decision, text.includes('runs') ? undefined : 'ask', text);
   }
@@ -346,7 +353,7 @@ test('the record is written by aw and by the approval card only', () => {
   assert.equal(command('gh issue comment 12 --body x', 'orchestrator'), null);
   assert.equal(command('gh issue close 12', 'orchestrator')?.decision, 'ask');
   for (const [name, input] of [['mcp__github__issue_write', { method: 'update', body: 'x' }], ['mcp__github__update_issue', { body: '' }], ['mcp__github__create_issue', { body: '<!-- agent-workflow:state {} -->' }]]) assert.ok(checkTool(name, input), name);
-  for (const [name, input] of [['mcp__github__issue_write', { method: 'create', body: 'x' }], ['mcp__github__update_issue', { labels: ['x'] }], ['mcp__github__add_issue_comment', { body: 'x' }]]) assert.equal(checkTool(name, input), null, name);
+  for (const [name, input] of [['mcp__github__issue_write', { method: 'create', body: 'x' }], ['mcp__github__update_issue', { title: 'x' }], ['mcp__github__add_issue_comment', { body: 'x' }]]) assert.equal(checkTool(name, input), null, name);
 });
 
 test('work items move only from the main session, and the user decides about the rest', () => {
@@ -371,6 +378,6 @@ test('names the files that a command writes', () => {
 });
 
 test('tools of a GitHub connector follow the same rules', () => {
-  for (const [name, input] of [['mcp__github__merge_pull_request', {}], ['mcp__x_github__enable_pr_auto_merge', {}], ['mcp__github__push_files', {}], ['mcp__github__create_or_update_file', {}], ['mcp__github__pull_request_review_write', { event: 'APPROVE' }], ['mcp__github__actions_run_trigger', { method: 'run_workflow' }], ['mcp__github__create_release', {}]]) assert.ok(checkTool(name, input), name);
-  for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['Read', {}], ['Write', { content: '<!-- agent-workflow:state {} -->' }]]) assert.equal(checkTool(name, input), null, name);
+  for (const [name, input] of [['mcp__github__merge_pull_request', {}], ['mcp__x_github__enable_pr_auto_merge', {}], ['mcp__github__push_files', {}], ['mcp__github__create_or_update_file', {}], ['mcp__github__pull_request_review_write', { event: 'APPROVE' }], ['mcp__github__actions_run_trigger', { method: 'run_workflow' }], ['mcp__github__create_release', {}], ['mcp__github__issue_write', { method: 'update', labels: [] }], ['mcp__github__update_issue', { labels: ['x'] }]]) assert.ok(checkTool(name, input), name);
+  for (const [name, input] of [['mcp__github__pull_request_read', {}], ['mcp__github__add_issue_comment', { body: 'APPROVE' }], ['mcp__github__pull_request_review_write', { event: 'COMMENT' }], ['mcp__github__issue_write', { method: 'create', labels: ['x'] }], ['mcp__github__issue_write', { method: 'update', state: 'closed' }], ['Read', {}], ['Write', { content: '<!-- agent-workflow:state {} -->' }]]) assert.equal(checkTool(name, input), null, name);
 });

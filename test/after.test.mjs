@@ -104,6 +104,11 @@ test('a debt of documentation needs only the documentation role', (t) => {
   ok('pr 12', { input: DESCRIPTION });
   assert.match(ok('status 12'), /documentation rolünü başlat/);
   fails('debt 12', /neden şimdi yazılamadığı/);
+  // Without its label a record would hold up nothing.
+  const before = github.read().issues;
+  github.change({ unlabelled: true });
+  fails(['debt', '12', 'x'], /"docs-debt" etiketi konamadı.*issues\/14/);
+  github.change({ issues: before, unlabelled: false });
   assert.match(ok(['debt', '12', 'Codex', 'girişi', 'yok.']), /açıldı: #14/);
   assert.match(ok(['debt', '12', 'yine']), /zaten var: #14/);
   const debts = github.read().issues.filter(({ labels }) => labels);

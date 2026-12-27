@@ -53,6 +53,11 @@ effectiveUntil = 2027-03-01
 reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 ```
 
+## Komutlar
+
+- **Komut reddedildi:** nedeni ve izinli biçimi aynı satırda yazar. Bir rol komutu düzeltip yeniden dener, senin bir şey yapman gerekmez.
+- **Yetkisi dışındaki dosyalar değişti:** bir komut veya rol, yazamayacağı bir dosyaya dokunmuş ya da dosyayı o sırada sen değiştirmişsin. Hiçbir şey kendiliğinden geri alınmaz. Değişiklik seninse söyle, değilse geri aldır.
+
 ## Birleştirmeden sonra
 
 - **Testler başlamadı:** `aw test`. İş akışı yoksa `aw init` ekler.
@@ -60,10 +65,11 @@ reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 - **Sürüm kartı gelmiyor:** `aw release` engelleri tek tek yazar.
 - **Production başarısız:** sürüm geçerli kalır. Çalışmanın sayfasında projenin geri alma adımları gösterilir.
 
-## Codex
+## Claude ve Codex girişi
 
 | Yazan | Ne yapılır |
 |---|---|
+| Claude Code aboneliğinle değil, ücretli bir yolla giriş yapmış | Hangi anahtar veya sağlayıcı olduğu satırda yazar. Onu `~/.claude/settings.json` dosyasından kaldır, sonra `claude auth login`. O zamana kadar model denenmez |
 | Codex kurulu değil | `npm install -g @openai/codex` |
 | Codex'te giriş yapılmamış | `codex login`, bulutta `codex login --device-auth` |
 | Codex aboneliğinle değil, ücretli bir yolla giriş yapmış | `codex logout`, sonra `codex login` ve ChatGPT hesabı |
