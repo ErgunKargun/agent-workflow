@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { codexProblems, runCodex } from '../scripts/codex.mjs';
@@ -103,6 +103,18 @@ test('a program that is stopped ends everything it runs at that moment', { skip:
   program.kill('SIGTERM');
   assert.equal(await closed, 130);
   await waitFor(() => !pids().some(alive));
+});
+
+test('starting a script that npm installed adds nothing to the output', async (t) => {
+  const bin = folder(t);
+  // Only Windows has such scripts. Elsewhere this shows that the same arguments arrive.
+  const name = process.platform === 'win32' ? 'say it.cmd' : 'say it';
+  writeFileSync(join(bin, name), process.platform === 'win32' ? '@echo %1 %2\r\n' : '#!/bin/sh\necho "$1 $2"\n', { mode: 0o755 });
+  const code = `import { run } from ${JSON.stringify(new URL('../scripts/run.mjs', import.meta.url).href)};
+    const { code, stdout, stderr } = await run(${JSON.stringify(join(bin, name))}, ['one', 'two']);
+    console.log(JSON.stringify([code, stdout.trim(), stderr]));`;
+  const { code: status, stdout, stderr } = await run(process.execPath, ['--input-type=module', '-e', code]);
+  assert.deepEqual([status, JSON.parse(stdout), stderr], [0, [0, 'one two', ''], '']);
 });
 
 test('a program that does not read its input is no error by itself', async () => {
