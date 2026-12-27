@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PULL_HEADINGS } from '../scripts/pulls.mjs';
 import { defaults } from '../scripts/config.mjs';
+import { GATE } from '../scripts/work.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -24,6 +25,8 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.equal(/^name: (.+)$/m.exec(ci)[1], awaited);
   const [, job] = /^ {10}required-check: (.+)$/m.exec(gate);
   assert.match(ci, new RegExp(`^  ${job}:$`, 'm'));
+  // The standard of the fixed commit is still five rounds, and the work items count with this one.
+  assert.equal(Number(/^ {10}max-rounds: (\d+)$/m.exec(gate)?.[1]), GATE.maxRounds);
   assert.match(gate, /^ {10}after-merge: ci\.yml$/m);
   assert.match(ci, /^ {2}workflow_dispatch:$/m);
   // A pull request must not bring its own gate, so none of these events runs the file from its branch.
