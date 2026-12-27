@@ -49,6 +49,21 @@ export function tokensOf(transcript) {
   return messages.size ? { in: sum('input_tokens') + sum('cache_creation_input_tokens'), cached: sum('cache_read_input_tokens'), out: sum('output_tokens') } : null;
 }
 
+/** Notes a command that a role has running in the background. Each has its own file, because a role can use several tools at once. */
+export const saveTask = (folder, { id, agent, task = null }) => writeJson(join(folder, 'tasks', `${id.replace(/[^\w-]/g, '_')}.json`), { id, agent, task });
+
+/**
+ * The commands of a role that may still run.
+ * @param tasks all running tasks of the session as Claude Code names them, if it does. A command that nobody can look up there counts as running
+ */
+export function openTasks(folder, agent, tasks) {
+  const listed = Array.isArray(tasks) ? tasks : null;
+  return readFolder(join(folder, 'tasks')).filter((own) => own.agent === agent).flatMap(({ task }) => {
+    const found = listed?.find(({ id }) => id === task);
+    return found ? [`\`${found.command ?? found.description}\` (${task})`] : listed && task ? [] : [task ?? 'adı bilinmiyor'];
+  });
+}
+
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 
 /**

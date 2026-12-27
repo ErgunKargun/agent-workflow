@@ -18,6 +18,10 @@ const SAME_PLACE = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'time
 const MORE = new Set(['xargs', 'parallel', 'fd']);
 /** Programs that start another one only behind one of these words. */
 const RUNNERS = { find: /^-(exec|ok)(dir)?$/, fd: /^(-[xX]|--exec(-batch)?)$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/ };
+/** What these start goes on after the command itself has ended. */
+const DETACHES = 'setsid|tmux|screen|daemonize|systemd-run|start-(?:process|(?:thread)?job)';
+const DETACHED = new RegExp(`^(${DETACHES})$`);
+const PERHAPS = new RegExp(`&|\\b(${DETACHES})\\b`, 'i');
 const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
@@ -52,21 +56,22 @@ function behind(words, at, name) {
 /** Every way to read which program some words start, without assignments, keywords and wrappers in front of it. */
 function readings(words) {
   const found = [];
-  const open = [{ at: 0, elsewhere: false, more: false }];
+  const open = [{ at: 0, elsewhere: false, more: false, detached: false }];
   for (const seen = new Set(); open.length; ) {
-    let { at, elsewhere, more } = open.shift();
+    let { at, elsewhere, more, detached } = open.shift();
     while (at < words.length && (ASSIGNMENT.test(words[at]) || KEYWORDS.has(words[at]))) at++;
     if (at >= words.length || seen.has(at)) continue;
     seen.add(at);
     const name = program(words[at]);
-    const behindThis = (from) => behind(words, from, name).map((i) => ({ at: i, elsewhere: elsewhere || !SAME_PLACE.has(name), more: more || MORE.has(name) }));
+    detached ||= DETACHED.test(name);
+    const behindThis = (from) => behind(words, from, name).map((i) => ({ at: i, elsewhere: elsewhere || !SAME_PLACE.has(name), more: more || MORE.has(name), detached }));
     // "command -v git" only asks where a program is.
     if (Object.hasOwn(WRAPPERS, name) && !(name === 'command' && /^-p?[vV]/.test(words[at + 1] ?? ''))) {
       open.push(...behindThis(at));
       continue;
     }
     if (Object.hasOwn(RUNNERS, name)) words.forEach((word, i) => { if (RUNNERS[name].test(word)) open.push(...behindThis(i)); });
-    found.push({ argv: [name, ...words.slice(at + 1), ...(more ? ['$()'] : [])], elsewhere, text: at > 0 && /\s/.test(words[at]) ? words.slice(at).join(' ') : null });
+    found.push({ argv: [name, ...words.slice(at + 1), ...(more ? ['$()'] : [])], elsewhere, detached, text: at > 0 && /\s/.test(words[at]) ? words.slice(at).join(' ') : null });
   }
   return found;
 }
@@ -82,19 +87,18 @@ function changed([name, ...args]) {
   return args.some((a) => /^--(expression|file)=/.test(a)) ? words : words.slice(1);
 }
 
-/**
- * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
- * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
- * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
- * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
- *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings
- */
-export function commands(text) {
+/** Reads a text for the two questions below. Gives null when it cannot be read, for example because of an open quote. */
+function read(text) {
   const found = [];
+  let goesOn = false;
   let at = 0;
   let waiting = []; // Here-documents whose text starts after the next line break.
   const fail = () => { throw new SyntaxError('unreadable shell text'); };
-  const nested = (inner, elsewhere = false) => found.push(...(commands(inner) ?? fail()).map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
+  const nested = (inner, elsewhere = false) => {
+    const { found: more, goesOn: also } = read(inner) ?? fail();
+    goesOn ||= also;
+    found.push(...more.map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
+  };
   const values = new Map(); // What the variables hold, null when that cannot be known.
   const known = (word) => word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, braced, bare) => values.get(braced ?? bare) ?? all);
 
@@ -116,6 +120,7 @@ export function commands(text) {
     const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
     const ways = readings([...start, ...rest.map(known)].filter((word, i) => word || i));
     const writes = written.map(known);
+    goesOn ||= ways.some(({ detached }) => detached);
     remember([first, ...rest], ways.map(({ argv: [name] }) => name));
     if (ways.length === 0 && writes.length) found.push({ argv: [], writes, elsewhere: false });
     ways.forEach(({ argv, elsewhere, text: inner }, i) => {
@@ -220,7 +225,12 @@ export function commands(text) {
         at += operator.length;
         role = operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
       } else if (c === '\n') { endCommand(); at++; hereDocuments(); }
-      else if (';&|()'.includes(c)) { endCommand(); at++; }
+      else if (';&|()'.includes(c)) {
+        // Not "&&", "&>" or "|&", and not the "&" with which PowerShell starts a program.
+        if (c === '&' && !'&>'.includes(text[at + 1] ?? ' ') && /[^\s;&|<>({][ \t]*$/.test(text.slice(0, at))) goesOn = true;
+        endCommand();
+        at++;
+      }
       else if (/\s/.test(c)) { endWord(); at++; }
       else { add(c); at++; }
     }
@@ -231,9 +241,21 @@ export function commands(text) {
 
   try {
     list();
-    return found;
+    return { found, goesOn };
   } catch (error) {
     if (error instanceof SyntaxError) return null;
     throw error;
   }
 }
+
+/**
+ * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
+ * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
+ * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
+ * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
+ *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings
+ */
+export const commands = (text) => read(text)?.found ?? null;
+
+/** Whether a program may go on after the command that started it. Claude Code knows nothing of such a program. In a text that cannot be read any sign of it counts. */
+export const leavesRunning = (text) => read(text)?.goesOn ?? PERHAPS.test(text);

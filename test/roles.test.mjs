@@ -306,3 +306,70 @@ test('a command that goes on in the background is watched until it has ended', (
   writes();
   told(ends());
 });
+
+test('a role does not end while a command it started goes on', (t) => {
+  const { hook, role, uses, runs } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  // Claude Code neither names nor ends a program that a command left behind.
+  for (const command of ['node slow.js &', 'setsid node slow.js', "node slow.js 'open &"]) assert.equal(uses('coder', 'Bash', { command })?.permissionDecision, 'deny', command);
+  assert.match(uses('coder', 'PowerShell', { command: 'Start-Process node slow.js' }).permissionDecisionReason, /run_in_background/);
+  assert.equal(hook('PreToolUse', { ...MAIN, agent_id: 'h1', agent_type: 'Explore', tool_name: 'Bash', tool_use_id: 'h', tool_input: { command: 'node look.js &' } }), null);
+
+  let count = 0;
+  const task = (id) => ({ id, type: 'shell', status: 'running', command: `node ${id}.js` });
+  const starts = (who, tool_name, tool_response, input = {}) => {
+    const call = { ...role(who), tool_name, tool_use_id: `t${count++}`, tool_input: { command: 'node slow.js', ...input } };
+    assert.equal(hook('PreToolUse', call), null);
+    assert.equal(hook('PostToolUse', { ...call, tool_response }), null);
+  };
+  /** The end of a role, at which Claude Code names every task of the session. */
+  const ends = (who, ...tasks) => hook('SubagentStop', { ...role(who), background_tasks: tasks });
+  const latest = (who) => runs().find((run) => run.role === who);
+
+  hook('SubagentStart', role('coder'));
+  starts('coder', 'Bash', { backgroundTaskId: 'b1' }, { run_in_background: true });
+  starts('coder', 'Bash', { backgroundTaskId: 'b2' }); // Claude Code moves a slow command there by itself.
+  starts('coder', 'Monitor', { taskId: 'b3' });
+  const { decision, reason } = ends('coder', task('m1'), task('b1'), task('b2'), task('b3'));
+  assert.equal(decision, 'block');
+  for (const id of ['b1', 'b2', 'b3']) assert.match(reason, new RegExp(`node ${id}\\.js.*${id}`));
+  assert.doesNotMatch(reason, /m1/);
+  // Only its own commands hold a role back.
+  hook('SubagentStart', role('security'));
+  assert.equal(ends('security', task('b1')), null);
+  // Until then it holds the working copy, so nobody else may write here.
+  assert.equal(latest('coder').endedAt, null);
+  assert.equal(ends('coder', task('m1')), null);
+  assert.equal(latest('coder').problem, null);
+  assert.ok(latest('coder').endedAt);
+
+  // One that never stops it has no usable result. What nobody can tell counts as running.
+  for (const [who, response, list] of [['tester', { backgroundTaskId: 'b4' }, { background_tasks: [task('b4')] }], ['designer', { backgroundTaskId: 'b5' }, {}], ['analyst', {}, { background_tasks: [] }]]) {
+    hook('SubagentStart', role(who));
+    starts(who, 'Bash', response, { run_in_background: true });
+    const end = () => hook('SubagentStop', { ...role(who), ...list });
+    assert.equal(end().decision, 'block', who);
+    assert.equal(end().decision, 'block', who);
+    assert.equal(end(), null, who);
+    assert.match(latest(who).problem, /arka plan/, who);
+    assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), new RegExp(`${who} rolünün sonucu bu hâliyle kullanılamaz`));
+  }
+});
+
+test('the files of a role that never reached its own end are looked at as well', (t) => {
+  const { work, hook, role, runs } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  hook('SubagentStart', role('security'));
+  work.put('src/a.js', 'two\n');
+  const answer = hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'id-security' } });
+  assert.match(contextOf(answer), /security.*src\/a\.js/);
+  assert.ok(runs()[0].endedAt);
+
+  // What was wrong with its report before stays known.
+  hook('SubagentStart', role('tester'));
+  hook('PreToolUse', { ...role('tester'), model: 'claude-haiku-5-5', tool_name: 'SubagentHandback', tool_input: { message: 'done' } });
+  hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a2', tool_input: {}, tool_response: { status: 'completed', agentId: 'id-tester' } });
+  const { endedAt, problem } = runs().find((run) => run.role === 'tester');
+  assert.ok(endedAt);
+  assert.match(problem, /claude-haiku-5-5/);
+});
