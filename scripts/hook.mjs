@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, leavesRunning, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, inspect, news, readRun, readRuns, saveCommand, saveRun, settle, watch } from './runs.mjs';
+import { begin, inspect, keepWatching, news, readRun, readRuns, saveCommand, saveRun, settle, watch } from './runs.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -113,8 +113,8 @@ const handlers = {
     // The plugin may have been loaded after the session had started; then this is the first chance.
     if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
     prepare(input);
-    // Commands in the background and those that were broken off never reported their end.
-    const files = settle(project, ({ session }) => session === input.session_id);
+    // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on.
+    const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent);
     return say('UserPromptSubmit', [news(project, input.session_id), files].filter(Boolean).join('\n'));
   },
 
@@ -168,7 +168,7 @@ const handlers = {
     const refused = checkTool(tool, call);
     if (refused) return deny(refused);
     // The files of a role are looked at when it ends. Everybody else is looked at command by command.
-    if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, root: place.root, text });
+    if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, agent, root: place.root, text });
     if (decision) return decide(decision);
     return agent ? null : say('PreToolUse', news(project, input.session_id));
   },
@@ -205,13 +205,14 @@ const handlers = {
   PostToolUse(input) {
     const project = openProject(home(input));
     if (!project) return null;
-    const { status, agentId, backgroundTaskId } = input.tool_response ?? {};
+    const { status, agentId, backgroundTaskId, taskId = backgroundTaskId } = input.tool_response ?? {};
     if (SHELL_TOOLS.includes(input.tool_name)) {
-      // In the background it has only started now. What it changes is told with the next message.
-      if (backgroundTaskId || input.tool_input?.run_in_background) return null;
-      const files = settle(project, ({ id }) => id === input.tool_use_id);
+      const { command = '', run_in_background: aside } = input.tool_input ?? {};
+      const open = Boolean(taskId || aside || input.tool_name === 'Monitor' || leavesRunning(command));
+      if (open) keepWatching(project, input.tool_use_id, taskId);
+      const files = settle(project, ({ id }) => id === input.tool_use_id, () => !open);
       // A helper only reads. The main session has to know as well when it did not.
-      if (files && input.agent_id) saveCommand(project.folder, { id: input.tool_use_id, session: input.session_id, problem: files });
+      if (files && input.agent_id) saveCommand(project.folder, { id: `${input.tool_use_id}-told`, session: input.session_id, problem: files });
       return say(input.hook_event_name, files);
     }
     const run = agentId && readRun(project.folder, agentId);
@@ -223,6 +224,15 @@ const handlers = {
 
   /** A command that failed can have changed files before. */
   PostToolUseFailure: (input) => handlers.PostToolUse(input),
+
+  /** The end of a turn of the main session. Only here Claude Code says which tasks still run. */
+  Stop(input) {
+    const tasks = input.background_tasks;
+    const project = Array.isArray(tasks) ? openProject(home(input)) : null;
+    if (!project) return null;
+    const ended = ({ open, task, agent }) => !(open && !task) && !tasks.some(({ id, type }) => id === task || (agent && type !== 'shell'));
+    return say('Stop', settle(project, (command) => command.session === input.session_id && ended(command)));
+  },
 };
 
 let text = '';

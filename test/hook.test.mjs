@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -330,12 +330,6 @@ test('files that a command of the main session changed are told to it, however t
   assert.equal(runs('git checkout feature', () => work.git('checkout', '-q', 'feature')), '');
   assert.match(runs('node release.js', () => { work.put('src/a.js', 'three\n'); work.git('commit', '-q', '-a', '-m', 'y'); }), /src\/a\.js/);
 
-  // A command in the background has only started when it reports back.
-  for (const more of [{ input: { run_in_background: true } }, { response: { backgroundTaskId: 'b1' } }]) {
-    assert.equal(runs('node slow.js', () => work.put('src/c.js', `${count}`), more), '');
-    assert.match(next(), /`node slow\.js` komutundan sonra: .*src\/c\.js/);
-    assert.equal(next(), '');
-  }
   // A role may write meanwhile, and `aw` looks after itself.
   hook('SubagentStart', role('coder'));
   assert.equal(runs('sleep 1', () => work.put('src/d.js', 'x\n')), '');
@@ -353,6 +347,87 @@ test('files that a command of the main session changed are told to it, however t
   assert.equal(hook('PostToolUse', done, { session: 's2' }), null);
   assert.match(contextOf(hook('PostToolUse', done)), /`node look\.js` komutundan sonra: .*src\/e\.js/);
   assert.equal(next(), '');
+});
+
+test('a command that goes on in the background is watched until it has ended', (t) => {
+  const { work, hook } = project(t);
+  hook('SessionStart', { source: 'startup' });
+  const watched = () => readdirSync(join(work.root, '.git', 'agentic', 'commands')).length;
+  const next = () => contextOf(hook('UserPromptSubmit', { prompt: 'x' }));
+  const task = (id, type = 'shell') => ({ id, type, status: 'running' });
+  /** The end of a turn, at which Claude Code names the tasks that still run. */
+  const ends = (...tasks) => contextOf(hook('Stop', { background_tasks: tasks }));
+  let count = 0;
+  const writes = () => work.put('src/a.js', `${count++}\n`);
+  const told = (text) => assert.match(text, /komutundan sonra: .*src\/a\.js \(değişti\)/);
+  const starts = (tool_name, input, response, who = {}, act = () => {}) => {
+    const call = { ...MAIN, ...who, tool_name, tool_use_id: `t${count++}`, tool_input: { command: 'node slow.js', ...input } };
+    assert.equal(hook('PreToolUse', call), null);
+    act();
+    return contextOf(hook('PostToolUse', { ...call, tool_response: response }));
+  };
+
+  for (const [tool, input, response] of [['Bash', { run_in_background: true }, { backgroundTaskId: 'b1' }], ['Bash', {}, { backgroundTaskId: 'b1' }], ['Monitor', {}, { taskId: 'b1' }]]) {
+    assert.equal(starts(tool, input, response), '');
+    assert.equal(next(), '');
+    // It writes after a message, after a turn and just before it ends. Each change is told once.
+    writes();
+    told(next());
+    assert.equal(next(), '');
+    assert.equal(ends(task('b1'), task('b2')), '');
+    writes();
+    told(next());
+    assert.equal(ends(task('b1')), '');
+    writes();
+    assert.equal(hook('Stop', { background_tasks: [] }, { session: 's2' }), null);
+    told(ends(task('b2')));
+    assert.equal(ends(), '');
+    // What changes later is not its work.
+    writes();
+    assert.equal(next(), '');
+    assert.equal(watched(), 0);
+  }
+
+  // Not knowing whether it has ended means that it goes on.
+  starts('Bash', { run_in_background: true }, { backgroundTaskId: 'b1' });
+  assert.equal(hook('Stop', {}), null);
+  writes();
+  told(next());
+  assert.equal(ends(), '');
+  for (const input of [{ run_in_background: true }, ...['node slow.js &', '(node slow.js "a" & echo $!)', 'setsid node slow.js', 'Start-Process node slow.js'].map((command) => ({ command }))]) {
+    told(starts('Bash', input, {}, {}, writes));
+    ends();
+    writes();
+    told(next());
+    rmSync(join(work.root, '.git', 'agentic', 'commands'), { recursive: true });
+  }
+  // One that was broken off has ended.
+  hook('PreToolUse', { ...MAIN, tool_name: 'Bash', tool_use_id: 'x', tool_input: { command: 'node slow.js' } });
+  writes();
+  told(next());
+  assert.equal(watched(), 0);
+  for (const command of ['node a.js && node b.js 2>&1', 'node a.js "x & y" &> /dev/null', "node a.js '&' >&2", 'node a.js; & node b.js']) {
+    starts('Bash', { command }, {});
+    assert.equal(watched(), 0, command);
+  }
+
+  // The command of a helper goes on while the user talks to the main session.
+  const call = { ...MAIN, agent_id: 'h1', agent_type: 'Explore', tool_name: 'Bash', tool_use_id: 'h', tool_input: { command: 'node look.js' } };
+  hook('PreToolUse', call);
+  assert.equal(next(), '');
+  assert.equal(ends(task('h1', 'subagent')), '');
+  writes();
+  told(contextOf(hook('PostToolUse', { ...call, tool_response: {} })));
+  told(ends());
+  hook('PreToolUse', call);
+  writes();
+  told(ends());
+  assert.equal(watched(), 0);
+  // What it leaves running is watched further after its first change was told.
+  told(starts('Bash', {}, { backgroundTaskId: 'b3' }, { agent_id: 'h1', agent_type: 'Explore' }, writes));
+  told(ends(task('b3')));
+  writes();
+  told(ends());
 });
 
 test('a damaged record is made anew instead of switching the rules off', (t) => {
@@ -444,6 +519,9 @@ test('the hooks are connected so that a failed start check blocks', () => {
   assert.equal(agent.matcher, 'Agent');
   assert.equal(agent.hooks[0].onFailure, 'block');
   for (const [tool, expected] of [['Bash', true], ['mcp__x__y', true], ['Agent', false]]) assert.equal(new RegExp(others.matcher).test(tool), expected, tool);
-  for (const event of ['PostToolUse', 'PostToolUseFailure']) for (const tool of ['Bash', 'PowerShell']) assert.ok(hooks[event].some(({ matcher }) => new RegExp(`^(${matcher})$`).test(tool)), `${event} ${tool}`);
+  const after = (event) => hooks[event][0].matcher.split('|').sort();
+  assert.deepEqual(after('PostToolUse'), ['Agent', 'Bash', 'Monitor', 'PowerShell']);
+  assert.deepEqual(after('PostToolUseFailure'), ['Bash', 'Monitor', 'PowerShell']);
+  assert.ok(['SessionStart', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'StopFailure'].every((event) => hooks[event]));
   for (const { hooks: [entry] } of Object.values(hooks).flat()) assert.ok(existsSync(entry.args[0].replace('${CLAUDE_PLUGIN_ROOT}', fileURLToPath(new URL('..', import.meta.url)))));
 });

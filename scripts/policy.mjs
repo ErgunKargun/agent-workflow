@@ -244,6 +244,9 @@ export function mayWrite(text) {
   return !list || list.some(({ argv, writes: files }) => files.some((file) => !isDevice(file)) || (argv.length > 0 && !ownArguments(argv) && !SHOWS.test(argv[0])));
 }
 
+/** Whether a command leaves a program running that Claude Code does not know about. */
+export const leavesRunning = (text) => /[^\s;&|<>({][ \t]*&(?![&>])/.test(text.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs, 'x')) || /\b(setsid|start-process|start-job)\b/i.test(text);
+
 function problem(argv, context) {
   const [name = '', ...args] = argv;
   if (name.startsWith('$') && context.named) return deny('Hangi programın çalışacağı kesin değil. Komutun kendisini yaz, değişkene koyma.');
