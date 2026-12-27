@@ -5,9 +5,9 @@ import { latestRelease, releaseOf } from './after.mjs';
 import { attempt, commitOf, currentBranch, defaultBranch, git, locate } from './git.mjs';
 import { api, hubOf, isPublic, openIssue, placeOf } from './github.mjs';
 import { PORTFOLIO } from './labels.mjs';
-import { changeSession, readSession } from './project.mjs';
-import { findPull, markReady, readReview } from './pulls.mjs';
-import { readRuns } from './runs.mjs';
+import { changeSession, focus, readSession } from './project.mjs';
+import { findPull, readReview, sendPull } from './pulls.mjs';
+import { lastRun, unfinished } from './runs.mjs';
 import { checkCopy, commitCopy, conflictsOf, isSent, mentions, openCopy } from './site.mjs';
 import { withLock } from './store.mjs';
 
@@ -135,7 +135,7 @@ export async function preparePortfolio(project, session) {
   const folder = copyOf(project, session, branch) ?? await trying(project, site, record, () => openCopy(project.root, known.scratchpad ?? tmpdir(), site.repository, branch));
   // The role reads what was released, not what is in the working copy.
   if (!commitOf(project.root, release.commit)) await attempt(project.root, 'Sürümün dosyaları alınamadı', ['fetch', '--quiet', '--no-tags', 'origin', project.defaultBranch]);
-  changeSession(project, session, { work: undefined, small: undefined, card: undefined, shown: undefined, portfolio: folder, copy: folder });
+  focus(project, session, { portfolio: folder, copy: folder });
   return { record, release, branch, folder, conflicts: conflictsOf(folder), known: mentions(folder, placeOf(project).repository) };
 }
 
@@ -150,9 +150,9 @@ export async function sendPortfolio(project, session, text) {
   if (!folder) throw new Error('Bu oturumda hazır bir portföy kopyası yok. Önce: aw portfolio');
   const pull = await findPull(site, branch);
   if (record.release !== tag || (pull && pull.state !== 'open')) throw new Error(`Kopya hazırlandıktan sonra ${record.release === tag ? `PR #${pull.number} kapanmış` : `${tag} çıkmış`}. Önce: aw portfolio`);
-  const last = readRuns(project.folder).filter((found) => found.portfolio === folder).sort((a, b) => a.startedAt - b.startedAt).at(-1);
+  const run = lastRun(project.folder, (found) => found.portfolio === folder);
   // Without a run there may still be something to do: what an earlier session has pushed, on top of the newest state of the site.
-  if (last ? !last.endedAt || last.problem : !isSent(folder, branch)) throw new Error(`Kopya gönderilmedi, coder orada ${!last ? 'henüz çalışmadı' : last.endedAt ? `sorunla bitti: ${last.problem}` : 'hâlâ çalışıyor'}`);
+  if (run ? unfinished(run) : !isSent(folder, branch)) throw new Error(`Kopya gönderilmedi, coder orada ${unfinished(run)}`);
   const words = text.trim() || (pull?.body ?? '').replaceAll('\r\n', '\n').replace(/^Release: .*\n.*\n+/, '').trim();
   if (!words) throw new Error('PR açıklaması boş. Onu standart girdiden ver.');
 
@@ -163,19 +163,11 @@ export async function sendPortfolio(project, session, text) {
     if (pull && git(folder, ['merge-base', '--is-ancestor', pull.head.sha, 'HEAD']) === null) await attempt(folder, `${branch} dalı GitHub'da ilerlemiş ve birleştirilemedi`, ['pull', '--quiet', '--no-rebase', '--no-edit', 'origin', branch]);
     const checked = await checkCopy(folder, from);
 
-    // The review starts again when a pull request stops being a draft. Without new commits there is nothing to review.
-    const isNew = commitOf(folder, 'HEAD') !== pull?.head.sha;
-    if (pull && !pull.draft && isNew) await markReady(site, pull.number, false);
-    await attempt(folder, `${branch} dalı gönderilemedi`, ['push', '--quiet', '-u', 'origin', `HEAD:refs/heads/${branch}`]);
-    const { path, options } = placeOf(site);
-    const content = { title, body: `Release: ${tag}\n${url}\n\n${words}\n` };
-    const sent = await (pull ? api('PATCH', `${path}/pulls/${pull.number}`, content, options) : api('POST', `${path}/pulls`, { ...content, head: branch, base: defaultBranch(folder).branch }, options));
-    if (pull && (pull.draft || isNew)) await markReady(site, pull.number);
-
+    const sent = await sendPull(site, { folder, branch, base: defaultBranch(folder).branch, pull, title, body: `Release: ${tag}\n${url}\n\n${words}\n` });
     if (record.failure) await change(project, site, record, { failure: null });
     changeSession(project, session, { portfolio: undefined, copy: undefined });
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-    return { number: sent.number, url: sent.html_url, files, checked };
+    return { ...sent, files, checked };
   });
 }
 

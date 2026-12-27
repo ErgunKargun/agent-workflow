@@ -32,6 +32,7 @@ function model(value, { provider }) {
 
 function approval(value, _settings, role) {
   if (!Array.isArray(value) || value.some((v) => !APPROVALS.includes(v))) return `yalnızca şunları içerebilir: ${APPROVALS.join(', ')}`;
+  if (role === 'refactor' && value.length) return 'boş kalmalı; refactor\'ün arkasında onaylanmış bir iş yoktur, PR\'ını kullanıcı birleştirir';
   const missing = (NEEDED[role] ?? []).filter((v) => !value.includes(v));
   return missing.length === 0 || `bu rol için şu onaylar kaldırılamaz: ${missing.join(', ')}`;
 }

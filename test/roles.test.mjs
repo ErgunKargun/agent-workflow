@@ -82,7 +82,7 @@ test('the runs of the roles show in the work item', (t) => {
 });
 
 test('a role that goes on after its end is checked like one that starts', (t) => {
-  const { hook, role, uses, prepare, runs, github } = hooked(t);
+  const { hook, role, uses, prepare, runs, github, session } = hooked(t);
   hook('SessionStart', { source: 'startup' });
   prepare();
   const reads = () => hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: { file_path: '/x' } });
@@ -94,6 +94,10 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   assert.equal(reads(), null);
   assert.deepEqual([runs()[0].endedAt, runs()[0].earlier], [null, endedAt - startedAt]);
   hook('SubagentStop', role('coder'));
+  // Its session has turned to another item since.
+  session({ work: 13 });
+  assert.match(reads().stopReason, /başka bir iş üzerinde/);
+  session({ work: 12 });
 
   prepare({ approved: ['requirements'], branch: null });
   assert.match(reads().stopReason, /tasarım onayı yok/);

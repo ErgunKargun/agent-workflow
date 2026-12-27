@@ -1,5 +1,7 @@
 /** Pull requests as they stand on GitHub. A `project` is anything placeOf in github.mjs understands, so also a repository without a working copy. */
 import { describe } from '../decide.mjs';
+import { push } from './branches.mjs';
+import { commitOf } from './git.mjs';
 import { all, api, placeOf, together } from './github.mjs';
 import { ownPull } from './record.mjs';
 import { run } from './run.mjs';
@@ -66,10 +68,37 @@ export async function readReview(project, pull) {
   return describe({ pull, repository, checks, statuses, comments, reviews, files, unresolvedThreads });
 }
 
+/** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
+export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
+
+/** Stops when a description lacks one of them. An empty one leaves everything as it is. */
+export function checkHeadings(text) {
+  const missing = text ? PULL_HEADINGS.filter((names) => !names.some((name) => new RegExp(`^#+\\s+${name}\\s*$`, 'im').test(text))) : [];
+  if (missing.length) throw new Error(`PR açıklamasında eksik başlıklar: ${missing.map((names) => names.join(' / ')).join(', ')}`);
+}
+
 /** Opens a draft for the review, or makes a draft of it again. REST has no way to do it; the cloud offers addresses of its own, elsewhere `gh` does it. */
 export async function markReady(project, number, ready = true) {
   const { path, repository, options } = placeOf(project);
   if (project.environment === 'cloud') return api('POST', `${path}/pulls/${number}/ccr/${ready ? 'ready_for_review' : 'convert_to_draft'}`, {}, options);
   const { code, stderr } = await run('gh', ['pr', 'ready', String(number), '--repo', repository, ...(ready ? [] : ['--undo'])], { timeoutMs: 60_000 });
   if (code !== 0) throw new Error(`PR #${number} ${ready ? 'incelemeye açılamadı' : 'taslağa çevrilemedi'}: ${stderr.trim() || 'cevap gelmedi'}`);
+}
+
+/**
+ * Sends a finished branch to the review: pushes it, then opens its pull request or updates the open one.
+ * @param folder the working copy that has the branch
+ * @param base the branch it is made for
+ * @param pull the open pull request, as findPull returns it, or null
+ */
+export async function sendPull(project, { folder, branch, base, pull, title, body }) {
+  // The review starts again when a pull request stops being a draft. Without new commits there is nothing to review.
+  const isNew = commitOf(folder, `refs/heads/${branch}`) !== pull?.head.sha;
+  if (pull && !pull.draft && isNew) await markReady(project, pull.number, false);
+  await push(folder, branch);
+  const { path, options } = placeOf(project);
+  const content = { ...(title && { title }), body };
+  const { number, html_url: url } = await (pull ? api('PATCH', `${path}/pulls/${pull.number}`, content, options) : api('POST', `${path}/pulls`, { ...content, head: branch, base }, options));
+  if (pull && (pull.draft || isNew)) await markReady(project, pull.number);
+  return { number, url };
 }

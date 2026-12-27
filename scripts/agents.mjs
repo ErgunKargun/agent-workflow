@@ -62,12 +62,14 @@ export function writeAgents(projectRoot, excludeFile, config) {
   return { errors, changed };
 }
 
+/** When a role works, in words. */
+export const activity = ({ enabled, mode, schedule }) => (!enabled ? 'kapalı' : mode === 'manual' ? 'yalnızca istenince' : mode === 'scheduled' ? `zamanlanmış (${schedule})` : 'açık');
+
 /** The roles as a table for the user and for the orchestrator. */
 export function overview({ agents }) {
-  const state = ({ enabled, mode, schedule }) => (!enabled ? 'kapalı' : mode === 'manual' ? 'yalnızca istenince' : mode === 'scheduled' ? `zamanlanmış (${schedule})` : 'açık');
   return ['| Rol | Çalıştıran | Model | Efor | Durum |', '|---|---|---|---|---|', ...ROLES.map((role) => {
     const settings = agents[role];
-    return `| ${role} | ${settings.provider === 'openai' ? 'Codex' : 'Claude'} | ${settings.model} | ${settings.effort} | ${state(settings)} |`;
+    return `| ${role} | ${settings.provider === 'openai' ? 'Codex' : 'Claude'} | ${settings.model} | ${settings.effort} | ${activity(settings)} |`;
   })].join('\n');
 }
 

@@ -57,13 +57,13 @@ Rollerin yazabildiği yerler, süreleri ve araçları depodaki [defaults.json](h
 | `effort` | `low`, `medium`, `high`, `xhigh`, `max` | Düşünme eforu |
 | `enabled` | `true`, `false` | Kapalı rol başlamaz. Orchestrator kapatılamaz |
 | `mode` | `auto`, `manual`, `scheduled` | `manual` olan rol başlamadan önce sana sorulur. `scheduled` yalnızca refactor içindir |
-| `schedule` | `weekly`, `monthly` | Zamanlanmış refactor'ün sıklığı |
+| `schedule` | `weekly`, `monthly` | Zamanlanmış refactor'ün sıklığı. Ayar tek başına bir şey başlatmaz; [görevi](kullanim.md#refactor) orchestrator claude.ai'de kurar |
 | `tools` | Claude Code araçlarının adları | Claude rolünün kullanabildiği araçlar. `Agent` eklenemez, rol başka ajan başlatamaz |
 | `write` | Yol kuralları | Rolün değiştirebildiği dosyalar. Son uyan kural geçerlidir, `!` dışarıda bırakır, eğik çizgisi olmayan kural her klasörde uyar |
 | `timeoutMinutes` | 1 ile 600 | Süresi dolan rol durdurulur |
 | `retries` | 0 ile 5 | Başarısız rolün aynı işte kaç kez yeniden denenebileceği |
 | `maxTurns` | 1 ile 500 | Claude rolünün en çok kaç adım atabileceği. Codex rollerinde etkisi yoktur |
-| `approval` | `requirements`, `design` | Rolün başlaması için geçerli olması gereken onaylar. Designer, coder ve tester'dan istenenler kaldırılamaz |
+| `approval` | `requirements`, `design` | Rolün başlaması için geçerli olması gereken onaylar. Designer, coder ve tester'dan istenenler kaldırılamaz, refactor'e eklenemez |
 
 Orchestrator'ın yalnızca `provider`, `model`, `effort`, `enabled` ve `write` alanları vardır; `provider` hep `anthropic`'tir. Modelini ve eforunu sen değiştirirsin: `/model` ve `/effort`. Ayar, beklenen değeri söyler; farklıysa rol başlamaz.
 

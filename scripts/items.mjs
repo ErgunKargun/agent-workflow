@@ -1,14 +1,15 @@
 /** The commands of `aw` for work items: what they take and what they print. */
 import { listRecords } from './after.mjs';
 import { ITEM_CARDS, prepareCard } from './cards.mjs';
-import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
+import { bullets, current, input, refuse, say, session, table, WAITS } from './cli.mjs';
 import { defaults, ROLES } from './config.mjs';
 import { cancel, commitDocs, finish, openPull, resume, start, wait } from './flow.mjs';
 import { locate } from './git.mjs';
 import { fileOn, hubOf, together } from './github.mjs';
 import { checkPages, pagesOf } from './pages.mjs';
-import { openUpdate, preparePortfolio, sendPortfolio, skipPortfolio } from './portfolio.mjs';
-import { changeSession, readProject, readSession } from './project.mjs';
+import { openUpdate } from './portfolio.mjs';
+import { changeSession, focus, readProject, readSession } from './project.mjs';
+import { readRefactor } from './refactor.mjs';
 import { nextVersion, notesOf, readRelease, releaseProblems } from './release.mjs';
 import { complain, fix, owe, test } from './repair.mjs';
 import { changeWork, createWork, listWork, readStage, readWork, syncRuns } from './work.mjs';
@@ -25,17 +26,14 @@ export const USAGE = `  aw new [fix|chore|docs] <başlık>
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
-  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
-  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
-  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
-  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
+  aw wait <no>                   sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
   aw debt <no> <neden>           şimdi yazılamayan dokümanı kayda geçirir; kayıt açıkken sürüm çıkmaz
   aw defect <no> <başlık>        birleşen işte elle bulunan hatayı kayda geçirir; açıklamayı standart girdiden okur
   aw usage <no>                  rollerin modelini, süresini ve token sayısını gösterir
   aw block <no> [neden]          işi durdurur; neden yazılmazsa sürdürür
-  aw retry <no> <rol>            rolün deneme sayısını sıfırlar
+  aw retry [no] <rol>            rolün deneme sayısını sıfırlar; numara, portföy ve refactor çalışmasında yazılmaz
   aw done <no>                   birleşen işi kapatır; özeti standart girdiden okur
   aw cancel <no>                 işten vazgeçer; açık PR'ı da kapatır`;
 
@@ -50,7 +48,7 @@ function own(project, text) {
 
 /** From now on this session works on the item. */
 function select(project, number) {
-  if (readSession(project, session)) changeSession(project, session, { work: number, small: undefined, card: undefined, shown: undefined, portfolio: undefined });
+  if (readSession(project, session)) focus(project, session, { work: number });
 }
 
 /** Prints a card for the main session. Returns false when there is nothing to ask. */
@@ -61,7 +59,6 @@ async function offer(project, kind, wanted) {
   return Boolean(card);
 }
 
-const WAITS = { user: 'sen', orchestrator: 'orchestrator', github: 'GitHub' };
 const describe = ({ number, title, url }, { stage, waitsFor, why, next, pull }) => [
   `#${number} ${title}: ${stage}`, why, ...(waitsFor ? [`Beklenen: ${WAITS[waitsFor]}`] : []), ...(next ? [`Sıradaki adım: ${next}`] : []), `Kayıt: ${url}`, ...(pull ? [`PR: ${pull.url}`] : []),
 ];
@@ -142,7 +139,7 @@ export const commands = {
       return say(describe(work, await readStage(project, work)));
     }
     const hub = hubOf(project);
-    const [works, records, update] = await together([listWork(project), listRecords(hub), openUpdate(project)]);
+    const [works, records, update, refactor] = await together([listWork(project), listRecords(hub), openUpdate(project), readRefactor(project)]);
     const rows = await each(works, async (work) => {
       const { stage, waitsFor, why } = await readStage(project, work);
       return [`#${work.number} ${work.title.replaceAll('|', '\\|')}`, stage, WAITS[waitsFor], why];
@@ -151,6 +148,7 @@ export const commands = {
     const loose = records.filter(({ item }) => !works.some(({ number }) => number === item));
     if (loose.length) say('', 'Sürümü durduran ve açık bir işe bağlı olmayan kayıtlar. Her biri için: aw new fix <başlık>', bullets(loose.map(({ number, title, url }) => `#${number} ${title}: ${url}`)));
     if (update && !rows.some(([, stage]) => stage === 'PORTFOLIO_UPDATING')) say('', `Portföy güncellemesi yarım: #${update.number} (${update.release ?? 'sürümü okunamıyor'}). Sürdürmek için: aw portfolio`);
+    if (refactor.pull) say('', `Refactor PR'ı #${refactor.pull.number} açık: ${refactor.pull.url}`, `${refactor.why} ${refactor.next}`);
   },
 
   async resume([no, option]) {
@@ -164,7 +162,7 @@ export const commands = {
   async wait([no]) {
     const project = current();
     const number = numberOf(no);
-    const stage = await wait(project, number);
+    const stage = await wait(async () => readStage(project, await readWork(project, number)));
     say(describe(await readWork(project, number), stage), afterWaiting(number, stage) ?? []);
   },
 
@@ -211,30 +209,6 @@ export const commands = {
     );
   },
 
-  async portfolio([action, ...rest]) {
-    const project = current();
-    if (action === 'send' && rest.length === 0) {
-      const { number, url, files, checked } = await sendPortfolio(project, session, await input());
-      return say(
-        `Portföy PR'ı #${number} incelemeye açık: ${url}`, `Değişen dosyalar: ${files.join(', ')}`,
-        checked.length ? `Geçen denetimler: ${checked.join(', ')}` : 'Sitenin package.json dosyası yok, bu yüzden derlenmedi ve denenmedi. Kullanıcıya söyle.', 'Sonucunu bir işle beklemek için: aw wait <no>',
-      );
-    }
-    if (action === 'skip') {
-      const { tag, record, pull, unread } = await skipPortfolio(project, session, rest.join(' ').trim() || refuse('Neden gerekli: aw portfolio skip <neden>'));
-      return say(`${tag} portföyde gösterilmeyecek. Neden #${record} kaydında.`, ...(pull ? [`Portföy PR'ı #${pull} kapatıldı.`] : []), ...(unread ? ['Portföy deposu okunamadı. Orada açık bir PR kaldıysa kullanıcı kapatır.'] : []));
-    }
-    if (action) refuse(USAGE);
-    const { record, release, branch, folder, conflicts, known } = await preparePortfolio(project, session);
-    return say(
-      `${release.tag} için portföy kaydı: #${record.number} ${record.url}`, `Sitenin kopyası: ${folder} (${branch} dalı)`,
-      known.length ? `Sitede bu projeyi anan dosyalar: ${known.join(', ')}` : 'Sitede bu projenin adresi geçmiyor, proje orada henüz yok görünüyor.',
-      ...(conflicts.length ? [`Site bu arada aynı yerlerde değişti. Coder önce şu dosyalardaki çakışmaları çözer: ${conflicts.join(', ')}`] : []),
-      `Çıkan sürümün dosyaları: git show ${release.commit}:<dosya>. Sürüm notu: ${release.url}`,
-      'Sıradaki adım: coder rolünü başlat. Görevinde ne yazacağını agent-workflow:release becerisi söyler. Bitince: aw portfolio send',
-    );
-  },
-
   async usage([no]) {
     const { number, title, record } = await syncRuns(current(), numberOf(no));
     const { runs } = record.state;
@@ -253,11 +227,19 @@ export const commands = {
     say(reason ? `#${number} durduruldu. Sürdürmek için: aw block ${number}` : `#${number} sürüyor. Sıradaki adım: aw status ${number}`);
   },
 
-  async retry([no, role]) {
-    const number = numberOf(no);
+  async retry([no, role = no]) {
     if (!ROLES.slice(1).includes(role)) refuse(`Rol gerekli: ${ROLES.slice(1).join(', ')}`);
-    await changeWork(current(), number, (record) => ({ ...record, state: { ...record.state, retried: { ...record.state.retried, [role]: Date.now() } } }));
-    say(`${role} #${number} işinde yeniden denenebilir. Sıradaki adım: aw status ${number}`);
+    const [project, now] = [current(), { [role]: Date.now() }];
+    if (role === no) {
+      // Without an item the session counts the tries.
+      const { portfolio, refactor, retried } = readSession(project, session) ?? {};
+      if (!portfolio && !refactor) refuse(`İş numarası gerekli: aw retry <no> ${role}`);
+      changeSession(project, session, { retried: { ...retried, ...now } });
+      return say(`${role} yeniden denenebilir.`);
+    }
+    const number = numberOf(no);
+    await changeWork(project, number, (record) => ({ ...record, state: { ...record.state, retried: { ...record.state.retried, ...now } } }));
+    return say(`${role} #${number} işinde yeniden denenebilir. Sıradaki adım: aw status ${number}`);
   },
 
   async done([no]) {

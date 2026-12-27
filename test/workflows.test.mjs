@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PULL_HEADINGS } from '../scripts/flow.mjs';
+import { PULL_HEADINGS } from '../scripts/pulls.mjs';
 import { defaults } from '../scripts/config.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
 

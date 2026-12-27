@@ -53,8 +53,8 @@ test('a role starts only on an open work item with the approvals, the text and t
   const reason = (role, change) => spawn({ call: { subagent_type: role }, work: change && { ...WORK, ...change } })?.reason ?? null;
   assert.match(reason('coder', null), /aw new/);
   assert.match(reason('analyst', null), /aw new/);
-  // A role without any approval, such as refactor, needs no item. It is asked for by the user.
-  assert.equal(checkStart({ config: settings(['agents.refactor.enabled', true]).config, errors: [], role: 'refactor', runs: [], root: '/p', now: 0, work: null }).decision, 'ask');
+  // A role without any approval needs no item.
+  assert.equal(spawn({ config: settings(['agents.security.approval', []]).config, call: { subagent_type: 'security' }, work: null }), null);
   assert.match(reason('coder', { problem: 'HTTP 500' }), /okunamıyor.*HTTP 500/);
   assert.match(reason('coder', { open: false }), /kapalı/);
   assert.match(reason('coder', { blocked: 'Codex girişi yok.' }), /durduruldu: Codex girişi yok\..*aw block 12/);
@@ -78,8 +78,9 @@ test('a role starts only on an open work item with the approvals, the text and t
 });
 
 test('for the portfolio only the coder starts, without an item, and it writes only in the copy', () => {
-  const start = (role, work) => checkStart({ config, errors: [], role, runs: [], root: '/p', now: 0, work: { portfolio: '/copy', gone: false, ...work } });
+  const start = (role, work) => checkStart({ config, errors: [], role, runs: [], root: '/p', now: 0, work: { portfolio: '/copy', gone: false, failures: {}, ...work } });
   assert.equal(start('coder'), null);
+  assert.match(start('coder', { failures: { coder: 3 } }).reason, /3 kez.*aw retry coder$/);
   assert.match(start('coder', { gone: true }).reason, /artık yok.*aw portfolio/);
   for (const role of ['analyst', 'designer', 'tester', 'devops', 'documentation', 'security', 'reviewer']) assert.match(start(role).reason, /yalnızca coder/, role);
   assert.equal(start('refactor').decision, 'deny');
@@ -93,6 +94,21 @@ test('for the portfolio only the coder starts, without an item, and it writes on
     assert.match(command(`git ${verb}`, 'coder', { portfolio: '/copy' }).reason, /Kopyayı iş akışı/, verb);
     assert.equal(command(`git ${verb}`, 'coder'), null, verb);
   }
+});
+
+test('the refactor role starts only on a branch of its own, and nobody else starts there', () => {
+  const start = (role, work, mode = 'manual') => checkStart({ config: settings(['agents.refactor.enabled', true], ['agents.refactor.mode', mode], ...(mode === 'scheduled' ? [['agents.refactor.schedule', 'weekly']] : [])).config, errors: [], role, runs: [], root: '/p', now: 0, work });
+  const own = { refactor: 'refactor/x', current: 'refactor/x', failures: {} };
+  assert.equal(start('refactor', own).decision, 'ask');
+  assert.equal(start('refactor', own, 'scheduled'), null);
+  for (const work of [null, WORK, { portfolio: '/copy' }, { problem: 'x' }]) assert.match(start('refactor', work).reason, /yalnızca kendi dalında.*aw refactor start/);
+  assert.match(start('refactor', { ...own, current: 'master' }).reason, /Refactor dalı refactor\/x, bu kopyada master açık/);
+  assert.match(start('refactor', { ...own, current: null }).reason, /hiçbir dal açık/);
+  assert.match(start('refactor', { ...own, failures: { refactor: 2 } }).reason, /2 kez.*aw retry refactor$/);
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops', 'documentation', 'security']) assert.match(start(role, own).reason, /yalnızca refactor rolü çalışır.*aw resume <no>/, role);
+  assert.match(command('git push -u origin refactor/x', 'refactor').reason, /Dalı iş akışı gönderir/);
+  assert.equal(command('git commit -m x', 'refactor'), null);
+  assert.match(command('aw retry refactor', 'orchestrator').reason, /^refactor yeniden denensin mi\?/);
 });
 
 test('a role that keeps failing is not started again', () => {

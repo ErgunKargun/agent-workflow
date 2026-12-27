@@ -99,8 +99,10 @@ test('only the refactor role can be scheduled, and only with a schedule', () => 
 });
 
 test('approvals can be added but not removed', () => {
-  assert.deepEqual(errors({ agents: { security: { approval: [] }, refactor: { approval: ['design'] } } }), []);
+  assert.deepEqual(errors({ agents: { security: { approval: [] }, analyst: { approval: ['design'] }, refactor: { approval: [] } } }), []);
   for (const role of ['designer', 'coder', 'tester']) assert.match(errors({ agents: { [role]: { approval: [] } } })[0], new RegExp(`agents\\.${role}\\.approval`));
+  // No approved item stands behind a refactoring, so there is nothing it could wait for.
+  assert.match(errors({ agents: { refactor: { approval: ['design'] } } })[0], /agents\.refactor\.approval.*boş kalmalı/);
 });
 
 test('sets one value without touching the original', () => {

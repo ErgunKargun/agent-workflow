@@ -12,7 +12,7 @@ import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
 
 /** What the merge gate asks for as well, see action.yml. */
-const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 5 };
+export const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 5 };
 
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 
@@ -45,7 +45,7 @@ export async function createWork(project, { type, title, request }) {
 }
 
 /** What everybody may know about a run. `commit` is what the role found at its start, if the files were just that. The reason of a failure can hold file names, so it stays on this computer. */
-const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, before, problem, tokens }, env) => ({
+export const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, before, problem, tokens }, env) => ({
   id, role, model, effort, startedAt, commit: before && Object.keys(before.dirty).length === 0 ? before.head : null, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
 });
 

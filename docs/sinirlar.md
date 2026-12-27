@@ -12,6 +12,7 @@ Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumla
 - Onay kartının masaüstü uygulamasında ve bulut arayüzünde gösterilmesi.
 - Production yayını.
 - Portföy PR'ının gerçek sitede açılması.
+- Zamanlanmış refactor görevinin claude.ai'de kendiliğinden çalışması.
 
 Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
 
@@ -48,6 +49,11 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Site `<hesabın>/<hesabın>.github.io` deposunda olmalı. Başka bir adresteki site desteklenmez.
 - Sitenin derlemesi ve testleri `npm` ile çalışır. `package.json` dosyası olmayan site denenmeden gönderilir ve bu yazılır.
 - Projelerin ayrı sayfası olmayan bir sitede önce o sayfanın düzeni tasarlanır. O zamana kadar yalnızca projenin kaydı güncellenir.
+
+**Refactor**
+
+- Zamanlanmış görev Claude'un bulutunda çalışır ve eklentiyi hesabından alır: [claude.ai/customize/plugins](https://claude.ai/customize/plugins). Modelini ve eforunu görevin sayfasında sen seçersin. Görev bir bulut oturumundan kurulduysa deposunu da orada sen eklersin, çünkü oturumdaki araç bunu yapamıyor.
+- Rol, kullanılmayan bir bağımlılığı kaldırabilir ama hiçbirinin sürümünü yükseltmez. Eskiyenleri raporunda yazar; yükseltme ayrı bir iştir.
 
 **Kapsam dışı**
 

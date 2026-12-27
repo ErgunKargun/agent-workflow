@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { overview } from '../scripts/agents.mjs';
-import { defaults, values } from '../scripts/config.mjs';
+import { defaults, resolve, values, withValue } from '../scripts/config.mjs';
 import { SKILLS } from '../scripts/skills.mjs';
 
 const at = (path) => new URL(`../${path}`, import.meta.url);
@@ -12,6 +12,7 @@ const read = (path) => readFileSync(at(path), 'utf8').replaceAll('\r\n', '\n');
 const files = (folder, end) => readdirSync(at(`${folder}/`), { recursive: true }).map((name) => `${folder}/${name.replaceAll('\\', '/')}`).filter((name) => name.endsWith(end));
 const pages = files('docs', '.md').filter((name) => !name.startsWith('docs/agentic-workflow/'));
 const usage = spawnSync(process.execPath, ['scripts/aw.mjs', 'help'], { cwd: at(''), encoding: 'utf8' }).stdout.trim();
+const texts = ['README.md', ...pages, ...files('roles', '.md'), ...files('skills', '.md')];
 /** The first cells of the rows below a table's head. */
 const firstCells = (text, head) => text.split('\n\n').filter((block) => block.startsWith(`| ${head} |`)).flatMap((table) => table.trim().split('\n').slice(2).map((row) => row.split(' | ')[0].slice(2)));
 const has = (page, row) => assert.ok(read(page).includes(`\n${row}`), `${page} lacks: ${row}`);
@@ -20,10 +21,19 @@ const code = (value) => (Array.isArray(value) ? value.map((v) => `\`${v}\``).joi
 test('every command the texts name exists, and the page about using it shows them all', () => {
   const known = new Set([...usage.matchAll(/^ {2}aw ([a-z]+)/gm)].map(([, command]) => command));
   assert.ok(known.has('init') && known.has('status'));
-  const texts = ['README.md', ...pages, ...files('roles', '.md'), ...files('skills', '.md')];
   assert.ok(pages.length > 5 && texts.length > 15);
   for (const file of texts) for (const [, command] of read(file).matchAll(/`aw ([a-z]+)/g)) assert.ok(known.has(command), `aw ${command} in ${file}`);
   assert.ok(read('docs/kullanim.md').includes(`\n\`\`\`text\n${usage}\n\`\`\`\n`), 'docs/kullanim.md shows other commands than aw help');
+});
+
+test('every change of a setting that the texts name is accepted', () => {
+  const changes = texts.flatMap((file) => [...read(file).matchAll(/`aw config set ([^`<]+)`/g)].map(([, change]) => [file, change]));
+  assert.ok(changes.length > 10);
+  for (const [file, change] of changes) {
+    const words = change.split(' ');
+    const project = words.reduce((all, path, i) => (i % 2 ? all : withValue(all, path, /^(true|false|\d+)$/.test(words[i + 1]) ? JSON.parse(words[i + 1]) : words[i + 1])), { version: 1 });
+    assert.deepEqual(resolve({ project, environment: 'local' }).errors, [], `${change} in ${file}`);
+  }
 });
 
 test('the page about the settings names each of them with its default', () => {

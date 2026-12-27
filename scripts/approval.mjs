@@ -9,7 +9,7 @@ import { pullOf } from './pulls.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, planOf, readWork, syncRuns } from './work.mjs';
+import { changeWork, entryOf, planOf, readWork, syncRuns } from './work.mjs';
 
 /** The text of a document in a working copy, or null when it is not there. */
 export function readDocument(root, number, name) {
@@ -77,13 +77,19 @@ export const documentCard = (kind) => ({
 /** Whether a working copy shows the default branch with a commit in it and nothing of its own. */
 const shows = (place, base, commit) => git(place.root, ['merge-base', '--is-ancestor', commit, 'HEAD']) !== null && git(place.root, ['rev-list', '--count', 'HEAD', '--not', `refs/remotes/origin/${base}`])?.trim() === '0';
 
+/** How often each role failed in a row, see `failures` in stage.mjs. */
+const failuresOf = ({ config }, runs, retried = {}) => Object.fromEntries(Object.keys(config.agents).map((role) => [role, failures(runs, role, retried[role])]));
+
 /**
- * The work item of a session as far as the start of a role depends on it.
- * @returns null when none is selected, `{ problem }` when it cannot be read, `{ portfolio, gone }` when the session updates the portfolio instead
+ * What a session works on, as far as the start of a role depends on it.
+ * @returns null when nothing is selected, `{ problem }` when the item cannot be read, `{ portfolio, gone }` or `{ refactor, current }` when the session is on one of these instead
  */
 async function selected(project, session, place) {
   const known = readSession(project, session);
-  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio };
+  // No record on GitHub counts the failures there, so the runs of this computer do.
+  const failed = (key) => failuresOf(project, readRuns(project.folder).filter((run) => run[key] === known[key]).map((run) => entryOf(run)), known.retried);
+  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio, failures: failed('portfolio') };
+  if (known?.refactor) return { refactor: known.refactor, current: currentBranch(place), failures: failed('refactor') };
   if (!known?.work) return null;
   const number = known.work;
   try {
@@ -97,7 +103,7 @@ async function selected(project, session, place) {
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
       number, open, blocked, branch, current: currentBranch(place), merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
-      failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
+      failures: failuresOf(project, runs, retried), small,
     };
   } catch (error) {
     return { problem: error.message };

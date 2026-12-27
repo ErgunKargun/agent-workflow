@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { wait } from '../scripts/flow.mjs';
 import { afterWaiting } from '../scripts/items.mjs';
 import { readProject } from '../scripts/project.mjs';
+import { readStage, readWork } from '../scripts/work.mjs';
 import { DESCRIPTION, DONE, item, land, onItem, tested } from './support.mjs';
 
 test('a pull request is opened for review only when everything is there', (t) => {
@@ -26,6 +27,8 @@ test('a pull request is opened for review only when everything is there', (t) =>
   fails('pr 12 ready', /onaylanan metin yok: \.agentic\/work\/12\/design\.md[^]*aw start 12/);
   ok('start 12');
   assert.match(work.git('show', 'HEAD:.agentic/work/12/design.md'), /yeni karar/);
+  github.change({ refuse: [{ on: 'pulls/13/ready', status: 502, times: 1 }] });
+  fails('pr 12 ready', /PR #13 incelemeye açılamadı: .*502/);
   assert.match(ok('pr 12 ready'), /PR #13 incelemeye açık/);
   const [pull] = github.read().pulls;
   assert.equal(pull.draft, false);
@@ -155,8 +158,9 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: 'Work item: #12\n' }] });
   Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH, CLAUDE_CODE_REMOTE: '' });
   const place = readProject({ dir: work.root, session: 's1', env: {} });
+  const read = async () => readStage(place, await readWork(place, 12));
   const looks = [];
-  const still = await wait(place, 12, { times: 3, pause: () => looks.push(1) });
+  const still = await wait(read, { times: 3, pause: () => looks.push(1) });
   assert.deepEqual([still.stage, still.waitsFor, looks.length], ['REVIEWING', 'github', 3]);
   assert.match(afterWaiting(12, still), /@codex review[^]*aw block 12/);
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
@@ -167,19 +171,19 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
   const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: ['check', 'security', 'acceptance'].map((name) => ({ name, status: 'completed', conclusion: 'success' })) })];
-  const ready = await wait(place, 12, { times: 2, pause: () => (sleeps.shift() ?? (() => {}))() });
+  const ready = await wait(read, { times: 2, pause: () => (sleeps.shift() ?? (() => {}))() });
   assert.deepEqual([ready.stage, ready.waitsFor, sleeps.length], ['READY_TO_MERGE', 'github', 0]);
 
   // An answer that never comes does not end the wait. News does.
   const steps = [{ refuse: [{ on: `commits/${sha}/status`, status: 502 }] }, { refuse: [], threads: [false] }];
-  const news = await wait(place, 12, { pause: () => github.change(steps.shift()) });
+  const news = await wait(read, { pause: () => github.change(steps.shift()) });
   assert.deepEqual([news.stage, news.waitsFor, steps.length], ['CHANGES_REQUESTED', 'orchestrator', 0]);
   assert.equal(afterWaiting(12, news), null);
   assert.match(ok('wait 12'), /CHANGES_REQUESTED/);
   // What does not wait for GitHub is answered at once, and a refusal ends the wait.
-  assert.equal((await wait(place, 12, { pause: () => assert.fail('it waited') })).stage, 'CHANGES_REQUESTED');
+  assert.equal((await wait(read, { pause: () => assert.fail('it waited') })).stage, 'CHANGES_REQUESTED');
   github.change({ threads: [] });
-  await assert.rejects(wait(place, 12, { pause: () => github.change({ refuse: [{ on: 'issues/12', status: 404 }] }) }), /bulunamadı/);
+  await assert.rejects(wait(read, { pause: () => github.change({ refuse: [{ on: 'issues/12', status: 404 }] }) }), /bulunamadı/);
 });
 
 test('a project that is not on GitHub is told so', (t) => {

@@ -18,6 +18,10 @@ Projede bir oturum aç ve isteğini yaz. Komut bilmen gerekmez; aşağıdaki `aw
 | "Sürüm çıkaralım" | Sürümün içindekiler, engeller ve önerilen numara | `aw release` |
 | "Portföyü güncelle" | Son sürüm için sitende bir PR açılır, onu sen birleştirirsin | `aw portfolio` |
 | "Bu sürüm portföyde görünmesin" | Güncelleme kaydı kapanır | `aw portfolio skip <neden>` |
+| "Refactor agent'ı aktif et" | Rol açılır ve sen isteyince çalışır | `aw config set agents.refactor.enabled true` |
+| "Refactor agent haftalık çalışsın" | Ayar değişir, claude.ai'de zamanlanmış görev kurulur | [Refactor](#refactor) |
+| "Refactor agent'ı durdur" | Rol kapanır, zamanlanmış görev duraklatılır | `aw config set agents.refactor.enabled false` |
+| "Şurayı sadeleştir" | Rol açıksa ayrı bir dalda ve PR'da ele alınır | `aw refactor start` |
 | "Bu iş ne kadar kullandı?" | Rollerin modeli, süresi ve token sayısı | `aw usage 12` |
 | "Hangi roller çalıştı?" | Son çalışmalar ve sonuçları | `aw runs` |
 | "Ajanları göster" | Roller, modelleri ve eforları | `aw agents` |
@@ -101,6 +105,17 @@ Sürüm bunu beklemez. Güncelleme yarıda kalırsa sürüm geçerli kalır ve p
 
 Özel bir proje, [ayarında](ayarlar.md) açıkça yazmadıkça gösterilmez.
 
+## Refactor
+
+Refactor, kodun ne yaptığını değiştirmeden onu sadeleştirmektir. Bu rol kapalı gelir ve sen açmadan hiçbir şey başlatmaz. Açıkken iki yoldan çalışır:
+
+- **Sen isteyince.** "Refactor agent'ı aktif et" rolü açar. İstediğinde tek bir konuyu ele alır.
+- **Haftalık veya aylık.** claude.ai'de bir zamanlanmış görev kurulur. Görev bulutta çalışır, bilgisayarının açık olması gerekmez ve aboneliğinin kotasını kullanır. [Görevin sayfasında](https://claude.ai/code/routines) modeli ve eforu bir kez sen seçersin, eksikse depoyu da eklersin. Model veya efor ayardakinden farklıysa rol başlamaz. Ayar da varsayılan dalda olmalı, bu yüzden "bu ayar kalıcı olsun" PR'ını birleştirmen gerekir.
+
+Her refactor kendi dalında ve kendi PR'ında durur, bir özellik işiyle karışmaz. Testler, Codex incelemesi ve denetimler aynen uygulanır. Arkasında onayladığın bir iş olmadığı için PR'ı kapı değil, sen birleştirirsin. O PR açıkken yenisi başlamaz.
+
+"Durdur" dersen rol kapanır ve görev duraklatılır. Her zamanlanmış çalışma önce varsayılan daldaki ayara bakar, rol kapalıysa hiçbir şey yapmadan biter.
+
 ## Bütün komutlar
 
 `aw`, eklentideki `scripts/aw.mjs` dosyasıdır; tam yolunu orchestrator bilir. Terminalde `node <yol>/scripts/aw.mjs` olarak çalışır.
@@ -133,17 +148,25 @@ Kullanım:
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
-  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
-  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
-  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
-  aw wait <no>                   Sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
+  aw wait <no>                   sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
   aw debt <no> <neden>           şimdi yazılamayan dokümanı kayda geçirir; kayıt açıkken sürüm çıkmaz
   aw defect <no> <başlık>        birleşen işte elle bulunan hatayı kayda geçirir; açıklamayı standart girdiden okur
   aw usage <no>                  rollerin modelini, süresini ve token sayısını gösterir
   aw block <no> [neden]          işi durdurur; neden yazılmazsa sürdürür
-  aw retry <no> <rol>            rolün deneme sayısını sıfırlar
+  aw retry [no] <rol>            rolün deneme sayısını sıfırlar; numara, portföy ve refactor çalışmasında yazılmaz
   aw done <no>                   birleşen işi kapatır; özeti standart girdiden okur
   aw cancel <no>                 işten vazgeçer; açık PR'ı da kapatır
+
+Portföy ve refactor:
+  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
+  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
+  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
+  aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
+  aw refactor start [dal] [--scheduled]
+                                 rol açıksa yeni bir dal açar, bitmemiş PR varsa onun dalına geçer; --scheduled,
+                                 ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
+  aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
+  aw refactor wait               refactor PR'ı için GitHub'ı bekler; yarım saat haber gelmezse bırakır
 ```

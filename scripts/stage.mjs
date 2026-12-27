@@ -118,6 +118,16 @@ function portfolioStep({ number, after: { release: { tag } }, portfolio }, optio
   return now(open.waitsFor, `Portföy PR'ı ${pull.url}: ${open.why}`, open.waitsFor === 'orchestrator' ? 'Kopyayı hazırla: aw portfolio. Düzeltmeyi coder yapar, sonra: aw portfolio send' : open.next);
 }
 
+/** What the open pull request of a refactoring still needs. No approved item stands behind it, so its merge is up to the user. */
+export function refactorStep(pull, options) {
+  const now = (waitsFor, why, next) => ({ waitsFor, why, next });
+  const again = 'Dalına dön: aw refactor start. Düzeltmeyi refactor rolü yapar, sonra: aw refactor pr';
+  if (pull.draft) return now('orchestrator', 'Yeni commit\'ler gönderilirken yarıda kalmış.', again);
+  const open = openReview(pull.number, pull, options);
+  if (!open) return now('user', 'İnceleme temiz, denetimler yeşil. Birleştirme sende.', 'Birleştirmek veya kapatmak kullanıcının kararı.');
+  return now(open.waitsFor, open.why, { orchestrator: again, github: 'Bekle: aw refactor wait', user: open.next }[open.waitsFor]);
+}
+
 /** What comes after the merge, up to the end of the item. */
 function afterTheMerge(facts, options) {
   const { number, pull, after: { tests, defects, debts, others, manual, release } } = facts;

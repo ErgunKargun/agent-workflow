@@ -15,7 +15,7 @@ description: Bir şey durduğunda ne yazar, ne demektir, ne yapılır.
 | ... için geçerli ... onayı yok | Belge değişmiş veya onaylanmamış. Yeni kart iste |
 | Bu kopyadaki ... onaylanan metin değil | Onaylanan metni almak için `aw resume 12`, değişikliği onaylatmak için yeni kart |
 | ... hâlâ çalışıyor görünüyor | Bitmesini bekle. Oturum kapandığı için yarıda kaldıysa `aw runs end <kimlik>` |
-| ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>` |
+| ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>`; portföy ve refactor çalışmasında numara yazılmaz |
 | ... rolünün dosyası ayarla aynı değildi ve yeniden yazıldı | Bir mesaj daha yaz; Claude Code yeni dosyayı o zaman okur |
 | Ayar geçersiz | Satırda hangi alanın neden yanlış olduğu yazar. Düzeltme PR ile gelir |
 | agent-workflow kancası çalışamadı | Nedeni aynı satırda. GitHub'a ulaşılamıyorsa bir süre sonra yeniden dene |
@@ -91,6 +91,17 @@ Sürüm bunlardan etkilenmez. Son denemenin nedeni `portfolio` etiketli kayıtta
 | npm ... geçmedi | Sitenin kendi denetimi. Nedeni altında yazar; coder düzeltir. Bir program eksikse sitenin README dosyasındaki kurulumu yap |
 | Kopyada çözülmemiş çakışma var | Site bu arada aynı yerde değişmiş. Coder çözer, sonra yeniden `aw portfolio send` |
 | Kopya hazırlandıktan sonra ... | Yeni sürüm çıkmış veya PR kapanmış. `aw portfolio` güncel kopyayı hazırlar |
+
+## Refactor
+
+| Yazan | Ne yapılır |
+|---|---|
+| refactor rolü kapalı, bu yüzden hiçbir şey başlamaz | "Refactor agent'ı aktif et" de. Zamanlanmış görev ayarı varsayılan daldan okur: ayarın PR'ını birleştir |
+| Ayarda refactor için bir zamanlama yok | Görev duruyor ama ayar değişmiş. Görevi [sayfasında](https://claude.ai/code/routines) duraklat veya "haftalık çalışsın" de |
+| Son refactor PR'ı hâlâ açık | Onu birleştir veya kapat. Sonraki çalışma yenisini başlatır |
+| ... dalında başka bir çalışmanın commit'leri var | O dala dokunulmaz. Başka bir adla başlat: `aw refactor start <dal>` |
+
+Görev çalışıyor ama rol başlamıyorsa görevin modeli veya eforu ayardakinden farklıdır. İkisini görevin sayfasında seçersin.
 
 ## İş kaydı bozulduysa
 

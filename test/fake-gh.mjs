@@ -37,7 +37,7 @@ function answer(hub, method, path, data) {
   const one = (list, number) => list.find((entry) => entry.number === Number(number)) ?? (() => { throw new Refusal(404); })();
   /** The page that is asked for. Without a number GitHub hands out the first 30. */
   const page = (list) => { const { page: at = 1, per_page: size = 30 } = data; return list.slice((at - 1) * size, at * size); };
-  const pull = (p) => ({ labels: [], merged_at: null, ...p, html_url: url('pull', p.number), base: { ref: p.base }, head: { ref: p.head, sha: p.sha ?? git(hub, 'rev-parse', `refs/heads/${p.head}`), repo: p.from === null ? null : { full_name: p.from ?? hub.repository } } });
+  const pull = (p) => ({ user: { login: hub.login }, labels: [], merged_at: null, ...p, html_url: url('pull', p.number), base: { ref: p.base }, head: { ref: p.head, sha: p.sha ?? git(hub, 'rev-parse', `refs/heads/${p.head}`), repo: p.from === null ? null : { full_name: p.from ?? hub.repository } } });
   const issue = (i) => ({ ...i, html_url: url('issues', i.number) });
   const [, number, part] = way;
   const does = (verb, pattern) => method === verb && new RegExp(`^${pattern}$`).test(way.join('/'));

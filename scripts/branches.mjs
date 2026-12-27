@@ -1,0 +1,59 @@
+/** The branches of a working copy and of GitHub: what they hold, how they are checked out and how they get there. It knows nothing of work items. */
+import { attempt, commitOf, currentBranch, git, locate } from './git.mjs';
+import { writerIn } from './policy.mjs';
+import { readRuns } from './runs.mjs';
+
+/** Some file names for a sentence. */
+export const list = (paths) => paths.slice(0, 10).join(', ') + (paths.length > 10 ? ` ve ${paths.length - 10} dosya daha` : '');
+
+/** Files that would get mixed into other work when the branch changes. The documents of work items have their own rules. */
+export function openChanges(root) {
+  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  if (status === null) throw new Error('Çalışma kopyasının durumu okunamadı.');
+  return status.split('\0').filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !path.startsWith('.agentic/work/'));
+}
+
+/** Stops when the copy holds something nobody has committed yet. Only the user knows what it is. */
+export function requireClean(root) {
+  const changed = openChanges(root);
+  if (changed.length) throw new Error(`Çalışma kopyasında commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
+}
+
+/** Stops when a role is still writing in this copy. Whatever it commits would land on the branch that comes next. */
+export function requireIdle({ root, folder, config }) {
+  const writer = writerIn(config, readRuns(folder), root, Date.now());
+  if (writer) throw new Error(`${writer.role} bu kopyada hâlâ çalışıyor görünüyor (${writer.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
+}
+
+/**
+ * What this copy and GitHub have of a branch, read just now, together with the newest default branch.
+ * @returns `isUsed` when it has commits the default branch does not have, `tip` its newest commit or null when the two have gone different ways
+ */
+export async function look({ root, defaultBranch: base }, name) {
+  if (git(root, ['check-ref-format', '--branch', name]) === null || ['master', 'main', base].includes(name)) throw new Error(`"${name}" iş dalı olamaz.`);
+  const [main, here, there] = [`refs/remotes/origin/${base}`, `refs/heads/${name}`, `refs/remotes/origin/${name}`];
+  const fetch = (branch) => attempt(root, `${branch} dalının son hâli alınamadı`, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  await fetch(base);
+  const isThere = (await attempt(root, 'GitHub\'daki dallar okunamadı', ['ls-remote', 'origin', here])) !== '';
+  if (isThere) await fetch(name);
+  const refs = [...(commitOf(root, here) ? [here] : []), ...(isThere ? [there] : [])];
+  const own = (ref) => Number(git(root, ['rev-list', '--count', ref, '--not', main]) ?? 1);
+  const newest = refs.find((ref) => refs.every((other) => git(root, ['merge-base', '--is-ancestor', other, ref]) !== null));
+  return { name, main, there, isHere: refs.includes(here), isThere, exists: refs.length > 0, isUsed: refs.some(own), tip: newest ? commitOf(root, newest) : null, own };
+}
+
+/**
+ * Checks out a branch with everything GitHub has of it. One without own commits, or whose commits are all merged, starts at the newest default branch.
+ * @param change switches the working copy with these arguments for `git switch`
+ */
+export async function checkOut(project, { name, main, there, isHere, isThere, own }, change = (args) => attempt(project.root, `${name} dalına geçilemedi`, ['switch', '--quiet', ...args])) {
+  const { root } = project;
+  if (currentBranch(locate(root)) !== name) {
+    requireIdle(project);
+    await change(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
+  }
+  if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
+  if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', main]);
+}
+
+export const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);

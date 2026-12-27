@@ -32,6 +32,13 @@ export const readSession = (place, id) => (id ? readJson(sessionFile(place, id))
 export const saveSession = (place, session) => writeJson(sessionFile(place, session.id), session);
 /** Changes some of it. A value of undefined is forgotten. */
 export const changeSession = (place, id, values) => saveSession(place, { ...readSession(place, id), ...values });
+/** What a session works on: an item, the copy of the portfolio or the branch of a refactoring. */
+export function focusOf(place, id) {
+  const { work, small, portfolio, refactor } = readSession(place, id) ?? {};
+  return { work, small, portfolio, refactor };
+}
+/** Turns a session to something else. It is never on two things, and a card belongs to what was before. */
+export const focus = (place, id, on) => changeSession(place, id, { work: undefined, small: undefined, portfolio: undefined, refactor: undefined, card: undefined, shown: undefined, ...on });
 /** The temporary settings of the session that was started last in this working copy. */
 export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agentic', 'sessions')).filter((s) => s.root === root).sort((a, b) => b.startedAt - a.startedAt)[0]?.overrides ?? {};
 

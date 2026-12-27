@@ -9,12 +9,13 @@ import { bullets, current, input, refuse, say, session, table } from './cli.mjs'
 import { runCodex } from './codex.mjs';
 import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
+import * as extras from './extras.mjs';
 import { commitDocs } from './flow.mjs';
 import { locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { checkRun, checkStart } from './policy.mjs';
-import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
+import { changeSession, focusOf, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
 import { begin, inspect, readRun, readRuns, saveRun } from './runs.mjs';
 import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
@@ -36,7 +37,10 @@ const USAGE = `Kullanım:
   aw runs end <kimlik>           yarıda kalmış bir çalışmanın kaydını kapatır
 
 İşler:
-${items.USAGE}`;
+${items.USAGE}
+
+Portföy ve refactor:
+${extras.USAGE}`;
 
 const listed = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`);
 
@@ -91,8 +95,9 @@ async function runRole(role) {
 
   const settings = config.agents[role];
   const { model, effort } = settings;
-  const { work, small, portfolio } = readSession(project, session) ?? {};
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, portfolio }), model, effort };
+  const on = focusOf(project, session);
+  const { work, portfolio } = on;
+  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on }), model, effort };
   /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
   const record = async (now) => {
     saveRun(folder, now);
@@ -182,7 +187,7 @@ const commands = {
   },
 };
 
-Object.assign(commands, items.commands);
+Object.assign(commands, items.commands, extras.commands);
 const [name, ...args] = process.argv.slice(2);
 try {
   if (Object.hasOwn(commands, name ?? '')) await commands[name](args);

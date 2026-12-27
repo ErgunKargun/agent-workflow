@@ -184,6 +184,14 @@ test('the coder writes only in the copy', (t) => {
   assert.match(runs()[0].problem, /Yetkisi dışındaki dosyalar değişti: src\/a\.js/);
   it.fails('portfolio send', /coder orada sorunla bitti/, { input: 'x' });
   work.git('checkout', '-q', 'src/a.js');
+  assert.equal(start('coder'), undefined);
+  for (const id of ['c7', 'c8']) {
+    hook('SubagentStart', { ...CODER, agent_id: id });
+    hook('StopFailure', { ...CODER, agent_id: id, error: 'x' });
+  }
+  assert.match(start('coder'), /coder bu işte üst üste 3 kez başarısız oldu.*aw retry coder$/);
+  ok('retry coder');
+  assert.equal(start('coder'), undefined);
 
   // One that ended well may be asked again, but only while the session is still on this.
   const again = { ...CODER, agent_id: 'c2' };
@@ -191,6 +199,10 @@ test('the coder writes only in the copy', (t) => {
   hook('SubagentStop', { ...again, last_assistant_message: 'x' });
   assert.equal(uses('Read', { file_path: 'x' }, again), null);
   hook('SubagentStop', { ...again, last_assistant_message: 'x' });
+  const mine = copy();
+  session({ portfolio: '/another copy' });
+  assert.match(uses('Read', { file_path: 'x' }, again).stopReason, /başka bir iş üzerinde/);
+  session({ portfolio: mine });
   ok('resume 12');
   assert.equal(session().portfolio, undefined);
   assert.match(uses('Read', { file_path: 'x' }, again).stopReason, /başka bir iş üzerinde/);

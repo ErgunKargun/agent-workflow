@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { branchName } from '../scripts/flow.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
-import { DESCRIPTION, documents, DONE, item, MAIN, onItem } from './support.mjs';
+import { DESCRIPTION, documents, DONE, item, land, MAIN, onItem } from './support.mjs';
 
 test('a request goes from the card to a draft pull request', (t) => {
   const { origin, work, github, hook, ok, fails, branch, session } = onItem(t);
@@ -30,7 +30,7 @@ test('a request goes from the card to a draft pull request', (t) => {
   fails('start 1', /iki belgenin de geçerli onayı/);
   work.put('.agentic/work/1/design.md', texts.design);
   approve('design');
-  assert.match(ok('card 1 design'), /zaten onaylı/);
+  assert.match(ok('card 1 design'), /^#1 için bu metin zaten onaylı/);
   assert.match(ok('status 1'), /DESIGN_APPROVED[^]*aw start 1/);
 
   assert.match(ok('start 1'), /feature\/REQ-1-kullanici-e-postasini-degistirebilsin dalı hazır/);
@@ -170,9 +170,49 @@ test('an item is continued where it was left, and a draft is never overwritten',
   fails('resume 12', /kapalı/);
 });
 
+test('a branch takes what GitHub has of it, and the newest default branch only while nothing of its own is on it', (t) => {
+  const { origin, work, ok, fails, branch } = onItem(t);
+  const head = () => work.git('rev-parse', 'HEAD');
+  // A session in the cloud has a branch before it has an item.
+  work.git('switch', '-qc', 'claude/session-1');
+  origin.put('src/b.js', 'new\n');
+  origin.commit('later');
+  ok('start 12 claude/session-1');
+  assert.equal(work.git('rev-parse', 'HEAD~1'), origin.git('rev-parse', 'master'));
+  origin.put('src/c.js', 'new\n');
+  origin.commit('even later');
+  const own = head();
+  ok('resume 12');
+  assert.equal(head(), own);
+
+  // Another computer goes on with it.
+  origin.git('switch', '-q', branch());
+  origin.put('src/there.js', 'new\n');
+  origin.commit('from there');
+  origin.git('switch', '-q', 'master');
+  ok('resume 12');
+  assert.equal(head(), origin.git('rev-parse', branch()));
+  work.put('src/here.js', 'new\n');
+  work.commit('from here');
+  const here = head();
+  ok('resume 12');
+  assert.equal(head(), here);
+  origin.git('switch', '-q', branch());
+  origin.put('src/there.js', 'other\n');
+  origin.commit('at the same time');
+  origin.git('switch', '-q', 'master');
+  fails('resume 12', /claude\/session-1 bu kopyada ve GitHub'da farklı ilerlemiş/);
+  assert.equal(head(), here);
+});
+
 test('documents of an item without a branch come from the record', (t) => {
   const { work, ok, branch, document, texts, github } = onItem(t, { approved: ['requirements'], design: null });
-  assert.match(ok('resume 12'), /REQUIREMENTS_APPROVED/);
+  work.put('src/a.js', 'changed\n');
+  const text = ok('resume 12');
+  assert.match(text, /REQUIREMENTS_APPROVED/);
+  // Without a branch there is none that the changes could keep from being updated.
+  assert.doesNotMatch(text, /güncellenmedi/);
+  work.git('restore', 'src/a.js');
   assert.equal(readFileSync(document('requirements'), 'utf8').trimEnd(), texts.requirements.trimEnd());
   assert.equal(existsSync(document('design')), false);
   assert.equal(branch(), 'master');
@@ -198,6 +238,33 @@ test('the unfinished role of another session stops resume', (t) => {
   running(Date.now() - 5 * 60_000, { id: 'mine' });
   saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12 }));
   ok('resume 12');
+});
+
+test('the branch never changes under a role that is still writing', (t) => {
+  const it = onItem(t);
+  const { work, github, ok, fails, branch, session } = it;
+  const running = (id, role, more) => saveRun(join(work.root, '.git', 'agentic'), { ...begin({ id, role, session: 's2', root: work.root }), ...more });
+  ok('start 12');
+  ok('pr 12', { input: DESCRIPTION });
+  const mine = branch();
+  work.git('branch', 'feature/y', 'master');
+  github.change({ issues: [...github.read().issues, item(14, { ...documents(14), approved: ['requirements', 'design'], record: { branch: 'feature/y' } })] });
+  running('a1', 'coder');
+  fails('resume 14', /coder bu kopyada hâlâ çalışıyor görünüyor \(a1\), bu yüzden dal değişmez.*aw runs end a1/);
+  assert.deepEqual([branch(), session().work], [mine, 12]);
+  // Its own branch can be looked at again, and a merged item shows the default branch.
+  ok('resume 12');
+  land(it, 13);
+  fails('resume 12', /\(a1\), bu yüzden dal değişmez/);
+  assert.equal(branch(), mine);
+  ok('runs end a1');
+  // A role that only reads disturbs nobody, and neither does one in another copy.
+  running('a2', 'security');
+  running('a3', 'coder', { root: '/elsewhere' });
+  ok('resume 14');
+  assert.equal(branch(), 'feature/y');
+  ok('resume 12');
+  assert.equal(branch(), '');
 });
 
 test('a session works on one item at a time', (t) => {

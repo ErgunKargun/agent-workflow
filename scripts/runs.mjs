@@ -15,10 +15,17 @@ export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
  * @param work the number of the work item it belongs to
  * @param small whether that item is a small job
  * @param portfolio the copy of the portfolio it works in instead of an item
+ * @param refactor the branch of the refactoring it works on instead of an item
  */
-export const begin = ({ id, role, session, root, work = null, small = false, portfolio = null }) => ({
-  id, role, session, root, work, small, portfolio, startedAt: Date.now(), endedAt: null, earlier: 0, model: null, effort: null, tokens: null, before: snapshot(root), corrections: 0, problem: null, told: false,
+export const begin = ({ id, role, session, root, work = null, small = false, portfolio = null, refactor = null }) => ({
+  id, role, session, root, work, small, portfolio, refactor, startedAt: Date.now(), endedAt: null, earlier: 0, model: null, effort: null, tokens: null, before: snapshot(root), corrections: 0, problem: null, told: false,
 });
+
+/** Why what a run has left may not be sent yet, or null. */
+export const unfinished = (run) => (!run ? 'henüz çalışmadı' : !run.endedAt ? 'hâlâ çalışıyor' : run.problem ? `sorunla bitti: ${run.problem}` : null);
+
+/** The run that was started last among those that `belongs` picks. */
+export const lastRun = (folder, belongs) => readRuns(folder).filter(belongs).sort((a, b) => a.startedAt - b.startedAt).at(-1);
 
 /** A role that had finished and goes on. Its time and its files are judged from here; `earlier` keeps the time it already used. */
 export const goOn = (run) => ({ ...begin(run), earlier: run.earlier + run.endedAt - run.startedAt, tokens: run.tokens });

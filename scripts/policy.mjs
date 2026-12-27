@@ -17,20 +17,29 @@ const RECORD = 'agent-workflow:state';
 const writes = (config, role) => role !== 'orchestrator' && config.agents?.[role]?.write?.length > 0;
 
 /** The writing role that works in a working copy. A run whose session died stops counting when its time is over. */
-const writerIn = (config, runs, root, now) => runs
+export const writerIn = (config, runs, root, now) => runs
   .filter((run) => run.root === root && !run.endedAt && writes(config, run.role) && now - run.startedAt <= config.agents[run.role].timeoutMinutes * MINUTE)
   .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
 
-/** Why the work item a session is on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
+/** Why a role that keeps failing waits for the user, or null. */
+const exhausted = (role, retries, { number, failures }) => (failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number ? `${number} ` : ''}${role}` : null);
+
+/** Why what a session works on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
 function workProblem({ approval, retries, write }, role, work) {
+  // Nobody has approved a refactoring, so it stays on a branch of its own and never gets into the work of an item.
+  if (role === 'refactor') {
+    if (!work?.refactor) return 'refactor yalnızca kendi dalında çalışır. Önce: aw refactor start';
+    return work.current === work.refactor ? exhausted(role, retries, work) : `Refactor dalı ${work.refactor}, bu kopyada ${work.current ?? 'hiçbir dal'} açık: aw refactor start`;
+  }
   // The analyst writes the text that gets approved, so it needs an open item but no approval.
   if (approval.length === 0 && role !== 'analyst') return null;
   if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
   if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
+  if (work.refactor) return 'Bu oturum refactor çalışmasında, orada yalnızca refactor rolü çalışır. Bir işe dönmek için: aw resume <no>';
   if (work.portfolio && role !== 'coder') return 'Bu oturum portföyü güncelliyor, orada yalnızca coder çalışır. Bir işe dönmek için: aw resume <no>';
   // What it writes there is about a release whose documents were approved, and the user merges it.
-  if (work.portfolio) return work.gone ? 'Portföyün kopyası artık yok. Yeniden hazırla: aw portfolio' : null;
-  const { number, open, blocked, approvals, differs, branch, current, merged, shown, failures } = work;
+  if (work.portfolio) return work.gone ? 'Portföyün kopyası artık yok. Yeniden hazırla: aw portfolio' : exhausted(role, retries, work);
+  const { number, open, blocked, approvals, differs, branch, current, merged, shown } = work;
   if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
   if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
   const missing = approval.filter((name) => !approvals[name]);
@@ -41,12 +50,12 @@ function workProblem({ approval, retries, write }, role, work) {
   // The approvals were for what is merged now. That can still be looked at, but nobody writes for the item any more, not even its documents.
   if (merged && write.length) return `#${number} birleşti, onayı yeni bir değişikliği kapsamaz. Birleşen işteki hata veya eksik doküman için: aw fix ${number} <kayıt>. Yeni istek için: aw new <başlık>`;
   if (approval.includes('design') && current !== branch && !shown) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
-  return failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number} ${role}` : null;
+  return exhausted(role, retries, work);
 }
 
 /**
  * Whether a role may start, whichever program runs it.
- * @param work the work item the session is on
+ * @param work what the session works on
  * @param runs roles that were started, with id, role, root, startedAt and endedAt
  */
 export function checkStart({ config, errors, role, runs, root, now, work }) {
@@ -146,6 +155,7 @@ function gitProblem(args, { role, config, branch, defaultBranch, portfolio }) {
   const [verb, ...rest] = args.slice(i);
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
   if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `${portfolio ? 'Kopyayı' : 'Sayfaları'} iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.`;
+  if (verb === 'push' && role === 'refactor') return 'Dalı iş akışı gönderir. Commit et ve raporunu yaz.';
   if (verb !== 'push') return null;
   const { flags, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
@@ -209,11 +219,11 @@ function ownScript([name, ...args]) {
 }
 
 /** Commands that change something. Everybody may look. */
-const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'block', 'retry', 'done', 'cancel'];
+const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'refactor', 'block', 'retry', 'done', 'cancel'];
 /** Commands the user decides about, with the question they get. */
 const QUESTIONS = {
   cancel: (number) => `#${number} işi iptal edilsin mi? Issue ve açık PR'ı kapanır.`,
-  retry: (number, role) => `#${number} işinde ${role} yeniden denensin mi? Deneme sınırı dolmuştu.`,
+  retry: (number, role) => `${role ? `#${number} işinde ${role}` : number} yeniden denensin mi? Deneme sınırı dolmuştu.`,
 };
 
 /** What a package runner starts: "npx --yes mint@4 dev" is the command "mint dev". */
@@ -230,7 +240,8 @@ function problem(argv, context) {
   if (name === 'git') return deny(gitProblem(args, context));
   if (name === 'gh') {
     const refused = ghProblem(args);
-    return refused === null && args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : deny(refused);
+    if (refused !== null) return deny(refused);
+    return args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : null;
   }
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
   if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Mintlify aracının yalnızca denetleyen ve önizleyen komutları serbest. Hesabı ve yayını kullanıcı yönetir.');

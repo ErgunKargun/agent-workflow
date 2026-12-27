@@ -78,7 +78,7 @@ Kalıcı olan her şey GitHub'da olduğu için yarıda kalan iş başka bir bilg
 | `defaults.json`, `skills.json` | Varsayılan ayarlar ve beceri kaydı |
 | `gate.mjs`, `decide.mjs`, `action.yml` | Birleştirme kapısı |
 | `actions/` | Kabul kriterleri, güvenlik, birleştirme sonrası ve sürüm |
-| `skills/` | Kurulum, PR döngüsü ve sürümün adımları |
+| `skills/` | Kurulum, PR döngüsü, sürüm ve refactor'ün adımları |
 | `templates/` | Projeye kopyalanan dosyalar |
 | `test/` | Testler. Yeni her koşulun testi vardır |
 

@@ -59,6 +59,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 | "Sürüm çıkaralım" | `aw release` |
 | "Portföyü güncelle" | `aw portfolio` |
 | "Bu sürüm portföyde görünmesin" | `aw portfolio skip <reason>` |
+| "Refactor agent'ı aktif et", "haftalık çalışsın", "durdur" | the skill `agent-workflow:refactor` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
 | "Hangi roller çalıştı?" | `aw runs` |
 | "Ajanları, becerileri göster" | `aw agents`, `aw skills` |

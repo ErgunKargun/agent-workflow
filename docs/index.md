@@ -32,6 +32,7 @@ Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer pr
 | Sürüm | Kart. Numarayı sen seçersin |
 | Production yayını | GitHub'daki çalışma sayfasında, ayrıca |
 | Portföy sitesi | Oradaki PR'ı sen birleştirirsin |
+| Refactor | Rol, sen açana kadar kapalıdır. PR'ını sen birleştirirsin |
 | Rollerin modeli ve eforu | Ayar. Sistem senin yerine başka model seçmez |
 
 ## Buradan sonra
