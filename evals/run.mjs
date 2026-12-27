@@ -35,16 +35,17 @@ async function work(t, role, config) {
   const { task, prepare, grade } = CASES[role];
   const start = prepare(copy);
   const { provider, model, effort, timeoutMinutes, maxTurns, write } = config.agents[role];
-  const given = { model, effort, cwd: root, timeoutMs: timeoutMinutes * 60_000 };
+  const given = { model, effort, cwd: root };
+  const timeoutMs = timeoutMinutes * 60_000;
   let answer;
   if (provider === 'openai') {
-    answer = await runCodex({ ...given, prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, writes: write.length > 0 });
+    answer = await runCodex({ ...given, deadline: Date.now() + timeoutMs, prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, writes: write.length > 0 });
     // As in `aw run`: its sandbox keeps the role from committing.
     const files = copy.git('ls-files', '--modified', '--others', '--exclude-standard').split('\n').filter(Boolean);
     if (!answer.problem && files.length && role !== 'documentation') await commitFiles(root, files, commitMessage(answer.text) ?? `chore: ${role} for #12`);
   } else {
     writeAgents(root, join(root, '.git', 'info', 'exclude'), config);
-    answer = await runClaude({ ...given, prompt: task, aside: '.git', env, args: ['--agent', role, '--permission-mode', 'auto', '--setting-sources', 'project', '--strict-mcp-config', '--max-turns', String(maxTurns)] });
+    answer = await runClaude({ ...given, timeoutMs, prompt: task, aside: '.git', env, args: ['--agent', role, '--permission-mode', 'auto', '--setting-sources', 'project', '--strict-mcp-config', '--max-turns', String(maxTurns)] });
   }
   copy.put(REPORT, answer.text);
   return { ...answer, checks: answer.problem ? [] : await grade({ work: copy, start, report: answer.text, config }) };
