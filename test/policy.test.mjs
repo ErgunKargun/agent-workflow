@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
-import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, writtenFiles } from '../scripts/policy.mjs';
+import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, writtenFiles } from '../scripts/policy.mjs';
 
 const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
@@ -56,14 +56,23 @@ test('a role waits for its approvals, and an unreadable approval is none', () =>
   assert.equal(spawn({ approvals: null }), null);
 });
 
+/** A run as its record has it, with what the settings allow it. */
+const working = (run, from = config) => ({ root: '/p', ...run, ...limitsOf(from, run) });
+
 test('one writing role at a time in one working copy', () => {
-  const run = { id: 'a1', role: 'coder', root: '/p', startedAt: 0 };
+  const run = working({ id: 'a1', role: 'coder', startedAt: 0 });
   const start = (role, runs, now = 0) => spawn({ call: { subagent_type: role }, runs, now });
   assert.match(start('tester', [run]).reason, /coder.*a1/s);
   assert.equal(start('security', [run]), null);
   assert.equal(start('tester', [{ ...run, root: '/other' }]), null);
   assert.equal(start('tester', [{ ...run, endedAt: 1 }]), null);
-  assert.equal(start('tester', [{ ...run, role: 'security' }]), null);
+  assert.equal(start('tester', [working({ id: 'a1', role: 'security', startedAt: 0 })]), null);
+  // The settings it was started with count, whatever the ones of this session say.
+  const other = settings(['agents.coder.write', []], ['agents.coder.timeoutMinutes', 5]).config;
+  assert.equal(start('tester', [working({ id: 'a1', role: 'coder', startedAt: 0 }, other)]), null);
+  assert.match(spawn({ config: other, call: { subagent_type: 'tester' }, runs: [run], now: 30 * MINUTE }).reason, /coder.*a1/s);
+  // A record that does not say what its role may do is no proof that it only reads or is over.
+  for (const limits of [{}, { until: null }]) assert.match(start('tester', [{ id: 'a1', role: 'security', root: '/p', startedAt: 0, ...limits }], 61 * MINUTE).reason, /security.*a1/s);
   // A session that ended abruptly leaves its run open; it stops counting when its time is over.
   assert.equal(start('tester', [run], 61 * MINUTE), null);
 });
@@ -95,26 +104,32 @@ test('a running role must keep the configured model, effort and time', () => {
 });
 
 test('of two writing roles that started together only the first goes on', () => {
-  const first = { id: 'a', role: 'coder', root: '/p', startedAt: 5 };
-  const second = { id: 'b', role: 'tester', root: '/p', startedAt: 5 };
+  const first = working({ id: 'a', role: 'coder', startedAt: 5 });
+  const second = working({ id: 'b', role: 'tester', startedAt: 5 });
   const check = (run, runs, effort) => checkRun({ config, errors: [], run, runs, model: 'claude-opus-5-6', effort, now: 6 });
   assert.equal(check(first, [second, first], 'high'), null);
   assert.match(check(second, [second, first], 'max'), /coder.*daha önce/);
   assert.equal(check(second, [second, { ...first, endedAt: 6 }], 'max'), null);
   assert.equal(check(second, [second, { ...first, root: '/q' }], 'max'), null);
-  const reader = { ...second, role: 'security' };
+  const reader = working({ id: 'b', role: 'security', startedAt: 5 });
   assert.equal(check(reader, [reader, first], 'max'), null);
 });
 
 test('files changed during a run are judged by everybody who worked then', () => {
-  const run = { id: 's', role: 'security', root: '/p', startedAt: 10 };
+  const run = working({ id: 's', role: 'security', startedAt: 10 });
+  const coder = (more, from) => ({ ...working({ id: 'c', role: 'coder', startedAt: 0 }, from), ...more });
   const paths = ['src/a.js', '.github/ci.yml', '.agentic/work/1/design.md'];
   const check = (...others) => checkChanges({ config, run, runs: [run, ...others], paths });
   assert.deepEqual(check(), ['src/a.js', '.github/ci.yml']);
-  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0, endedAt: 20 }), ['.github/ci.yml']);
-  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0 }), ['.github/ci.yml']);
-  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/p', startedAt: 0, endedAt: 9 }), ['src/a.js', '.github/ci.yml']);
-  assert.deepEqual(check({ id: 'c', role: 'coder', root: '/q', startedAt: 0 }), ['src/a.js', '.github/ci.yml']);
+  assert.deepEqual(check(coder({ endedAt: 20 })), ['.github/ci.yml']);
+  assert.deepEqual(check(coder()), ['.github/ci.yml']);
+  assert.deepEqual(check(coder({ endedAt: 9 })), ['src/a.js', '.github/ci.yml']);
+  assert.deepEqual(check(coder({ root: '/q' })), ['src/a.js', '.github/ci.yml']);
+  // Each with the settings of its own session. Nobody may ever write the settings themselves.
+  assert.deepEqual(check(coder({}, settings(['agents.coder.write', ['.github/**']]).config)), ['src/a.js']);
+  assert.deepEqual(check(coder({ write: undefined })), ['src/a.js', '.github/ci.yml']);
+  const everything = settings(['agents.coder.write', ['**']], ['agents.orchestrator.write', ['**']]).config;
+  assert.deepEqual(checkChanges({ config: everything, run, runs: [run, coder({}, everything)], paths: [...paths, '.agentic/config.json', '.git/config'] }), ['.agentic/config.json', '.git/config']);
 });
 
 test('each role writes only its own files, and nobody the settings or git data', () => {
@@ -133,12 +148,12 @@ test('each role writes only its own files, and nobody the settings or git data',
   assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
 });
 
-const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', defaultBranch: 'master', ...change });
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', byName: true, defaultBranch: 'master', ...change });
 
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
     'git push origin master', 'git push origin HEAD:master', 'git push origin x:refs/heads/master', 'git push origin +x', 'git push -f origin x', 'git push -uf origin x',
-    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0',
+    'git push --force-with-lease origin x', 'git push origin :x', 'git push --delete origin x', 'git push --mirror', 'git push --all', 'git push --tags', 'git push origin refs/tags/v1', 'git push origin v1.2.0', 'git push origin v1', 'git push origin tag nightly', 'git push origin HEAD:tags/nightly', 'git push origin HEAD:heads/master',
     'git push origin $BRANCH', 'git push origin "$(git branch --show-current):x$(y)"', 'git -C /p -c a.b=c push origin master', 'npm test && git push origin master', "bash -c 'git push origin master'",
     'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
     'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b',
@@ -156,10 +171,30 @@ test('a plain push depends on the branch that is checked out', () => {
   for (const branch of ['master', 'main', null]) for (const text of ['git push', 'git push -u origin HEAD', 'git push origin @']) assert.equal(command(text, 'coder', { branch })?.decision, 'deny', `${text} on ${branch}`);
   // Another branch or repository may be checked out by the time the push runs.
   for (const text of ['git checkout master && git push', 'git switch - ; git push', 'cd ../other && git push', 'git -C ../other push', 'git --git-dir=../o/.git push origin HEAD']) assert.equal(command(text)?.decision, 'deny', text);
-  assert.equal(command('cd /p && git push -u origin feature/x'), null);
   assert.equal(command('git push && git checkout master'), null);
   assert.equal(command('git push origin main')?.decision, 'deny');
   assert.equal(command('git push origin trunk', 'coder', { defaultBranch: 'trunk' })?.decision, 'deny');
+});
+
+test('a push that leaves its target to the settings of Git needs settings that are known and harmless', () => {
+  const vague = ['git push', 'git push origin', 'git push -u origin HEAD', 'git push -u origin feature/x'];
+  const exact = 'git push -u origin HEAD:refs/heads/feature/x';
+  for (const text of vague) {
+    assert.equal(command(text), null, text);
+    assert.match(command(text, 'coder', { byName: false }).reason, /HEAD:refs\/heads\/<dal>/, text);
+  }
+  assert.equal(command(exact, 'coder', { byName: false, branch: null }), null);
+  // The settings of another folder are not known, and those that the text itself changes are not either.
+  const first = ['cd /p && ', 'git config push.default upstream && ', 'git remote add --mirror=push x y; ', 'GIT_CONFIG_GLOBAL=/tmp/x ', 'export GIT_DIR=../o/.git; '];
+  for (const start of first) {
+    for (const text of vague) assert.equal(command(start + text)?.decision, 'deny', start + text);
+    assert.equal(command(start + exact), null, start);
+  }
+  for (const option of ['-C ../o', '-c push.default=upstream', '--git-dir=../o/.git', '--config-env=push.default=X', '--config-env push.default=X', '--namespace x']) {
+    assert.equal(command(`git ${option} push origin feature/x`)?.decision, 'deny', option);
+    assert.equal(command(`git ${option} push origin HEAD:refs/heads/feature/x`), null, option);
+    assert.equal(command(`git ${option} push origin HEAD:refs/heads/master`)?.decision, 'deny', option);
+  }
 });
 
 test('everyday commands stay allowed', () => {

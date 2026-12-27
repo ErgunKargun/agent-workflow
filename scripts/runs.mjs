@@ -1,7 +1,7 @@
 /** The record of every role that worked in this repository, whichever program ran it. */
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
-import { checkChanges } from './policy.mjs';
+import { checkChanges, limitsOf } from './policy.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -9,10 +9,11 @@ export const readRun = (folder, id) => readJson(file(folder, id));
 export const readRuns = (folder) => readFolder(join(folder, 'runs'));
 export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 
-/** A role that starts now, together with the state of the files it finds. */
-export const begin = ({ id, role, session, root }) => ({
-  id, role, session, root, startedAt: Date.now(), endedAt: null, model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false,
-});
+/** A role that starts now, together with what the settings allow it and the state of the files it finds. */
+export function begin({ id, role, session, root, config }) {
+  const startedAt = Date.now();
+  return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false };
+}
 
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 

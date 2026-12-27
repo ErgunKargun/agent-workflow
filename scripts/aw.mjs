@@ -85,7 +85,7 @@ async function runRole(role) {
 
   const settings = config.agents[role];
   const { model, effort } = settings;
-  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root }), model, effort };
+  const run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, config }), model, effort };
   saveRun(folder, run);
   const stopped = () => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' });
   process.once('exit', stopped);

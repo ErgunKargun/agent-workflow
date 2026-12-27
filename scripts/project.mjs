@@ -21,16 +21,17 @@ function parse(text) {
 
 /**
  * Reads the settings that count: those on the default branch, so that nobody loosens a rule in a working copy.
- * Only a project without "origin" uses the file on disk.
+ * Only a project that never had an "origin" uses the file on disk.
+ * @param old what was read last. A project that was known stays one until the default branch shows that its settings are gone
  */
-function readSettings({ root }, { online, known }) {
+function readSettings({ root }, { online, old }) {
   const onDisk = existsSync(join(root, SETTINGS));
-  const main = defaultBranch(root, { online, known });
+  const main = defaultBranch(root, { online, known: old?.branch ?? undefined }) ?? (old?.branch ? { branch: old.branch, commit: null } : null);
   if (!main) return onDisk ? { source: 'çalışma kopyası', project: parse(readFileSync(join(root, SETTINGS), 'utf8')) } : {};
   const text = main.commit ? fileAt(root, main.commit, SETTINGS) : null;
   const name = `origin/${main.branch ?? '?'}`;
   if (typeof text === 'string') return { branch: main.branch, commit: main.commit, source: `${name} (${main.commit.slice(0, 7)})`, project: parse(text) };
-  if (!onDisk) return {};
+  if (text === null ? !onDisk && !old?.source : !onDisk) return {};
   if (text === undefined) return { notice: `Bu depodaki ${SETTINGS} henüz ${name} dalında değil. Ajan sistemi, onu ekleyen PR birleşince açılır.` };
   return { branch: main.branch, source: name, project: null, problem: 'GitHub\'daki varsayılan dal okunamadı, bu yüzden geçerli ayar bilinmiyor. `git fetch origin` çalışıyor mu?' };
 }
@@ -63,7 +64,7 @@ export function readProject({ dir, session, env = process.env, online = false })
   const place = locate(dir);
   if (!place) return null;
   const old = readJson(stateFile(place));
-  const { notice, ...state } = readSettings(place, { online, known: old?.branch ?? undefined });
+  const { notice, ...state } = readSettings(place, { online, old });
   if (state.source) {
     if (JSON.stringify(old) !== JSON.stringify(state)) writeJson(stateFile(place), state);
     return assemble(place, state, { env, session });

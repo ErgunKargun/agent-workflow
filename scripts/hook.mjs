@@ -5,8 +5,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { ROLES, values } from './config.mjs';
-import { currentBranch, locate } from './git.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, writtenFiles } from './policy.mjs';
+import { currentBranch, locate, pushesByName } from './git.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, inspect, news, readRun, readRuns, saveRun } from './runs.mjs';
 
@@ -58,7 +58,7 @@ function workplace(project, input) {
   return place?.common === project.common ? place : project;
 }
 
-const newRun = (input, place) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: place.root });
+const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, config: project.config });
 
 /** Sends a role back to put its files in order, at most twice; after that its result is unusable. */
 function review(project, run) {
@@ -138,9 +138,9 @@ const handlers = {
     }
 
     if (agent && isRole(role)) {
-      const known = readRun(folder, agent) ?? newRun(input, place);
+      const known = readRun(folder, agent) ?? newRun(project, input);
       // Another hook may keep a role going after its end was noted.
-      const run = { ...known, ...used, ...(known.endedAt && { endedAt: null, problem: null, told: false }) };
+      const run = { ...known, ...used, ...limitsOf(config, known), ...(known.endedAt && { endedAt: null, problem: null, told: false }) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
         const wrong = checkModel({ config, role, ...used });
@@ -160,7 +160,8 @@ const handlers = {
       const reason = checkFile(project, input, role, file);
       if (reason) return deny(reason);
     }
-    const decision = SHELL_TOOLS.includes(tool) ? checkCommand({ config, role, text: call.command ?? '', branch: currentBranch(place), defaultBranch: project.defaultBranch }) : null;
+    const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), byName: /\bpush\b/.test(text) && pushesByName(place.root), defaultBranch: project.defaultBranch });
     if (decision) return decide(decision);
     const refused = checkTool(tool, call);
     if (refused) return deny(refused);
@@ -169,7 +170,7 @@ const handlers = {
 
   SubagentStart(input) {
     const project = isRole(input.agent_type) ? openProject(home(input)) : null;
-    if (project) saveRun(project.folder, newRun(input, workplace(project, input)));
+    if (project) saveRun(project.folder, newRun(project, input));
     return null;
   },
 
