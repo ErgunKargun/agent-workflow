@@ -16,6 +16,21 @@ export function begin({ id, role, session, root, config }) {
   return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false };
 }
 
+/** Notes a command that a role has running in the background. Each has its own file, because a role can use several tools at once. */
+export const saveTask = (folder, { id, agent, task = null }) => writeJson(join(folder, 'tasks', `${id.replace(/[^\w-]/g, '_')}.json`), { id, agent, task });
+
+/**
+ * The commands of a role that may still run.
+ * @param tasks all running tasks of the session as Claude Code names them, if it does. A command that nobody can look up there counts as running
+ */
+export function openTasks(folder, agent, tasks) {
+  const listed = Array.isArray(tasks) ? tasks : null;
+  return readFolder(join(folder, 'tasks')).filter((own) => own.agent === agent).flatMap(({ task }) => {
+    const found = listed?.find(({ id }) => id === task);
+    return found ? [`\`${found.command ?? found.description}\` (${task})`] : listed && task ? [] : [task ?? 'adı bilinmiyor'];
+  });
+}
+
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 
 /**

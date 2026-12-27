@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, leavesRunning, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, inspect, keepWatching, news, readRun, readRuns, saveCommand, saveRun, settle, watch } from './runs.mjs';
+import { begin, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, watch } from './runs.mjs';
+import { leavesRunning } from './shell.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -60,11 +61,18 @@ function workplace(project, input) {
 
 const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, config: project.config });
 
-/** Sends a role back to put its files in order, at most twice; after that its result is unusable. */
-function review(project, run) {
+/**
+ * Sends a role back to put its files and commands in order, at most twice; after that its result is unusable.
+ * @param open its commands that still run and could change files after this look
+ */
+function review(project, run, open = []) {
   const { problem, files } = inspect(project, run);
-  if (!files || run.corrections >= 2) return { problem };
-  return { again: `Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.` };
+  const again = [
+    ...(files ? [`Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.`] : []),
+    ...(open.length ? [`Arka planda başlattığın komut sürüyor: ${open.join(', ')}. Bitmesini bekle veya TaskStop ile durdur, sonra raporunu yeniden ver.`] : []),
+  ];
+  if (again.length && run.corrections < 2) return { again: again.join('\n') };
+  return { problem: [problem, ...(open.length ? [`Rol, arka plandaki komutu sürerken bitti: ${open.join(', ')}. Dosyalar kontrolden sonra değişmiş olabilir.`] : [])].filter(Boolean).join(' ') || null };
 }
 
 /** What the main session needs to know at its start. */
@@ -185,7 +193,7 @@ const handlers = {
     if (!run) return null;
     const used = { model: input.model ?? run.model, effort: input.effort?.level ?? run.effort };
     const wrong = run.problem ?? checkModel({ config: project.config, role: run.role, ...used });
-    const { again, problem } = wrong ? { problem: wrong } : review(project, run);
+    const { again, problem } = wrong ? { problem: wrong } : review(project, run, openTasks(project.folder, run.id, input.background_tasks));
     if (again) {
       saveRun(project.folder, { ...run, ...used, corrections: run.corrections + 1 });
       return { decision: 'block', reason: again };
@@ -208,7 +216,12 @@ const handlers = {
     const { status, agentId, backgroundTaskId, taskId = backgroundTaskId } = input.tool_response ?? {};
     if (SHELL_TOOLS.includes(input.tool_name)) {
       const { command = '', run_in_background: aside } = input.tool_input ?? {};
-      const open = Boolean(taskId || aside || input.tool_name === 'Monitor' || leavesRunning(command));
+      const listed = Boolean(taskId || aside || input.tool_name === 'Monitor');
+      if (input.agent_id && isRole(input.agent_type)) {
+        if (listed) saveTask(project.folder, { id: input.tool_use_id, agent: input.agent_id, task: taskId });
+        return null;
+      }
+      const open = listed || leavesRunning(command);
       if (open) keepWatching(project, input.tool_use_id, taskId);
       const files = settle(project, ({ id }) => id === input.tool_use_id, () => !open);
       // A helper only reads. The main session has to know as well when it did not.
@@ -217,7 +230,7 @@ const handlers = {
     }
     const run = agentId && readRun(project.folder, agentId);
     // A role that was stopped by a hook or by an error may never have reached its own end.
-    if (run && status === 'completed' && !run.endedAt) saveRun(project.folder, { ...run, endedAt: Date.now() });
+    if (run && status === 'completed' && !run.endedAt) saveRun(project.folder, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
     const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
     return say('PostToolUse', [news(project, input.session_id), files].filter(Boolean).join('\n'));
   },

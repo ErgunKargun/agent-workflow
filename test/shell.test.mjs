@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commands } from '../scripts/shell.mjs';
+import { commands, leavesRunning } from '../scripts/shell.mjs';
 
 const argv = (text) => commands(text)?.map((c) => c.argv.join(' ')) ?? null;
 
@@ -60,6 +60,20 @@ test('text that only mentions a command is no command', () => {
     'echo "\\$(git push) \\`gh pr merge 1\\`"',
     'cat <<EOF\n\\$(git push)\nEOF',
   ]) assert.equal(argv(text).some((c) => /^(git push|gh )/.test(c)), false, text);
+});
+
+test('knows when a text leaves a program running', () => {
+  for (const text of [
+    'node a.js &', 'node a.js & wait', 'nohup node a.js > log 2>&1 &', '(node a.js; node b.js) &', '(node a.js "x" & echo $!)', 'for f in *; do node $f & done', '{ node a.js; } &',
+    'bash -c "node a.js &"', "su me -c 'node a.js &'", 'x=$(node a.js &)', 'echo "$(node a.js &)"', 'bash <<E\nnode a.js &\nE', 'echo "Tom & Jerry" && node a.js &',
+    'setsid node a.js', 'timeout 5 setsid -f node a.js', 'tmux new -d "node a.js"', 'Start-Process node a.js', 'Start-Job { node a.js }',
+    "node a.js 'open &", "setsid node a.js 'open", // Not knowing means that it may.
+  ]) assert.equal(leavesRunning(text), true, text);
+  for (const text of [
+    'node a.js && node b.js 2>&1', 'node a.js &> log', 'node a.js &>> log', 'node a.js >& log', 'node a.js >&2', 'node a.js |& tee log', 'node a.js <&3',
+    'node a.js "x & y"', "node a.js '&'", 'echo a\\&b', 'node a.js # x & y', "cat > a.txt <<'E'\nTom & Jerry\nE", 'git commit -F - <<E\na & b\nE',
+    'node a.js; & node b.js', "node a.js 'open", '& "C:\\a b\\c.exe" x', 'grep setsid a.txt', 'npm run start-process', '',
+  ]) assert.equal(leavesRunning(text), false, text);
 });
 
 test('marks what it cannot know', () => {
