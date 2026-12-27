@@ -89,7 +89,7 @@ test('what needs work comes before what only takes time', () => {
 
 test('a merge that the gate leaves to the user says so', () => {
   assert.match(at({}, { files: ['.github/workflows/ci.yml'] }).why, /\.github\/workflows\/ci\.yml/);
-  for (const pull of [{ files: ['AGENTS.md'] }, { labels: ['hold'] }, { sameRepository: false }]) assert.deepEqual([at({}, pull).stage, at({}, pull).waitsFor], ['READY_TO_MERGE', 'user']);
+  for (const pull of [{ files: ['AGENTS.md'] }, { isCut: true }, { labels: ['hold'] }, { sameRepository: false }]) assert.deepEqual([at({}, pull).stage, at({}, pull).waitsFor], ['READY_TO_MERGE', 'user']);
   const rounds = ['1', '2', '3', '4', '5'].map((digit) => ({ author: BOT, commit: digit.repeat(40), body: 'Findings' }));
   assert.equal(at({}, { notes: rounds, unresolvedThreads: 1 }).waitsFor, 'user');
   assert.equal(at({}, { notes: rounds }).waitsFor, 'user');

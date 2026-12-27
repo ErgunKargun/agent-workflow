@@ -130,8 +130,8 @@ async function readPull(project, number, { branch, fixes }) {
   if (state !== 'open' || draft) return known;
   const place = placeOf(project);
   const { path, options } = place;
-  const [checks, { statuses }, comments, reviews, files, unresolvedThreads, requirements, design] = await together([
-    checksOf(place, sha), api('GET', `${path}/commits/${sha}/status`, {}, options), all(`${path}/issues/${id}/comments`, {}, options),
+  const [checks, statuses, comments, reviews, files, unresolvedThreads, requirements, design] = await together([
+    checksOf(place, sha), all(`${path}/commits/${sha}/status`, {}, { pick: (page) => page.statuses, ...options }), all(`${path}/issues/${id}/comments`, {}, options),
     all(`${path}/pulls/${id}/reviews`, {}, options), all(`${path}/pulls/${id}/files`, {}, options), openThreads(place, id, project.environment),
     ...['requirements', 'design'].map((name) => fileOn(hubOf(project), pathOf(number, name), sha)),
   ]);

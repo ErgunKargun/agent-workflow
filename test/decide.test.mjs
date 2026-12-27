@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, reviewedCommit } from '../decide.mjs';
+import { decide, describe, reviewedCommit } from '../decide.mjs';
 import { approve, EMPTY } from '../scripts/record.mjs';
 import { documents } from './support.mjs';
 
@@ -68,6 +68,16 @@ test('asks a person about changes to its own rules', () => {
   const rules = ['.github/workflows/ci.yml', 'AGENTS.md', 'web/AGENTS.md', 'CLAUDE.md', 'LICENSE', '.claude/settings.json', 'web/.claude/skills/x/SKILL.md', '.Claude/settings.json', '.agentic/config.json', '.gitleaks.toml', '.gitleaksignore', 'web/osv-scanner.toml'];
   for (const file of rules) assert.equal(action({ files: ['src/a.ts', file] }), 'ask', file);
   for (const file of ['.agentic/work/12/design.md', 'src/claude/a.ts', 'docs/config.json']) assert.equal(action({ files: [file] }), 'merge', file);
+});
+
+test('asks a person when GitHub does not list every file', () => {
+  const described = (count) => describe({
+    pull: { head: { sha: HEAD, ref: 'feature/x', repo: { full_name: 'o/r' } }, draft: false, labels: [] }, repository: 'O/r', checks: pr().checks, statuses: [], comments: [{ user: { login: BOT }, body: clean().body }], reviews: [],
+    files: Array.from({ length: count }, (_, i) => ({ filename: `src/${i}.ts` })), unresolvedThreads: 0,
+  });
+  assert.equal(decide(described(2_999), options).action, 'merge');
+  assert.match(decide(described(3_000), options).reason, /does not list every file/);
+  assert.equal(decide(described(3_000), options).action, 'ask');
 });
 
 /** Item 12 with both documents approved, on the branch feature/x. */

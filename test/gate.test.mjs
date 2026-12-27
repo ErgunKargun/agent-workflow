@@ -13,13 +13,13 @@ const BOT = 'chatgpt-codex-connector[bot]';
  */
 function run({
   files = [{ filename: 'src/a.ts' }], comments = [{ user: { login: BOT }, body: `Didn't find any major issues. Reviewed commit: ${SHA.slice(0, 10)}` }], threads = [[]], broken = false,
-  required = 'check', checks = ['check'], body = 'x', settings, issue, texts = {}, debts = [], refuse,
+  required = 'check', checks = ['check'], statuses = [], body = 'x', settings, issue, texts = {}, debts = [], refuse,
 } = {}) {
   const pull = (number) => ({ number, body, draft: false, labels: [], head: { sha: SHA, ref: 'feature/x', repo: { full_name: 'me/app' } } });
   const answers = {
     '': { default_branch: 'main' }, '/pulls': [pull(7), pull(8)], '/contents/.agentic/config.json': settings, '/issues/12': issue,
     [`/commits/${SHA}/check-runs`]: { check_runs: [...checks.map((name) => ({ name, status: 'completed', conclusion: 'success' })), { name: 'gate', status: 'in_progress', conclusion: null }] },
-    [`/commits/${SHA}/status`]: { statuses: [] },
+    [`/commits/${SHA}/status`]: { statuses },
   };
   return runAction('gate.mjs', {
     refuse, inputs: { reviewer: BOT, 'required-check': required, 'max-rounds': '5', 'after-merge': 'ci.yml', job: 'gate' },
@@ -46,6 +46,14 @@ test('merges one pull request at the reviewed commit, then starts CI', async () 
     ['PUT', '/pulls/7/merge', { sha: SHA, merge_method: 'squash' }],
     ['POST', '/actions/workflows/ci.yml/dispatches', { ref: 'main' }],
   ]);
+});
+test('looks at every check and status, however many there are', async () => {
+  const statuses = (last) => [...Array.from({ length: 120 }, (_, i) => ({ context: `status ${i}`, state: 'success' })), { context: 'last', state: last }];
+  assert.ok(merged(await run({ statuses: statuses('success') })));
+  for (const state of ['failure', 'error', 'pending']) assert.deepEqual((await run({ statuses: statuses(state) })).writes, []);
+  const many = Array.from({ length: 120 }, (_, i) => `job ${i}`);
+  assert.deepEqual((await run({ checks: many })).writes, []);
+  assert.ok(merged(await run({ checks: [...many, 'check'] })));
 });
 test('writes nothing while a conversation is open', async () => {
   assert.deepEqual((await run({ threads: [[true, false]] })).writes, []);

@@ -80,6 +80,7 @@ function onTheBranch(facts, { reviewer, checks, maxRounds, documentation }) {
   if (pull.labels.includes('hold')) return own('"hold" etiketi var.');
   const file = ruleFile(pull.files);
   if (file) return own(`PR, kuralları belirleyen bir dosyayı değiştiriyor (${file}).`);
+  if (pull.isCut) return own('PR, GitHub\'ın listelediğinden çok dosya değiştiriyor; aralarında kuralları belirleyen bir dosya olabilir.');
   return step('READY_TO_MERGE', 'github', 'İnceleme temiz, denetimler yeşil. Kapı birleştirecek.', `Bekle: aw wait ${number}`);
 }
 

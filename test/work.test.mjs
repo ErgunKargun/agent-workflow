@@ -117,10 +117,10 @@ test('the facts hold what the stage needs', async (t) => {
 
   const head = origin.git('rev-parse', 'feature/x');
   const pull = (number, more) => ({ number, state: 'closed', draft: false, title: 't', head: 'feature/x', base: 'master', ...more });
-  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], statuses: [{ context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
+  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], statuses: [...Array.from({ length: 35 }, (_, i) => ({ context: `ci/${i}`, state: 'success' })), { context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
   const { pull: open } = await facts();
   assert.deepEqual([open.number, open.state, open.head, open.unresolvedThreads, open.changesRequested, open.files], [8, 'open', head, 1, true, ['a', 'b']]);
-  assert.deepEqual(open.checks.map((c) => [c.name, c.status]), [['check', 'completed'], ['ci/x', 'in_progress']]);
+  assert.deepEqual([open.checks.length, open.checks[0].name, open.checks.filter((c) => c.status !== 'completed')], [37, 'check', [{ name: 'ci/x', status: 'in_progress', conclusion: 'failure' }]]);
   github.change({ pulls: [pull(9, {}), pull(7, { merged_at: 'then' })] });
   assert.deepEqual((({ number, state }) => [number, state])((await facts()).pull), [7, 'merged']);
   github.change({ pulls: [pull(9, {})] });

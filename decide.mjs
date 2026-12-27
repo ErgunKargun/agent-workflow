@@ -10,6 +10,8 @@ const PROTECTED = [
   /^\.github\//i, /(^|\/)AGENTS(\.override)?\.md$/i, /(^|\/)CLAUDE\.md$/i, /^LICENSE/i, /(^|\/)\.claude\//i, /^\.agentic\/config\.json$/i,
   /(^|\/)\.gitleaks(\.toml|ignore)$/i, /(^|\/)osv-scanner\.toml$/i,
 ];
+/** GitHub lists no more files of a pull request than this. */
+const LISTED = 3_000;
 const GREEN = new Set(['success', 'skipped', 'neutral']);
 const CLEAN = /didn['’]t find any major issues/i;
 
@@ -40,7 +42,7 @@ export function describe({ pull, repository, checks, statuses, comments, reviews
       ...comments.map((c) => ({ author: c.user?.login, commit: null, body: c.body })),
       ...reviews.map((r) => ({ author: r.user?.login, commit: r.commit_id, body: r.body })),
     ],
-    files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)),
+    files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)), isCut: files.length >= LISTED,
     unresolvedThreads, changesRequested: [...latest.values()].includes('CHANGES_REQUESTED'),
   };
 }
@@ -130,6 +132,7 @@ export function decide(pr, { reviewer, checks, maxRounds, documentation }) {
   if (problem && !['none', 'other'].includes(problem.code)) return wait(problem.reason);
   const file = ruleFile(pr.files);
   if (file) return ask(`${file} sets the rules of this workflow`);
+  if (pr.isCut) return ask('GitHub does not list every file it changes, and one of the others may set the rules');
   if (problem) return ask(problem.reason);
   return { action: 'merge', reason: 'clean review and green checks' };
 }

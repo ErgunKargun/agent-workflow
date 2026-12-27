@@ -201,7 +201,7 @@ export function onItem(t, { settings, ...issue } = {}) {
 /**
  * Runs an action of this repository against a small stand-in for the GitHub API of the repository me/app.
  * @param script its path from the root of this repository
- * @param answer gets { method, path, query, body } and returns the answer: a text, an object, or undefined for "not found". Lists are cut into pages here.
+ * @param answer gets { method, path, query, body } and returns the answer: a text, an object, or undefined for "not found". Lists are cut into pages here, as on GitHub of 30 when no number is asked for.
  * @param refuse requests that fail: { on, status, times }, where `on` is the method with the path. Without a status the connection breaks.
  * @returns what it printed, its exit code, and what it wrote as [method, path, body]
  */
@@ -221,7 +221,8 @@ export async function runAction(script, { answer, inputs = {}, env = {}, refuse 
       return refusal.status ? response.writeHead(refusal.status).end('{}') : request.socket.destroy();
     }
     const found = answer({ method: request.method, path, query, body });
-    const page = (value) => (Array.isArray(value) && query.page ? value.slice((query.page - 1) * query.per_page, query.page * query.per_page) : value);
+    const { page: at = 1, per_page: size = 30 } = query;
+    const page = (value) => (Array.isArray(value) ? value.slice((at - 1) * size, at * size) : value);
     const cut = Array.isArray(found) ? page(found) : found && typeof found === 'object' ? Object.fromEntries(Object.entries(found).map(([key, value]) => [key, page(value)])) : found;
     return response.writeHead(found === undefined ? 404 : 200).end(typeof cut === 'string' ? cut : JSON.stringify(cut ?? {}));
   }).listen(0, '127.0.0.1');

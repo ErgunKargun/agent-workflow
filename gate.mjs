@@ -36,7 +36,7 @@ async function read(pull, debts) {
   const { number, head: { sha } } = pull;
   const [checks, statuses, comments, reviews, files, unresolved, item] = await Promise.all([
     all(`repos/${repo}/commits/${sha}/check-runs`, (page) => page.check_runs),
-    api(`repos/${repo}/commits/${sha}/status`).then((s) => s.statuses),
+    all(`repos/${repo}/commits/${sha}/status`, (page) => page.statuses),
     all(`repos/${repo}/issues/${number}/comments`),
     all(`repos/${repo}/pulls/${number}/reviews`),
     all(`repos/${repo}/pulls/${number}/files`),

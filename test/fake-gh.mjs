@@ -24,7 +24,8 @@ function answer(hub, method, path, data) {
   const url = (kind, number) => `https://github.com/${hub.repository}/${kind}/${number}`;
   const next = () => 1 + Math.max(0, ...hub.issues.map((i) => i.number), ...hub.pulls.map((p) => p.number));
   const one = (list, number) => list.find((entry) => entry.number === Number(number)) ?? (() => { throw new Refusal(404); })();
-  const page = (list) => list.slice((data.page - 1) * data.per_page, data.page * data.per_page);
+  /** The page that is asked for. Without a number GitHub hands out the first 30. */
+  const page = (list) => { const { page: at = 1, per_page: size = 30 } = data; return list.slice((at - 1) * size, at * size); };
   const pull = (p) => ({ labels: [], merged_at: null, ...p, html_url: url('pull', p.number), base: { ref: p.base }, head: { ref: p.head, sha: p.sha ?? git(hub, 'rev-parse', `refs/heads/${p.head}`), repo: p.from === null ? null : { full_name: p.from ?? hub.repository } } });
   const issue = (i) => ({ ...i, html_url: url('issues', i.number) });
   const [, number, part] = way;
@@ -52,7 +53,7 @@ function answer(hub, method, path, data) {
   if (does('GET', 'pulls/\\d+/ccr/review_threads')) return (hub.threads ?? []).map((resolved) => ({ resolved }));
   if (does('POST', 'pulls/\\d+/ccr/ready_for_review')) return pull(Object.assign(one(hub.pulls, number), { draft: false }));
   if (does('GET', 'commits/\\w+/check-runs')) return { check_runs: page(hub.checks ?? []) };
-  if (does('GET', 'commits/\\w+/status')) return { statuses: hub.statuses ?? [] };
+  if (does('GET', 'commits/\\w+/status')) return { statuses: page(hub.statuses ?? []) };
   if (does('GET', 'actions/runs')) return { workflow_runs: page((hub.runs ?? []).map(({ jobs, ...run }) => run)) };
   if (does('GET', 'actions/runs/\\d+/jobs')) return { jobs: page(one(hub.runs.map((r) => ({ ...r, number: r.id })), part).jobs) };
   if (does('GET', 'actions/workflows/[\\w.-]+/runs')) {
