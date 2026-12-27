@@ -57,15 +57,19 @@ export async function publish(project) {
   const ours = ({ head }) => head.repo?.full_name.toLowerCase() === repository.toLowerCase() && head.ref.startsWith('chore/agentic-config-');
   const open = (await all(`repos/${repository}/pulls`, { state: 'open' })).filter(ours);
   const others = open.filter((pr) => pr.head.ref !== branch).map((pr) => pr.html_url);
+  // A gate that does not know this file yet would merge the change without asking.
+  const hold = ({ number, html_url: url, labels = [] }) => labels.some(({ name }) => name === 'hold') || api('POST', `repos/${repository}/issues/${number}/labels`, { labels: ['hold'] })
+    .catch((error) => { throw new Error(`PR açıldı ama "hold" etiketi konamadı, kapı onu sormadan birleştirebilir: ${url}\n${error.message}`); });
   const found = open.find((pr) => pr.head.ref === branch);
-  if (found) return { url: found.html_url, others };
+  if (found) {
+    await hold(found);
+    return { url: found.html_url, others };
+  }
 
   const title = `chore: change ${changes.map(({ path }) => path).join(', ')}`;
   await push(root, tree, parent, branch, title);
   const body = ['Ajan sisteminin ayarı değişiyor. Bu PR\'ı sen birleştirirsin; birleşince yeni oturumlarda geçerli olur.', '', '| Ayar | Şimdi | Yeni |', '|---|---|---|', ...changes.map(({ path, before, value }) => `| \`${path}\` | ${show(before)} | ${show(value)} |`)].join('\n');
-  const { number, html_url: url } = await api('POST', `repos/${repository}/pulls`, { title, head: branch, base, body });
-  // A gate that does not know this file yet would merge the change without asking.
-  await api('POST', `repos/${repository}/issues/${number}/labels`, { labels: ['hold'] })
-    .catch((error) => { throw new Error(`PR açıldı ama "hold" etiketi konamadı, kapı onu sormadan birleştirebilir: ${url}\n${error.message}`); });
-  return { url, others };
+  const opened = await api('POST', `repos/${repository}/pulls`, { title, head: branch, base, body });
+  await hold(opened);
+  return { url: opened.html_url, others };
 }

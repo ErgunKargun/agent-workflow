@@ -73,17 +73,19 @@ export function snapshot(root) {
 /**
  * Files whose content differs from the snapshot because of new commits, lost commits or uncommitted changes.
  * Commits that came in from the default branch do not count; files settled by hand during such a merge do.
+ * @param made with this time only what was written since then counts: a branch that was there before may be checked out
  * @returns {Record<string, 'new' | 'deleted' | 'changed'> | null} null when it cannot be read
  */
-export function changedSince(root, before, defaultBranch) {
+export function changedSince(root, before, defaultBranch, made) {
   const now = before && snapshot(root);
   if (!now) return null;
   const base = `refs/remotes/origin/${defaultBranch}`;
   const known = defaultBranch && git(root, ['rev-parse', '--verify', '--quiet', base]) !== null;
   /** Files that the commits up to one of two states touched and those up to the other did not. */
   const touched = (to, from, ...more) => (to === null || to === from ? '' : git(root, ['log', '-c', '-z', '--format=', '--name-only', '--no-renames', from ? `${from}..${to}` : to, ...more]));
+  const exceptions = known ? ['--not', base] : [];
   // After a reset or on another branch commits are missing as well. Those of the default branch are no exception then.
-  const commits = [touched(now.head, before.head, ...(known ? ['--not', base] : [])), touched(before.head, now.head)];
+  const commits = made === undefined ? [touched(now.head, before.head, ...exceptions), touched(before.head, now.head)] : [touched(now.head, before.head, `--since=@${Math.floor(made / 1000)} +0000`, ...exceptions)];
   if (commits.includes(null)) return null;
   const paths = [...new Set([...commits.join('\0').split('\0').map((path) => path.replace(/^\n+/, '')).filter(Boolean), ...Object.keys(before.dirty), ...Object.keys(now.dirty)])];
   const [was, is] = [[before, 'was'], [now, 'is']].map(([{ head, dirty }]) => {
