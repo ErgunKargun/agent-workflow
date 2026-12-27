@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PULL_HEADINGS } from '../scripts/flow.mjs';
 import { defaults } from '../scripts/project.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
 
@@ -27,6 +28,19 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.match(ci, /^ {2}workflow_dispatch:$/m);
   // A pull request must not bring its own gate, so none of these events runs the file from its branch.
   assert.doesNotMatch(gate, /^ {2}(pull_request\w*|push):/m);
+});
+
+test('the template of a pull request has the headings aw asks for', () => {
+  const headings = [...template('pull_request_template.md').matchAll(/^## (.+)$/gm)].map(([, heading]) => heading);
+  assert.deepEqual(headings, PULL_HEADINGS.map(([turkish]) => turkish));
+});
+
+test('every command the instructions name exists', () => {
+  const known = new Set([...spawnSync(process.execPath, ['scripts/aw.mjs'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }).stdout.matchAll(/^ {2}aw ([a-z]+)/gm)].map(([, command]) => command));
+  assert.ok(known.has('init') && known.has('status'));
+  const texts = ['README.md', ...['roles', 'skills'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true }).filter((name) => name.endsWith('.md')).map((name) => `${folder}/${name}`))];
+  assert.ok(texts.length > 10);
+  for (const file of texts) for (const [, command] of read(file).matchAll(/`aw ([a-z]+)/g)) assert.ok(known.has(command), `aw ${command} in ${file}`);
 });
 
 test('the rule on the default branch waits for every check and nobody can bypass it', () => {

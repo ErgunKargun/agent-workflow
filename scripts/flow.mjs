@@ -164,8 +164,8 @@ export async function resume(project, session, number, { takeover = false } = {}
   return { work, notes };
 }
 
-/** The headings the user wants in every pull request, in Turkish or in English. */
-const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
+/** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
+export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
 const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
 
 /** Marks a draft as ready. REST has no way to do it; the cloud offers an address of its own, elsewhere `gh` does it. */

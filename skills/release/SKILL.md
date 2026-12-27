@@ -22,7 +22,9 @@ The gate starts `post-merge.yml` after every merge. `aw wait 12` waits for it. W
 In a public repository an issue is no place for a security problem that is not fixed yet. Open a draft advisory, which only the maintainers see, and write nothing but its number into the record:
 
 ```bash
-gh api -X POST repos/OWNER/REPO/security-advisories --input advisory.json
+gh api -X POST repos/OWNER/REPO/security-advisories --input - <<'JSON'
+{ "summary": "...", "description": "...", "severity": "high", "vulnerabilities": [{ "package": { "ecosystem": "other", "name": "REPO" } }] }
+JSON
 ```
 
 If that is refused, tell only the user.
