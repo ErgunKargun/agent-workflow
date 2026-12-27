@@ -60,7 +60,7 @@ export function readEvents(text) {
 export async function runCodex({ prompt, model, effort, writes, cwd, deadline }) {
   const left = () => Math.max(1, deadline - Date.now());
   const [blocked] = await codexProblems([{ model, effort }], left());
-  if (Date.now() >= deadline) return { text: '', usage: null, problem: LATE };
+  if (!(Date.now() < deadline)) return { text: '', usage: null, problem: LATE };
   if (blocked) return { text: '', usage: null, problem: blocked };
   const { code, stdout, stderr, timedOut } = await run('codex', [
     'exec', '--model', model, '--effort', effort, '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral',

@@ -104,6 +104,10 @@ test('looking at Codex first is part of the time of the role', async (t) => {
   assert.ok(first[0] < 15_000, `${first[0]} ms`);
   assert.equal(second[1], true);
   assert.ok(second[0] < 8_000, `${second[0]} ms`);
+  // Without an end nothing starts at all.
+  const home = fake(t, (f) => ({ record: join(f, 'record.json') }));
+  assert.match((await ask({ deadline: undefined })).problem, /süresi doldu/);
+  assert.equal(existsSync(join(home, 'record.json')), false);
 });
 
 test('a program that is stopped ends everything it runs at that moment', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {
