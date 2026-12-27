@@ -20,7 +20,7 @@ Bunun için bu depo genişletilecek: Claude Code eklentisi, PR'ları birleştire
 | 4 | **PR önce taslak açılır.** Testler, güvenlik ve doküman aynı dalda bitince incelemeye açılır. | Codex incelemesi, PR incelemeye açılınca başlıyor. Böylece yarım iş için inceleme harcanmaz. |
 | 5 | **Birleştirme koşulu GitHub'daki otomatik Codex incelemesidir.** Yerel Codex (Astra, `max`) yalnızca riskli işte ek olarak çalışır. | Otomatik incelemenin modelini ve eforunu GitHub'dan göremiyorum. Her PR'ı iki kez incelemek de isteğine aykırı. |
 | 6 | **Ayar dosyası JSON** olur: `.agentic/config.json`. | Depo bağımlılık kullanmıyor ve Node'un hazır bir YAML okuyucusu yok. |
-| 7 | **Kalıcı ayar değişikliği bir PR'dır, onu sen birleştirirsin.** Değişiklik açık oturumda hemen geçerli olur. | Ajan kendi ayarını tek başına kalıcı değiştiremesin. |
+| 7 | **Kalıcı ayar değişikliği bir PR'dır, onu sen birleştirirsin.** Açık oturumda bir sonraki mesajından itibaren geçerli olur. | Ajan kendi ayarını tek başına kalıcı değiştiremesin. |
 | 8 | **Kritik ve yüksek güvenlik açıkları** birleştirmeyi ve yayını durdurur. Orta ve düşük olanlar kaydedilir. | Kritik için bunu sen istedin, yüksek olanları ben ekledim. Ayardan değişir. |
 | 9 | **Portföy ve refactor PR'larını sen birleştirirsin.** | Portföy deposunda birleşen her değişiklik hemen yayımlanıyor. Refactor'ün arkasında ise onaylanmış bir gereksinim yok. |
 | 10 | **Doküman yayından önce tamamlanır.** DOCUMENTING aşaması RELEASE_READY'den önce gelir. | İsteğinde doküman yayından önce bitmeli deniyor, aşama listesinde ise sonra geliyordu. |
@@ -100,7 +100,7 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 
 **PR açıklaması.** İstediğin yedi başlığı taşır: özet, gereksinim numaraları, teknik değişiklik, yapılan testler, bilinen riskler, bozucu değişiklikler, doküman etkisi.
 
-**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü kartla sorar, depoyu açar ve sistemi kurar. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
+**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü kartla sorar, depoyu açar ve sistemi kurar. Yetkisi yetmezse adı doldurulmuş GitHub formunun bağlantısını verir. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
 
 ## 4. Parçalar
 
@@ -114,7 +114,7 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 | İzlenebilirlik denetimi | CI'da her kabul kriterinin geçen bir testi olup olmadığına bakar |
 | Şablonlar | Projeye kurulan iş akışları, PR şablonu, Dependabot ayarı ve `.agentic/config.json` |
 
-**Orchestrator neden ana oturum?** Alt ajanlar seninle konuşamıyor. Claude Code'un `agent` ayarını da denedim. Ajan dosyasındaki efor ana oturuma uygulanmıyor; eklenti yüklü değilse oturum uyarı vermeden sıradan Claude olarak açılıyor. Talimatı oturum başlangıcındaki kanca verince bu sorunlar kalmıyor. Bu yol bulutta da çalışıyor: kurulu `superpowers` eklentisi aynı yöntemi kullanıyor.
+**Orchestrator neden ana oturum?** Alt ajanlar seninle konuşamıyor. Claude Code'un `agent` ayarını da denedim. Ajan dosyasındaki efor ana oturuma uygulanmıyor; eklenti yüklü değilse oturum uyarı vermeden sıradan Claude olarak açılıyor. Talimatı oturum başlangıcındaki kanca verince bu sorunlar kalmıyor. Konuşma özetlendiğinde talimat yeniden eklenir. Kancanın ekleyebildiği metin 10.000 karakterle sınırlı olduğu için ayrıntılar beceri dosyalarında durur. Bu yol bulutta da çalışıyor: kurulu `superpowers` eklentisi aynı yöntemi kullanıyor.
 
 ```text
 agent-workflow/                     bu depo
@@ -136,7 +136,7 @@ proje/                              sistemin kurulduğu depo
   docs/                               Mintlify sayfaları
 ```
 
-- Kancalar yalnızca `.agentic/config.json` bulunan depoda çalışır. Diğer depolarda eklenti hiçbir şeye karışmaz.
+- `.agentic/config.json` bulunmayan depoda kancalar hiçbir şey yapmadan çıkar. Diğer projelerin etkilenmez.
 - Bütün betikler Node ile yazılır; bash ve `jq` gerekmez. Windows, macOS ve Linux'ta aynı komut çalışır.
 - Eklentide `bin/` klasörü olmaz, çünkü claude.ai bu klasörü taşıyan eklentiyi kurmuyor. `aw` komutunun tam yolunu oturuma başlangıç kancası bildirir.
 - Codex'in resmî Claude Code eklentisi otomatik akışta kullanılmaz: `max` eforu kabul etmiyor ve inceleme komutunu model başlatamıyor. Elle kullanmak için kurulu kalabilir.
@@ -146,13 +146,15 @@ proje/                              sistemin kurulduğu depo
 | Olay | Kontrol |
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
-| Rol başlatılır | Rol açık mı, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
-| Alt ajan araç kullanır | Gerçek model ve efor ayarla aynı mı, süre doldu mu, yazdığı yol yetkisinde mi |
+| Rol başlatılır | Rol kayıtlı ve açık mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
+| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor |
 | Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
-| Rol biter | Süre, model, efor ve varsa token sayısını kaydeder |
+| Rol biter | Yetkisi dışında bir dosya değiştiyse sonucu reddeder. Süre, model, efor ve varsa token sayısını kaydeder |
 
-Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Kanca çalışamazsa rol başlatılmaz. Okuma ve konuşma etkilenmez.
+Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar.
+
+Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış için Claude Code 2.1.295 veya daha yeni bir sürüm gerekir.
 
 ## 5. Roller, modeller ve ayar
 
@@ -193,12 +195,14 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 - Öncelik sırası: eklentinin varsayılanları, sonra proje ayarı, en son `local` veya `cloud` bölümü. Sonraki öncekini ezer.
 - Alt ajan dosyaları her oturum başında bu ayardan `.claude/agents/` altına üretilir ve commit edilmez. Böylece ayar ile çalışan ajan birbirinden ayrılamaz. Projede aynı adla elle yazılmış bir ajan varsa üzerine yazılmaz, hata verilir.
 - Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden kontrol edilir. Claude modelleri için `aw doctor`, ayar değiştiğinde model başına küçük bir gerçek çağrı yapar.
+- Roller ayar dosyasını değiştiremez. Orchestrator onu yalnızca sen isteyince, `aw config` ile değiştirir.
 - Kapı ve CI, ayarı `master`'dan okur. Bir PR kendi kuralını gevşetemez.
 
 ### Model sessizce değişmesin
 
 | Değişebileceği yer | Önlem |
 |---|---|
+| Orchestrator, rolü başlatırken başka bir model veya efor verir | Kanca çağrıyı reddeder |
 | Claude modeli hesabında açık değil | `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK=1`; yedek model tanımlanmaz |
 | Güvenlik sınıflandırıcısı isteği eski bir modele aktarır. En çok security rolünde beklenir | `switchModelsOnFlag: false` |
 | Codex isteği başka modele yönlendirir | Codex bunu çıktısında `model rerouted` olarak bildiriyor; bağdaştırıcı sonucu geçersiz sayar |
@@ -244,6 +248,8 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
 ```
 
 Rol başlarken `runs` listesine girer, bitince süresi yazılır. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Kapı, tanımadığı bir `v` sürümünü okunamaz kabul eder ve bekler.
+
+`aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
 | Belge | Başlıklar |
 |---|---|
@@ -336,7 +342,7 @@ CI, test sonucunu JUnit biçiminde üretir; Node, Vitest ve Playwright bunu dest
 
 **Bağımsızlık.** Tester beklenen sonucu gereksinimden çıkarır, koda sonra bakar. Testler normal kullanımı, sınırları, geçersiz girdiyi, hatayı, eşzamanlılığı, yinelemeyi ve iş kurallarını kapsar. Kabul testleri ayrı bir klasörde durur ve kanca coder'ın orayı değiştirmesini engeller; bu kısıt yalnızca küçük işte kalkar. Coder testin yanlış olduğunu düşünüyorsa gerekçesini yazar, tester karar verir.
 
-**Hata kaydı.** `post-merge` başarısız olursa iş akışı `defect` etiketli bir Issue açar: hatalı test, commit, çalışma bağlantısı ve ilgili kriter. Aynı hata ikinci kez Issue açmaz. Beklenen davranış onaylı bir kriterde yazıyorsa düzeltme PR'ı o işin onayına dayanır, yeni onay gerekmez. `defect` açıkken sürüm çıkmaz. Engellememesi gereken bir kayıt varsa etiketini sen kaldırırsın.
+**Hata kaydı.** Kapının yaptığı birleştirme GitHub'da başka iş akışını tetiklemez, bu yüzden `post-merge` işini kapı başlatır. PR'ı sen birleştirirsen GitHub kendisi başlatır. `post-merge` başarısız olursa iş akışı `defect` etiketli bir Issue açar: hatalı test, commit, çalışma bağlantısı ve ilgili kriter. Aynı hata ikinci kez Issue açmaz. Beklenen davranış onaylı bir kriterde yazıyorsa düzeltme PR'ı o işin onayına dayanır, yeni onay gerekmez. `defect` açıkken sürüm çıkmaz. Engellememesi gereken bir kayıt varsa etiketini sen kaldırırsın.
 
 **Güvenlik.** Bağımlılıklar OSV-Scanner, gizli bilgiler gitleaks ve GitHub'ın açık olan push koruması, kod ise CodeQL ile taranır. CodeQL kişisel hesaplarda yalnızca public depolarda çalışır; özel depoda bu katman "yok" diye raporlanır. Security rolü riskli işlerde ve yayından önce çalışır; her bulgusu dosya, tetikleyen adım ve kanıt taşır. Public depoda henüz düzeltilmemiş bir kod açığının ayrıntısı Issue'ya yazılmaz: taslak güvenlik bildirimi açılır, açılamıyorsa yalnızca sana iletilir.
 
@@ -344,9 +350,9 @@ CI, test sonucunu JUnit biçiminde üretir; Node, Vitest ve Playwright bunu dest
 
 ## 9. Yayın ve production
 
-`release` iş akışını onay kartından sonra orchestrator başlatır:
+Sürüm kartında "Onayla" dersen kanca `release` iş akışını o sürüm numarası ve commit için başlatır. Orchestrator'ın bunu kartsız yapması engellenir. İş akışı:
 
-1. Onay kaydının bu sürüme ve commit'e ait olduğunu, son `master` commit'inde testlerin ve güvenlik taramasının geçtiğini, açık `defect` ve `docs-debt` olmadığını denetler.
+1. Commit'in hâlâ `master`'ın son commit'i olduğunu, testlerin ve güvenlik taramasının onda geçtiğini, açık `defect` ve `docs-debt` olmadığını denetler.
 2. Etiketi ve GitHub sürümünü oluşturur. Bunu Actions yaptığı için bulut oturumunun etiket gönderememesi engel olmaz.
 3. Projede production açıksa `production` ortamında bekler. Onayı GitHub'daki çalışma sayfasından verirsin.
 4. Yayını denetler. Sorun varsa projenin yazılı geri alma adımlarını gösterir.
@@ -359,11 +365,11 @@ Production varsayılan olarak kapalıdır ve projede ayrıca kurulur. Yöneticin
 
 Designer, tasarımda dokümanın etkilenip etkilenmediğini ve nedenini yazar; bunu tasarımla birlikte onaylarsın. Karar için senin tetikleyici listen kullanılır: mimari değişiklik, yeni veya değişen arayüz, ayar, yeni özellik, bozucu değişiklik, veri taşıma, önemli hata düzeltmesi. Yayın hazırlığında değişiklik günlüğü ayrıca tamamlanır.
 
-Doküman etkileniyorsa documentation rolü, Codex incelemesinden bağımsız olarak taslak PR aşamasında çalışır. README, değişiklik günlüğü ve Mintlify sayfalarını aynı PR'da günceller. Codex çalışma klasörüne yazar; doküman dışında bir dosya değiştirdiyse sonuç commit edilmez ve iş durur. Bağdaştırıcı `mint validate` ve `mint broken-links` çalıştırır, sonuç temizse commit eder. Rol değişen, yeni, silinen ve eskiyen sayfaları, kırık bağlantıları ve eksikleri raporlar.
+Doküman etkileniyorsa documentation rolü, Codex incelemesinden bağımsız olarak taslak PR aşamasında çalışır. README, değişiklik günlüğü ve Mintlify sayfalarını aynı PR'da günceller. Codex çalışma klasörüne yazar; doküman dışında bir dosya değiştirdiyse sonuç commit edilmez ve iş durur. Projede Mintlify varsa bağdaştırıcı `mint validate` ve `mint broken-links` çalıştırır; sonuç temizse commit eder. Rol değişen, yeni, silinen ve eskiyen sayfaları, kırık bağlantıları ve eksikleri raporlar.
 
 Codex o anda kullanılamıyorsa `docs-debt` Issue'su açılır. PR birleşebilir ama sürüm çıkamaz.
 
-Mintlify sayfaları projenin `docs/` klasöründe durur. Projede başka bir doküman sistemi varsa ikincisi kurulmaz, önce sana sorulur. Denetim için hesap gerekmiyor, yayın için Mintlify'ın GitHub uygulaması gerekiyor. İlk site bu deponun kendi dokümanı olur: kurulum, kullanım, ayarlar, mimari, sorun giderme.
+Mintlify sayfaları projenin `docs/` klasöründe durur. Yapı henüz yoksa var olan dosyalar incelendikten sonra oluşturulur. Projede başka bir doküman sistemi varsa ikincisi kurulmaz, önce sana sorulur. Denetim için hesap gerekmiyor, yayın için Mintlify'ın GitHub uygulaması gerekiyor. İlk site bu deponun kendi dokümanı olur: kurulum, kullanım, ayarlar, mimari, sorun giderme.
 
 ### Portföy
 
@@ -417,7 +423,7 @@ Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı 
 
 **Public depoda gizlilik.** İş kaydı, gereksinim ve tasarım belgeleri public depoda herkese açıktır. Gizli kalması gereken iş bilgisi olan projeyi özel depoda tutmalısın. Orchestrator, public depoda gizli görünen bir bilgiyi kayda yazmadan önce sana sorar.
 
-**Bu korumanın sınırı.** Ajanlar GitHub'da senin adınla çalışıyor. Kancalar, ajanın yanlışlıkla veya kandırılarak sıra atlamasını durdurur. Kancayı bilerek dolanan bir ajanın yazdığı onay kaydını veya birleştirmeyi ise GitHub senden ayırt edemez. Kesin sınır production onayıdır: ajanın anahtarında o yetki yoktur.
+**Bu korumanın sınırı.** Ajanlar GitHub'da senin adınla çalışıyor. Kancalar, ajanın yanlışlıkla veya kandırılarak sıra atlamasını durdurur. Kancayı bilerek dolanan bir ajanın yazdığı onay kaydını veya birleştirmeyi ise GitHub senden ayırt edemez. Depoya yazma yetkisi verdiğin kişi ve uygulamalar da kaydı değiştirebilir. Kesin sınır production onayıdır: ajanın anahtarında o yetki yoktur.
 
 ## 13. Bilgisayar ve bulut
 
@@ -432,7 +438,7 @@ Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı 
 | Portföy deposu | Geçici kopya | Oturuma eklenmesi için onayın istenir |
 | Uzaktan takip | Remote Control ile telefondan; bilgisayar açık kalmalı | Uygulama kapalıyken de sürer |
 
-Codex'te giriş yoksa ilgili rol BLOCKED olur, başka modele geçilmez. Bulutta dokümanı Claude'un yazmasını istersen `cloud` bölümüne sen yazarsın.
+Codex'te giriş yoksa başka modele geçilmez. Doküman için `docs-debt` Issue'su açılır; riskli işin yerel incelemesi yapılamıyorsa iş BLOCKED olur. Bulutta dokümanı Claude'un yazmasını istersen `cloud` bölümüne sen yazarsın.
 
 **Claude Duet** giriş kapın olarak kalır: ondan Claude Code oturumu başlatmasını isteyebilirsin. Resmî belge, oturumun sorularını Duet içinden cevaplayabildiğini söylemiyor. Bu yüzden onay kartını oturumda cevaplarsın.
 
@@ -502,7 +508,9 @@ Onayından sonra adımların ayrıntılı planını yazıp kodlamaya geçerim. H
 Bu bulut oturumunda, geçici klasörlerde Claude Code 2.1.358, Codex CLI 0.180.0 ve Mintlify CLI ile denedim:
 
 - Oturum başında üretilen alt ajan aynı oturumda yükleniyor, kendi model ve eforuyla çalışıyor. Ana oturumun eforu onu değiştirmiyor.
-- Kanca bir rolün başlamasını engelleyebiliyor ve alt ajanın gerçek modelini görüyor.
+- Kanca bir rolün başlamasını engelleyebiliyor ve alt ajanın gerçek modelini görüyor. Kancanın kendisi çökerse de rol başlamıyor.
+- Rol dosyası açık oturumda değişince yeni hâli sonraki mesajda çalışıyor.
+- Buluttan açılan PR GitHub'da senin adınla görünüyor. Sahip kontrolü bu yüzden iki ortamda da geçerli.
 - Soru kartının cevabı kancaya ulaşıyor. Bunu komut satırında denedim; masaüstü ve bulut arayüzünde 3. adımda denenecek.
 - Var olmayan Claude modeli hata veriyor, başka modele geçilmiyor.
 - `codex` CLI, `gpt-6.3-astra` için `max` ve `high` eforu listeliyor. Yazma korumaları bulutta çalışıyor.
