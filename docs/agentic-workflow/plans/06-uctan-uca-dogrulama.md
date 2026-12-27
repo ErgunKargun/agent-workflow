@@ -79,7 +79,8 @@ Ayrı bir test deposu açılmaz; denemeler bu iki projede yapılır. İkisi de k
 
 - Sistemi kuran PR'ı sen birleştirirsin. İş akışları, `v1` ilerleyene kadar `master`'ın denenmiş commit'ine sabitlenir.
 - Bilerek konan hata, bozuk test ve açıklı paket geçici bir dalda ve taslak PR'da kalır. Bu PR'lar birleşmez, deneme bitince kapanır.
-- `line` kendi sürümünü CI'da çıkarır ve `master`'a giren değişiklik yeni sürüm yayımlayabilir. Orada `release.enabled` kapalı kalır, ilk iş gerçekten istediğin küçük bir değişiklik olur.
+- İki projede de `master`'a giren değişiklik kullanıcılara ulaşabilir. Bu yüzden ilk iş, gerçekten istediğin küçük bir değişiklik olur.
+- `line` kendi sürümünü CI'da çıkarır. Orada `release.enabled` kapalı kalır ve kapı birleştirmeden sonra `post-merge.yml` yanında `ci.yml`'yi de başlatır.
 - `line-server` özeldir. GitHub orada dal kuralı, CodeQL ve production onayı sunmaz; `aw doctor` bunu not olarak yazar.
 - Senaryo 7'nin kaydı yalnızca varsayılan dalda açılır. `master` bilerek bozulmaz: kayıt, ilk gerçek hatada görülür; o zamana kadar kanıtı testtir.
 
