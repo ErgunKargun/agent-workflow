@@ -26,6 +26,18 @@ export function limitsOf(config, run) {
   return { write, until: run.startedAt + (timeoutMinutes + LAST_COMMAND) * MINUTE };
 }
 
+/** Files that Git usually leaves out although they hold secrets of the user or steer an agent. */
+const LOCAL = ['.env*', 'CLAUDE.local.md', '.mcp.json'];
+
+/**
+ * Rules for the ignored files whose changes count: these, and every place that a role is kept out of by "!".
+ * The role files are left out, because the plugin writes them itself and compares them before each start.
+ */
+export function guardsOf(config) {
+  const closed = Object.values(config.agents ?? {}).flatMap(({ write }) => write ?? []).filter((rule) => rule.startsWith('!')).map((rule) => rule.slice(1));
+  return [...new Set([...LOCAL, ...closed]), ...ROLES.map((role) => `!.claude/agents/${role}.md`)];
+}
+
 /**
  * The writing role that works in a working copy. A run whose session died stops counting when its time is over. One whose record lacks its limits counts.
  * So does one that writes into the copy of the portfolio, of which there is only one.

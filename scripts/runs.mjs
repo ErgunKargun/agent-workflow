@@ -1,8 +1,8 @@
 /** The record of every role that worked in this repository, whichever program ran it. */
 import { readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { changedSince, snapshot } from './changes.mjs';
-import { checkChanges, checkWrite, limitsOf, settingsFor } from './policy.mjs';
+import { join, relative, sep } from 'node:path';
+import { changedCopies, changedSince, snapshot } from './changes.mjs';
+import { checkChanges, checkWrite, guardsOf, limitsOf, settingsFor } from './policy.mjs';
 import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -20,7 +20,7 @@ export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 export function begin({ id, role, session, root, work = null, small = false, portfolio = null, refactor = null, config }) {
   const startedAt = Date.now();
   return {
-    id, role, session, root, work, small, portfolio, refactor, startedAt, endedAt: null, ...limitsOf(config, { role, small, portfolio, startedAt }),
+    id, role, session, root, work, small, portfolio, refactor, startedAt, endedAt: null, ...limitsOf(config, { role, small, portfolio, startedAt }), guards: guardsOf(config),
     earlier: 0, model: null, effort: null, tokens: null, corrections: 0, problem: null, told: false,
   };
 }
@@ -46,7 +46,7 @@ export async function claim(folder, run) {
     return it;
   });
   // What somebody else wrote until now does not belong to this run.
-  const ready = { ...placed, before: snapshot(run.root) };
+  const ready = { ...placed, before: snapshot(run.root, run.guards) };
   saveRun(folder, ready);
   return ready;
 }
@@ -84,16 +84,22 @@ export function openTasks(folder, agent, tasks) {
 const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
 
 /**
- * Looks at the files that changed while a role or a command worked.
+ * Looks at the files that changed while a role or a command worked, also in other copies of the project inside of its own. Each copy is judged by who works there.
  * @param made see changedSince
  * @returns {{ problem: string | null, files?: string }} `files` lists those that nobody who worked then may change
  */
 export function inspect(project, run, made) {
-  const changes = changedSince(run.root, run.before, project.defaultBranch, made);
-  if (!changes) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
-  const foreign = checkChanges({ config: project.config, run, runs: readRuns(project.folder), paths: Object.keys(changes) });
+  const own = changedSince(run.root, run.before, project.defaultBranch, made);
+  const copies = own && changedCopies(run.root, run.before, project.defaultBranch, run.startedAt);
+  const places = Object.entries(copies ? { [run.root]: own, ...copies } : {});
+  if (!places.length || places.some(([, changes]) => !changes)) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
+  const runs = readRuns(project.folder);
+  const foreign = places.flatMap(([root, changes]) => {
+    const folder = relative(run.root, root).split(sep).join('/');
+    return checkChanges({ config: project.config, run: { ...run, root }, runs, paths: Object.keys(changes) }).map((path) => `${folder && `${folder}/`}${path} (${KIND[changes[path]]})`);
+  });
   if (foreign.length === 0) return { problem: null };
-  const files = foreign.slice(0, 20).map((path) => `${path} (${KIND[changes[path]]})`).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
+  const files = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
   return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
 }
 
@@ -119,7 +125,7 @@ export const saveCommand = (folder, command) => writeJson(commandFile(folder, co
  */
 export function watch(project, { id, session, agent, root, text }) {
   const startedAt = Date.now();
-  saveCommand(project.folder, { id, session, agent, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root) });
+  saveCommand(project.folder, { id, session, agent, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root, guardsOf(project.config)) });
 }
 
 /** Notes that a command goes on after its call. Without the name of its task nobody will hear when it ends. */
@@ -135,7 +141,7 @@ export function keepWatching(project, id, task = null) {
 export function settle(project, wanted, ended = () => true) {
   return readFolder(join(project.folder, 'commands')).filter(wanted).flatMap((command) => {
     if (ended(command)) rmSync(commandFile(project.folder, command.id), { force: true });
-    else saveCommand(project.folder, { ...command, startedAt: Date.now(), before: snapshot(command.root) });
+    else saveCommand(project.folder, { ...command, startedAt: Date.now(), before: snapshot(command.root, guardsOf(project.config)) });
     if (command.problem) return [command.problem];
     const { problem } = inspect(project, command, command.startedAt);
     return problem ? [`\`${command.text}\` komutundan sonra: ${problem}`] : [];
