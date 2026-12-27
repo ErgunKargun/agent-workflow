@@ -5,7 +5,7 @@
 İki boyda kurulur:
 
 - **Yalnızca birleştirme kapısı:** Claude yazar, Codex inceler, kapı birleştirir. Gerçek projelerde kullanılıyor.
-- **Rollerle:** buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman ve sürüm eklenir. Gerçek bir projede henüz baştan sona denenmedi; şimdilik yalnızca deneme projesine kur. Neyin eksik olduğu [Sınırlar](docs/sinirlar.md) sayfasında.
+- **Rollerle:** buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir. Gerçek bir projede henüz baştan sona denenmedi; şimdilik yalnızca deneme projesine kur. Neyin eksik olduğu [Sınırlar](docs/sinirlar.md) sayfasında.
 
 ## Kurmak
 

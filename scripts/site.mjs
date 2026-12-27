@@ -66,7 +66,7 @@ export async function commitCopy(folder, message) {
   const changed = from && git(folder, ['diff', '--cached', '--name-only', '--no-renames', '-z', from]);
   if (changed == null) refuse('Kopyadaki değişiklikler okunamadı');
   const files = paths(changed);
-  if (files.length === 0) refuse('Kopyada gönderilecek bir değişiklik yok');
+  if (files.length === 0) refuse('Kopyada gönderilecek bir değişiklik yok', 'Bu sürümle sitede değişecek bir şey gerçekten yoksa bunu kullanıcıya söyle. O isterse: aw portfolio skip <neden>');
   const foreign = files.filter((path) => !allowed(defaults.agents.coder.write, path));
   if (foreign.length) refuse('Kopyada coder rolünün değiştiremeyeceği dosyalar var', foreign.join('\n'));
   // Git ends with 1 when it finds nothing.

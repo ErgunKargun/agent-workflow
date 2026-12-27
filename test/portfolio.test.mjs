@@ -213,7 +213,7 @@ test('what the site rejects is not sent and stays open', (t) => {
   code({});
   send(/PR açıklaması boş/, ' ');
   assert.doesNotMatch(record().body, /Son deneme/);
-  send(/gönderilecek bir değişiklik yok/);
+  send(/gönderilecek bir değişiklik yok:\n.*kullanıcıya söyle.*aw portfolio skip <neden>/);
   assert.match(record().body, /^Release: v1\.0\.0\n[^]*\n\nSon deneme: Kopyada gönderilecek bir değişiklik yok\.\n/);
 
   code({ '.github/workflows/deploy.yml': 'x' }, 'c2');

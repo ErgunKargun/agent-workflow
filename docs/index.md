@@ -10,7 +10,7 @@ Ayrı sunucu, panel veya ücretli API gerekmez. Claude ve ChatGPT aboneliklerin 
 ## İki boyda kurulur
 
 - **Yalnızca birleştirme kapısı.** Claude yazar, Codex inceler, kapı birleştirir. Projeye bir iş akışı ve inceleme kuralları eklenir.
-- **Rollerle.** Buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman ve sürüm eklenir.
+- **Rollerle.** Buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir.
 
 Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer projelerinde bir şey değişmez.
 

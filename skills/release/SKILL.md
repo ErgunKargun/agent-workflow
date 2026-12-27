@@ -62,7 +62,7 @@ The user's site, the repository `<owner>.github.io`, shows the newest version of
    - The page holds the name, a description, the problem it solves, the main features, the architecture in short, the technologies, screenshots or a demonstration, the links to the repository and the documentation, the version with its date, and known limits.
    - Everything comes from the files of that version: `git show <commit>:<file>`. What they do not say is left out, and so is a screenshot that does not exist.
 4. If the site has no pages for single projects, how they look is a normal item in the site's own repository, with its own approval. Offer that to the user. Until then only the entry is updated.
-5. `aw portfolio send` with a description on standard input, as a background command with a `timeout` of 7200000. It runs the site's own install, build and tests before it opens the pull request. If they need a program, such as a browser, install it the way the site's README says.
+5. `aw portfolio send` with a description on standard input, as a background command with a `timeout` of 7200000. It runs the site's own install, build and tests before it opens the pull request. If they need a program, such as a browser, install it the way the site's README says. If it finds nothing to send, the site already says all there is about this version. Tell the user, and leave the version out when they agree.
 6. `aw wait 12` waits for the review. Findings and failed checks go to the coder in the same way: `aw portfolio`, the coder, `aw portfolio send`.
 7. The user merges that pull request, and that publishes the site. Say so when you give them the link.
 
