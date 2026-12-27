@@ -1,11 +1,10 @@
 /** What an action shows on the page of its run and hands to later steps. */
 import { appendFileSync } from 'node:fs';
+import { code, oneLine } from '../scripts/text.mjs';
 
 const append = (name, text) => { if (process.env[name]) appendFileSync(process.env[name], `${text}\n`); };
-/** Text from outside, such as the name of a test, as one line. A line of its own could be a command to the runner. */
-export const oneLine = (text, limit = 200) => text.replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, limit);
-/** The same as code in a table. */
-export const quoted = (text) => `\`${oneLine(text).replaceAll('`', '\'').replaceAll('|', '\\|')}\``;
+/** Text from outside as code in a table. */
+export const quoted = (text) => code(text).replaceAll('|', '\\|');
 
 /** Adds lines to the summary of the run. */
 export const show = (...lines) => append('GITHUB_STEP_SUMMARY', lines.flat().join('\n'));
