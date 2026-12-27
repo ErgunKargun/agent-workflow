@@ -325,6 +325,9 @@ export function mayWrite(text) {
   return !list || list.some(({ argv, writes: files }) => files.some((file) => !isDevice(file)) || (argv.length > 0 && ownScript(argv).script !== 'aw' && !SHOWS.test(argv[0])));
 }
 
+/** Whether a command leaves a program running that Claude Code does not know about. */
+export const leavesRunning = (text) => /[^\s;&|<>({][ \t]*&(?![&>])/.test(text.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs, 'x')) || /\b(setsid|start-process|start-job)\b/i.test(text);
+
 /** Commands that change something. Everybody may look. */
 const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'refactor', 'block', 'retry', 'done', 'cancel'];
 /** Commands the user decides about, with the question they get. */
