@@ -36,7 +36,7 @@ Alt ajanlar hiçbir projede başlamıyorsa bilgisayarda Node bulunamıyordur. `n
 
 | Durum | Ne yapılır |
 |---|---|
-| İnceleme gelmiyor | Codex ayarlarında proje bağlı ve otomatik inceleme açık mı? `aw wait` yarım saat bekler, sonra PR'a bir kez `@codex review` yazılmasını önerir |
+| İnceleme gelmiyor | Codex ayarlarında proje bağlı ve otomatik inceleme açık mı? Codex 15 dakika içinde başlamazsa `aw wait` durur ve PR'a bir kez `@codex review` yazılmasını önerir |
 | "acceptance" başarısız | Çalışmanın özetinde kriter kriter tablo var. Testin adında kriterin numarası olmalı: `AC-12-1` |
 | "security" başarısız | Özet, paketi ve düzeltilmiş sürümü yazar. Tarama bitmediyse "tamamlanamadı" yazar; o zaman işi yeniden çalıştır |
 | Bir iş "action.yml" bulunamadı veya "unable to find version" diyor | İş akışında yazan `ErgunKargun/agent-workflow` sürümü o action'ı içermiyor. Hangileri olduğunu `aw doctor` yazar |

@@ -3,6 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/config.mjs';
+import { afterWaiting } from '../scripts/extras.mjs';
 import { linkOf } from '../scripts/record.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { contextOf, DESCRIPTION, land, MAIN, onItem } from './support.mjs';
@@ -155,6 +156,9 @@ test('its pull request names no work item, so the merge is up to the user', (t) 
   assert.match(ok('refactor'), /Refactor PR'ı #13 refactor: Daha sade a: https.*\nSon commit \(\w{7}\) için temiz inceleme sonucu yok\.\nBeklenen: GitHub\nSıradaki adım: Bekle: aw refactor wait\n/);
   clean(branch());
   assert.match(ok('refactor wait'), /Birleştirme sende\.\nBeklenen: sen\n/);
+  assert.match(afterWaiting({ waitsFor: 'github', noReview: true }), /15 dakikadır[^]*`@codex review`/);
+  assert.match(afterWaiting({ waitsFor: 'github' }), /^(?!.*@codex).*daha bekle/);
+  assert.equal(afterWaiting({ waitsFor: 'user' }), null);
   assert.match(ok('status'), /\| #12 [^]*\n\nRefactor PR'ı #13 açık: https:\/\/github\.com\/o\/r\/pull\/13\nİnceleme temiz/);
 });
 

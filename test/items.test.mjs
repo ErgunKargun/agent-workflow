@@ -152,6 +152,16 @@ test('usage shows what was read and never guesses', (t) => {
   assert.match(text, /girdi 1\.200, önbellekten 30\.000, çıktı 4\.500\. 2 çalışmanınki bilinmiyor/);
 });
 
+test('a review that does not start is waited for 15 minutes, one that is under way half an hour', async () => {
+  /** How often it looked again, when a review starts after so many minutes. */
+  const looks = async (starts) => {
+    let minutes = 0;
+    await wait(async () => ({ stage: 'REVIEWING', waitsFor: 'github', ...(minutes < starts ? { why: 'nothing', noReview: true } : { why: 'under way' }) }), { pause: () => { minutes++; } });
+    return minutes;
+  };
+  assert.deepEqual([await looks(Infinity), await looks(0), await looks(14)], [15, 30, 14 + 30]);
+});
+
 test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   const { work, github, env, ok, texts, recorded } = onItem(t);
   ok('start 12');
@@ -164,11 +174,13 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   const looks = [];
   const still = await wait(read, { times: 3, pause: () => looks.push(1) });
   assert.deepEqual([still.stage, still.waitsFor, looks.length], ['REVIEWING', 'github', 3]);
-  assert.match(afterWaiting(12, still), /@codex review[^]*aw block 12/);
+  assert.match(afterWaiting(12, still), /15 dakikadır[^]*@codex review[^]*aw block 12/);
+  assert.match(afterWaiting(12, { stage: 'REVIEWING', waitsFor: 'github' }), /^(?!.*@codex).*yarım saattir[^]*aw block 12/);
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
   assert.match(afterWaiting(12, { stage: 'MERGED', waitsFor: 'github' }), /aw test, sonra aw wait 12/);
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
-  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github' }), /Portföy PR'ına `@codex review`/);
+  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github', noReview: true }), /15 dakikadır[^]*Portföy PR'ına `@codex review`/);
+  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github' }), /^(?!.*@codex).*daha bekle/);
   assert.equal(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'user' }), null);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
