@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readDocument } from './approval.mjs';
 import { KINDS, pathOf } from './documents.mjs';
-import { attempt, commitOf, currentBranch, fileAt, git, locate } from './git.mjs';
+import { attempt, commitOf, currentBranch, fileAt, git, locate, ONLY_THIS } from './git.mjs';
 import { api, placeOf } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { approvals, fingerprint } from './record.mjs';
@@ -93,7 +93,7 @@ async function checkOut({ root }, work, { name, main, there, isHere, isThere, ow
   if (next) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', next]);
 }
 
-const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
+const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
 
 /** The item as it is now, if it is still open. */
 export async function openWork(project, number) {
