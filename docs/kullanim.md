@@ -82,6 +82,7 @@ Kapı bir PR'ı ancak son commit'i için bütün koşullar tamamsa birleştirir.
 - Bağımlılıkta yüksek düzeyde bir açık veya commit'lerde gizli bilgi var.
 - Tasarım doküman istiyor, ama PR'da doküman yok.
 - Kuralları belirleyen bir dosya değişiyor: `.github/`, `.claude/`, `.agentic/config.json`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` ve güvenlik taramasının istisna dosyaları.
+- PR 3.000 veya daha çok dosya değiştiriyor. GitHub daha fazlasını listelemez, bu yüzden kural dosyası olup olmadığı bilinemez.
 - GitHub'dan bir bilgi okunamıyor.
 
 Yalnızca kapının kurulu olduğu projede iş kaydı, doküman ve kabul kriteri koşulları aranmaz.
