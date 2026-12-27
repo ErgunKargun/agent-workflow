@@ -119,6 +119,9 @@ test('publish opens a pull request without touching the working copy', (t) => {
   work.put('src/a.js', 'half done\n');
   work.put('src/b.js', 'staged\n');
   work.git('add', 'src/b.js');
+  // Settings of the user add nothing to a push of the workflow.
+  work.git('-c', 'tag.gpgSign=false', 'tag', '-a', 'v9', '-m', 'v9', 'HEAD');
+  work.git('config', 'push.followTags', 'true');
   const state = () => [work.git('status', '--porcelain'), work.git('rev-parse', 'HEAD'), work.git('branch', '--show-current')];
   const before = state();
   assert.match(aw('config publish').text, /Kalıcı yapılacak bir ayar yok/);
@@ -130,6 +133,7 @@ test('publish opens a pull request without touching the working copy', (t) => {
 
   const branch = origin.git('for-each-ref', '--format=%(refname:short)', 'refs/heads/chore');
   assert.equal(origin.git('diff', '--name-only', 'master', branch), CONFIG);
+  assert.equal(origin.git('tag'), '');
   assert.equal(origin.git('rev-parse', `${branch}^`), origin.git('rev-parse', 'master'));
   // A value the project sets for this environment is changed there. One that is already so is left out.
   assert.deepEqual(JSON.parse(origin.git('show', `${branch}:${CONFIG}`)), { version: 1, agents: { coder: { effort: 'max' } }, local: { agents: { tester: { effort: 'xhigh' } } } });

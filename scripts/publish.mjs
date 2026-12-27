@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { valueAt, values, withValue } from './config.mjs';
-import { git } from './git.mjs';
+import { git, ONLY_THIS } from './git.mjs';
 import { api, repositoryOf } from './github.mjs';
 import { SETTINGS, withOverrides } from './project.mjs';
 import { run } from './run.mjs';
@@ -28,7 +28,7 @@ async function push(root, tree, parent, branch, message) {
   if (git(root, ['ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]) !== null) return;
   const commit = git(root, ['commit-tree', tree, '-p', parent, '-m', message])?.trim();
   if (!commit) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
-  const { code, stderr } = await run('git', ['push', '--quiet', 'origin', `${commit}:refs/heads/${branch}`], { cwd: root, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  const { code, stderr } = await run('git', ['push', '--quiet', ...ONLY_THIS, 'origin', `${commit}:refs/heads/${branch}`], { cwd: root, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   if (code !== 0) throw new Error(`${branch} dalı gönderilemedi: ${stderr.trim() || 'cevap gelmedi'}`);
 }
 

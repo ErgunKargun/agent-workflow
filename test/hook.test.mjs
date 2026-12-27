@@ -241,7 +241,7 @@ test('a push follows the settings that Git has in this project', (t) => {
   assert.equal(push('git push'), undefined);
   work.git('config', 'push.default', 'upstream');
   for (const command of ['git push', 'git push origin feature']) assert.equal(push(command), 'deny', command);
-  assert.equal(push('git push --no-follow-tags -u origin HEAD:refs/heads/feature'), undefined);
+  assert.equal(push('git push --no-follow-tags --no-recurse-submodules -u origin HEAD:refs/heads/feature'), undefined);
   work.git('config', '--unset', 'push.default');
   assert.equal(push('git push'), undefined);
   work.git('config', 'alias.p', 'push origin master');
