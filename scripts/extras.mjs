@@ -13,9 +13,17 @@ export const USAGE = `  aw portfolio                   çıkan sürüm için por
                                  rol açıksa yeni bir dal açar, bitmemiş PR varsa onun dalına geçer; --scheduled,
                                  ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
   aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
-  aw refactor wait               refactor PR'ı için GitHub'ı bekler; yarım saat haber gelmezse bırakır`;
+  aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır`;
 
 /** Where the refactoring stands, for the user. */
+/** What to do when waiting for the pull request of a refactoring brought nothing. */
+export const afterWaiting = ({ waitsFor, noReview }) => {
+  if (waitsFor !== 'github') return null;
+  return noReview
+    ? 'Codex 15 dakikadır son commit\'i incelemiyor. Onun için PR\'a `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur ve kullanıcıya söyle.'
+    : 'Yarım saattir sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur ve kullanıcıya söyle.';
+};
+
 const describe = ({ pull, waitsFor, why, next }) => [...(pull ? [`Refactor PR'ı #${pull.number} ${pull.title}: ${pull.url}`] : []), why, ...(waitsFor ? [`Beklenen: ${WAITS[waitsFor]}`] : []), `Sıradaki adım: ${next}`];
 
 export const commands = {
@@ -61,7 +69,7 @@ export const commands = {
     }
     if (action === 'wait') {
       const state = await wait(() => readRefactor(project));
-      return say(describe(state), ...(state.waitsFor === 'github' ? ['Yarım saattir sonuç gelmedi. Son commit için PR\'a `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur ve kullanıcıya söyle.'] : []));
+      return say(describe(state), afterWaiting(state) ?? []);
     }
     if (action) refuse(USAGE);
     const state = await readRefactor(project);

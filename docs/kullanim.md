@@ -159,7 +159,7 @@ Kullanım:
   aw status [no]                 açık işleri veya bir işin aşamasını gösterir
   aw resume <no>                 işi bu oturuma alır ve kaldığı yeri hazırlar
   aw release [sürüm]             sürümün içindekileri ve engelleri gösterir; sürüm yazılırsa kartını hazırlar
-  aw wait <no>                   sıra GitHub'dan çıkana kadar bekler; yarım saat haber gelmezse bırakır
+  aw wait <no>                   sıra GitHub'dan çıkana kadar bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır
   aw test                        birleştirmeden sonraki testleri varsayılan dalda yeniden başlatır
   aw fix <no> <kayıt> [dal]      birleşen işte bulunan hatayı veya eksik dokümanı düzeltecek dalı açar
   aw debt <no> <neden>           şimdi yazılamayan dokümanı kayda geçirir; kayıt açıkken sürüm çıkmaz
@@ -179,5 +179,5 @@ Portföy ve refactor:
                                  rol açıksa yeni bir dal açar, bitmemiş PR varsa onun dalına geçer; --scheduled,
                                  ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
   aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
-  aw refactor wait               refactor PR'ı için GitHub'ı bekler; yarım saat haber gelmezse bırakır
+  aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır
 ```

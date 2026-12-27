@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { approve, EMPTY } from '../scripts/record.mjs';
-import { failures, neededRoles, stageOf } from '../scripts/stage.mjs';
+import { failures, neededRoles, refactorStep, stageOf } from '../scripts/stage.mjs';
+import { GATE } from '../scripts/work.mjs';
 import { documents } from './support.mjs';
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
@@ -207,4 +209,27 @@ test('only tries since the last success or since the user said go on count', () 
   assert.equal(failures(runs, 'designer'), 0);
   // A role that is still working has not failed.
   assert.equal(failures([...runs, { role: 'coder', startedAt: 60, minutes: null }], 'coder'), 2);
+});
+
+test('says whether a review of the latest commit is under way', () => {
+  const state = (review) => ({ author: BOT, commit: null, body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: HEAD, has_any_findings: null, ...review } })} -->` });
+  const told = (...notes) => { const { stage, why, noReview = false } = at({}, { notes }); return [stage, /inceliyor/.test(why), noReview]; };
+  assert.deepEqual(told(state({ status: 'running' })), ['REVIEWING', true, false]);
+  // Neither of these brings a new review by itself: none at all, one of an older commit, one that is over.
+  for (const notes of [[], [state({ status: 'running', commit_sha: '1'.repeat(40) })], [state({ status: 'completed', has_any_findings: true })]]) assert.deepEqual(told(...notes), ['REVIEWING', false, true]);
+  // The pull requests of the portfolio and of a refactoring say so as well.
+  for (const [notes, noReview] of [[[], true], [[state({ status: 'running' })], undefined]]) {
+    assert.equal(refactorStep({ ...PULL, notes }, options).noReview, noReview);
+    const portfolio = at(inReview({ notes }), { state: 'merged' });
+    assert.deepEqual([portfolio.stage, portfolio.noReview], ['PORTFOLIO_UPDATING', noReview]);
+  }
+  // The gate merges on a clean result, also while somebody has asked for another look.
+  assert.equal(told(verdict(), state({ status: 'running' }))[0], 'READY_TO_MERGE');
+});
+
+test('the work items follow the same rules as the gate', () => {
+  const action = readFileSync(new URL('../action.yml', import.meta.url), 'utf8');
+  const standard = (name) => new RegExp(`\\n  ${name}:\\n.*\\n    default: '?([^'\\n]+)`).exec(action)[1];
+  assert.deepEqual([GATE.reviewer, String(GATE.maxRounds)], [standard('reviewer'), standard('max-rounds')]);
+  assert.equal(GATE.maxRounds, 10);
 });
