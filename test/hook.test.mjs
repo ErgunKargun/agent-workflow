@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readSession, saveSession } from '../scripts/project.mjs';
-import { readRuns } from '../scripts/runs.mjs';
+import { defaults, readSession, saveSession } from '../scripts/project.mjs';
+import { begin, readRuns, saveRun } from '../scripts/runs.mjs';
 import { clone, CONFIG } from './support.mjs';
 
 const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
@@ -264,6 +264,11 @@ test('files a role changed without permission send it back twice, then its resul
   assert.ok(runs()[0].endedAt);
   assert.match(contextOf(hook('PreToolUse', { ...MAIN, tool_name: 'Read', tool_input: { file_path: '/x' } })), /security.*src\/a\.js/);
   assert.equal(hook('PreToolUse', { ...MAIN, tool_name: 'Read', tool_input: { file_path: '/x' } }), null);
+  // Going on does not make it forget.
+  hook('PreToolUse', { ...role('security'), tool_name: 'Read', tool_input: { file_path: '/x' } });
+  assert.equal(runs()[0].problem, null);
+  hook('SubagentStop', role('security'));
+  assert.match(runs()[0].problem, /src\/a\.js/);
 });
 
 test('the report waits until the files are in order again', (t) => {
@@ -477,6 +482,32 @@ test('a role does not end while a command it started goes on', (t) => {
     assert.match(latest(who).problem, /arka plan/, who);
     assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), new RegExp(`${who} rolünün sonucu bu hâliyle kullanılamaz`));
   }
+});
+
+test('a role that goes on after its end stands behind whoever started to write meanwhile', (t) => {
+  const { hook, role, uses, runs } = project(t);
+  hook('SessionStart', { source: 'startup' });
+  for (const who of ['coder', 'devops']) hook('SubagentStart', role(who));
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }), undefined);
+  assert.match(uses('devops', 'Read', { file_path: '/x' }).permissionDecisionReason, /coder/);
+  hook('SubagentStop', role('coder'));
+  hook('SubagentStart', role('devops'));
+  assert.match(uses('coder', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
+  assert.equal(uses('devops', 'Read', { file_path: '/x' }), undefined);
+  hook('SubagentStop', role('devops'));
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }), undefined);
+  assert.equal(runs().find((run) => run.role === 'coder').problem, null);
+});
+
+test('a role gets its place behind whoever writes already, whatever the time says there', (t) => {
+  const { work, hook, role, uses } = project(t);
+  hook('SessionStart', { source: 'startup' });
+  const other = begin({ id: 'other', role: 'devops', session: 's2', root: work.root, config: defaults });
+  saveRun(join(work.root, '.git', 'agentic'), { ...other, startedAt: other.startedAt + 60_000 });
+  hook('SubagentStart', role('coder'));
+  assert.match(uses('coder', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
+  // The start of this one was not reported.
+  assert.match(uses('tester', 'Read', { file_path: '/x' }).permissionDecisionReason, /devops/);
 });
 
 test('the files of a role that never reached its own end are looked at as well', (t) => {

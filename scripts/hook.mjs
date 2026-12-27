@@ -8,7 +8,7 @@ import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, watch } from './runs.mjs';
+import { begin, claim, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -126,7 +126,7 @@ const handlers = {
     return say('UserPromptSubmit', [news(project, input.session_id), files].filter(Boolean).join('\n'));
   },
 
-  PreToolUse(input) {
+  async PreToolUse(input) {
     const project = openProject(home(input));
     if (!project) return null;
     const { tool_name: tool, tool_input: call = {}, agent_id: agent } = input;
@@ -148,9 +148,10 @@ const handlers = {
     }
 
     if (agent && isRole(role)) {
-      const known = readRun(folder, agent) ?? newRun(project, input);
-      // Another hook may keep a role going after its end was noted.
-      const run = { ...known, ...used, ...limitsOf(config, known), ...(known.endedAt && { endedAt: null, problem: null, told: false }) };
+      const last = readRun(folder, agent);
+      // Another hook may keep a role going after its end was noted. Meanwhile somebody else may have started to write.
+      const known = !last ? await claim(folder, newRun(project, input)) : last.endedAt ? await claim(folder, { ...last, endedAt: null, problem: null, told: false }) : last;
+      const run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
         const wrong = checkModel({ config, role, ...used });
@@ -181,9 +182,9 @@ const handlers = {
     return agent ? null : say('PreToolUse', news(project, input.session_id));
   },
 
-  SubagentStart(input) {
+  async SubagentStart(input) {
     const project = isRole(input.agent_type) ? openProject(home(input)) : null;
-    if (project) saveRun(project.folder, newRun(project, input));
+    if (project) await claim(project.folder, newRun(project, input));
     return null;
   },
 
@@ -253,7 +254,7 @@ for await (const chunk of process.stdin) text += chunk;
 const input = JSON.parse(text);
 let answer;
 try {
-  answer = handlers[input.hook_event_name]?.(input);
+  answer = await handlers[input.hook_event_name]?.(input);
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
   const risky = input.hook_event_name === 'PreToolUse' && (input.tool_name === 'Agent' || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));

@@ -3,17 +3,35 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedSince, snapshot } from './changes.mjs';
 import { checkChanges, limitsOf } from './policy.mjs';
-import { readFolder, readJson, writeJson } from './store.mjs';
+import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
 export const readRun = (folder, id) => readJson(file(folder, id));
 export const readRuns = (folder) => readFolder(join(folder, 'runs'));
 export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 
-/** A role that starts now, together with what the settings allow it and the state of the files it finds. */
+/** A role that starts now, together with what the settings allow it. */
 export function begin({ id, role, session, root, config }) {
   const startedAt = Date.now();
-  return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false };
+  return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), model: null, effort: null, corrections: 0, problem: null, told: false };
+}
+
+/**
+ * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
+ * @returns the run with that time and with the files it finds; one that goes on keeps those it found at first
+ */
+export async function claim(folder, run) {
+  const placed = await withLock(folder, 'runs', () => {
+    const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
+    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt };
+    saveRun(folder, it);
+    return it;
+  });
+  if ('before' in run) return placed;
+  // What somebody else wrote until now does not belong to this run.
+  const ready = { ...placed, before: snapshot(run.root) };
+  saveRun(folder, ready);
+  return ready;
 }
 
 /** Notes a command that a role has running in the background. Each has its own file, because a role can use several tools at once. */

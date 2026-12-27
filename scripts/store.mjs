@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 /** The content of a JSON file, or null when it is missing or damaged. */
 export function readJson(path) {
@@ -10,6 +11,9 @@ export function readJson(path) {
   }
 }
 
+/** What Windows answers while another process has a file open or is removing it; that lasts only a moment. */
+const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
+
 /** Writes a JSON file in one step, so a hook that reads at the same moment never sees half of it. */
 export function writeJson(path, value) {
   mkdirSync(dirname(path), { recursive: true });
@@ -19,8 +23,7 @@ export function writeJson(path, value) {
     try {
       return renameSync(draft, path);
     } catch (error) {
-      // Windows refuses while another process has the file open; that lasts only a moment.
-      if (attempt === 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) {
+      if (attempt === 20 || !BUSY.includes(error.code)) {
         rmSync(draft, { force: true });
         throw error;
       }
@@ -44,4 +47,36 @@ export function readFolder(folder, now = Date.now()) {
     if (now - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? now) > 30 * DAY) rmSync(path, { force: true });
     return readJson(path) ?? [];
   });
+}
+
+/** A lock whose process is gone. One that is ten minutes old does not count either, because its number may belong to another process by now. */
+function abandoned(path) {
+  try {
+    if (Date.now() - statSync(path).mtimeMs > 10 * 60_000) return true;
+    process.kill(Number(readFileSync(path, 'utf8')), 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+/** Lets only one process of this computer at a time do something that has this name. */
+export async function withLock(folder, name, action) {
+  const path = join(folder, 'locks', name);
+  mkdirSync(dirname(path), { recursive: true });
+  for (const end = Date.now() + 60_000; ; await sleep(50)) {
+    try {
+      writeFileSync(path, String(process.pid), { flag: 'wx' });
+      break;
+    } catch (error) {
+      if (!['EEXIST', ...BUSY].includes(error.code)) throw error;
+      if (abandoned(path)) rmSync(path, { force: true });
+      else if (Date.now() > end) throw new Error(`Başka bir işlem ${name} kaydını bir dakikadır bırakmadı. Yeniden dene.`);
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    rmSync(path, { force: true });
+  }
 }
