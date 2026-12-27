@@ -149,9 +149,9 @@ Durum 1 ve 2'deki yol sorunları burada çözülür, çünkü dosya sistemini ok
 | `aw runs`, `aw runs end <kimlik>` | Son çalışmaları gösterir, yarıda kalmış kaydı kapatır |
 | `aw doctor` | Node, Git, Claude Code, `gh`, Codex, ayar ve modelleri denetler. Her Claude modeli ve eforu için küçük bir gerçek çağrı yapar; cevap veren modeli ve eforu Claude Code'un kancaya bildirdiği değerden okur |
 
-- [ ] Testler: `init adds what is missing and keeps what is there`, `set refuses a wrong value and writes nothing`, `set changes the settings of this session only and at once`, `set names a model or an effort that does not run and keeps the old one` (senaryo 13), `publish opens a pull request without touching the working copy`, `doctor passes a complete set-up and names whatever is missing` (senaryo 13).
-- [ ] README'de kurulum ve komutlar güncellenir, eklenti sürümü 1.1.0 olur.
-- [ ] `aw doctor` bu ortamda gerçek modellerle çalıştırılır. Commit edilir.
+- [x] Testler: `init adds what is missing and keeps what is there`, `set refuses a wrong value and writes nothing`, `set changes the settings of this session only and at once`, `set names a model or an effort that does not run and keeps the old one` (senaryo 13), `publish opens a pull request without touching the working copy`, `doctor passes a complete set-up and names whatever is missing` (senaryo 13).
+- [x] README'de kurulum ve komutlar güncellenir, eklenti sürümü 1.1.0 olur.
+- [x] `aw doctor` bu ortamda gerçek modellerle çalıştırılır. Commit edilir.
 
 ## Bitiş koşulu
 
