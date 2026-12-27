@@ -1,0 +1,159 @@
+# 4. adım: kapı, testler, güvenlik ve yayın
+
+> Uygulama: `superpowers:executing-plans` ile, görev görev. Kutular ilerlemeyi gösterir.
+
+**Amaç:** Onaylı olmayan veya kabul kriteri testle kanıtlanmayan iş birleşmesin. Birleştikten sonra bozulan şey kayda geçsin ve düzelmeden sürüm çıkmasın.
+
+**Yaklaşım:** Kurallar saf fonksiyonlardır; `aw` ile GitHub Actions aynı fonksiyonları kullanır. Actions tarafı dört küçük action'dır: kapı, `acceptance`, `security`, `post-merge` ve `release`. Projeler bunları `v1` etiketiyle çağırır.
+
+**Kullanılanlar:** 2. ve 3. adımın modülleri, OSV-Scanner 2.8.1, gitleaks 8.30.1, CodeQL.
+
+**Tasarım:** [design.md](../design.md), bölüm 7, 8, 9 ve 12; senaryo 6, 7, 8 ve 15.
+
+## Denenerek doğrulananlar
+
+- Node, Vitest ve Playwright JUnit raporu üretiyor. Node iç içe testte üst testi `testsuite` olarak yazıyor ve üst testin kendi hatasını raporda göstermiyor; komut yine de 1 ile bitiyor. Bu yüzden `acceptance` tek başına yetmez, `check` de aranır.
+- gitleaks geçersiz bir commit aralığında "no leaks found" yazıp 0 ile bitiyor. Aralık önceden denetlenmeli, hata satırı da başarısızlık sayılmalı.
+- OSV-Scanner ağa ulaşamayınca boş sonuç dosyası yazıyor ve 127 ile bitiyor. Bozuk bir kilit dosyasını, başka bulgu varsa yalnızca hata satırında bildiriyor.
+- OSV'deki npm kayıtlarının yaklaşık 750'sinde puan yok, düzey yalnızca `database_specific.severity` alanında. Kötü niyetli paket kayıtlarında (`MAL-`) hiçbiri yok.
+- İş akışı başlatma isteği (`dispatches`) bulut oturumundan GitHub'a ulaşıyor. Ortam ayarları (`environments`) buluttan okunamıyor.
+- `GITHUB_TOKEN` ile yapılan birleştirme `push` iş akışını başlatmıyor, `workflow_dispatch` başlatıyor.
+
+## Genel kısıtlar
+
+- 2. ve 3. adımın kısıtları geçerlidir.
+- `.agentic/config.json` olmayan projede kapı bugünkü gibi çalışır. Tek fark korunan dosyalardır: `.claude/`, `.agentic/config.json` ve tarayıcıların istisna dosyaları (`.gitleaks.toml`, `.gitleaksignore`, `osv-scanner.toml`).
+- Actions tarafı ayarı varsayılan daldan okur. Ayar hatalıysa kapı hiçbir şey birleştirmez.
+- İndirilen tarayıcı, sürümü ve SHA-256 değeriyle sabittir; uymayan dosya çalıştırılmaz.
+- Bulunan gizli bilginin kendisi günlüğe, özete veya Issue'ya yazılmaz.
+- Birleştirme, sürüm ve production kendiliğinden yinelenmez.
+
+## Gözden kaçabilecek durumlar
+
+1. PR açıklaması başka bir işi gösterebilir. İşin kaydındaki dal ile PR'ın dalı aynı değilse kapı beklemeli. (Görev 1)
+2. `AC-12-1` testi yokken `AC-12-10` testi geçebilir. Kriter karşılanmış sayılmamalı. (Görev 2)
+3. Test adında XML işareti, hata metninde test gibi görünen bir satır olabilir. Rapor yanlış okunmamalı. (Görev 2)
+4. Tarayıcı çalışamadığı hâlde temiz görünebilir. Denetim başarısız olmalı. (Görev 3)
+5. Aynı hata iki çalışmada görülebilir. İkinci Issue açılmamalı. (Görev 4)
+6. Kart açıkken `master` ilerleyebilir. Eski commit için verilen onay yeni commit'i yayınlamamalı. (Görev 5)
+7. `production` ortamı hiç kurulmamışsa GitHub onu korumasız oluşturur. Yayın o durumda başlamamalı. (Görev 5)
+
+## Görev 1: ayarlar ve kapı
+
+**Dosyalar:** `defaults.json`, `scripts/config.mjs`, `scripts/project.mjs`, `scripts/record.mjs`, `decide.mjs`, `gate.mjs`, `actions/hub.mjs`, `action.yml`; testleri
+
+**Arayüz:**
+
+- Yeni ayarlar ve varsayılanları: `checks: ["check", "security", "acceptance"]`, `security.blockAt: "high"`, `release.enabled: true`, `release.production: false`, `release.rollback: "docs/rollback.md"`. Bunlar yalnızca projenin tamamı için yazılır, `local` ve `cloud` bölümüne yazılamaz.
+- `project.rules`: geçici ayarlar olmadan ayar. Aşama hesabı bunu kullanır, çünkü GitHub'daki iş akışları geçici ayarı bilmez.
+- `linkOf(text) → number | null`: metindeki ilk `Work item: #12` satırı.
+- `toWork(issue, owner)`: `work.mjs`'ten `record.mjs`'e taşınır, iki taraf da kullanır.
+- `itemProblem({ item, branch, files }, documentation) → { code, reason } | null`: kodlar `none`, `other`, `unreadable`, `closed`, `branch`, `unapproved`, `documents`, `docs`. `item`: `{ number, open, record, documents: { requirements, design }, debt }`.
+- `decide(pr, { reviewer, checks, maxRounds, documentation })`: `pr.item` tanımsızsa iş koşulu aranmaz. `none` ve `other` için `ask`, diğerleri için `wait`.
+- `actions/hub.mjs`: `api`, `all`, `input`, `fileAt(path, ref)`, `readSettings(branch) → config | null`.
+
+- [ ] Testler: `a project without settings is judged as before`, `every check the settings name has to pass`, `a pull request without a work item goes to a person`, `a work item without a valid approval waits`, `another text on the branch than the approved one waits`, `a pull request of another branch than the item's waits`, `documentation the design asks for has to be there or be owed`, `settings that cannot be read merge nothing`, `the settings of the workflows cannot differ by environment`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 2: `acceptance`
+
+**Dosyalar:** `scripts/junit.mjs`, `scripts/criteria.mjs`, `scripts/documents.mjs`, `actions/acceptance/`; testleri
+
+**Arayüz:**
+
+- `readJUnit(text) → { name, suites, result }[]`: `result` `passed`, `failed` veya `skipped`. Bozuk raporda hata verir.
+- `readRequirements(...)` ayrıca `criteria: { id, requirements, marks }[]` döndürür.
+- `judge(criteria, tests, mark) → { id, requirements, marks, result, tests }[]`: `result` `passed`, `failed`, `skipped`, `missing`, `manual` veya `later`. Bir testin adında veya üst başlıklarında kriterin numarası geçiyorsa test o kriterindir.
+- `verification.json`: `{ version: 1, repository, commit, pull, workItem, run, result, problems, criteria, checks }`. `result` `passed`, `failed` veya `not-applicable`.
+
+**Kurallar**
+
+- `[test]` işaretli her kriterin geçen bir testi olmalı, başarısız testi olmamalı.
+- İş kaydı olmayan PR'da sonuç `not-applicable` olur ve denetim geçer. Kaydı okunamayan, onaysız, kapalı veya başka dala ait işte denetim başarısız olur.
+
+- [ ] Testler: `reads the reports of Node, Vitest and Playwright`, `a report that is cut off is an error`, `text that looks like a test is none`, `a criterion needs a test of its own number`, `one failed test is enough to fail a criterion`, `a criterion that nobody tests is missing`, `writes the report and fails the job when a criterion is open`, `does not apply without a work item`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 3: `security`
+
+**Dosyalar:** `scripts/scan.mjs`, `actions/security/`; testleri
+
+**Arayüz:**
+
+- `readOsv(report, blockAt) → { id, package, version, source, level, fixed, blocks }[]`: düzey puandan, yoksa `database_specific.severity` alanından gelir. İkisi de yoksa engeller.
+- `readLeaks(report) → { file, line, rule, commit }[]`: her bulgu engeller.
+- `scan({ tools, root, range, blockAt }) → { findings, leaks, problems }`: `problems` tarayıcının kendisinin çalışamadığı durumlardır ve denetimi başarısız yapar.
+- `actions/security/tools.json`: Linux x64 ve arm64 için adres ve SHA-256.
+
+**Kurallar**
+
+- PR'da yalnızca PR'ın commit'leri, diğer durumlarda dosyaların bugünkü hâli gizli bilgi için taranır. Satır içi `gitleaks:allow` sayılmaz.
+- CodeQL proje şablonunda ayrı iştir ve yalnızca public depoda çalışır.
+
+- [ ] Testler: `a finding at or above the limit blocks`, `a finding without any level blocks`, `a scanner that did not finish is a problem, not a clean result`, `an unknown range of commits is a problem`, `a secret is never repeated`, `a download with another content is not run`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 4: birleştirmeden sonra
+
+**Dosyalar:** `scripts/defect.mjs`, `scripts/after.mjs`, `scripts/stage.mjs`, `scripts/work.mjs`, `scripts/flow.mjs`, `scripts/items.mjs`, `actions/post-merge/`; testleri
+
+**Arayüz:**
+
+- `failuresOf({ needs, tests, criteria }) → { name, criterion }[]`
+- `fresh(failures, issues) → failures`: açık bir `defect` kaydında yazmayanlar.
+- `report(failures, { item, pull, commit, run }) → { title, body }`
+- `readAfter(project, work, pull) → { tests: { state, url }, defects, debts, manual, release, releaseRun }`
+- Kayıtta yeni alan: `fixes: { number, label, since }`. Birleşmiş işin sonraki dalını gösterir.
+- `aw test <no>`, `aw fix <no> <kayıt> [dal]`, `aw debt <no> [neden]`.
+
+**Kurallar**
+
+- `post-merge` `master`'da çalışır. Başarısız test, başarısız iş ve testi olmayan `[post-merge]` kriteri tek bir `defect` kaydına yazılır.
+- `aw fix` yeni bir onay istemez. Dal güncel `master`'dan açılır, `Fixes #15` satırı PR'a eklenir ve rollerin eski çalışmaları sayılmaz.
+- `aw done` yalnızca aşama COMPLETED iken çalışır.
+
+- [ ] Testler: `a failure that is on record is not reported again`, `a job that failed without a test is a failure too`, `a criterion for after the merge needs its test there`, `the stage follows the tests after the merge`, `a defect leads to a new branch without a new approval`, `a debt of documentation needs only the documentation role`, `an item with an open step cannot be closed`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 5: elle kontrol ve sürüm
+
+**Dosyalar:** `scripts/cards.mjs`, `scripts/approval.mjs`, `scripts/release.mjs`, `scripts/hook.mjs`, `scripts/policy.mjs`, `actions/release/`; testleri
+
+**Arayüz:**
+
+- `aw card <no> manual`: `[elle]` işaretli kriterleri kartta sorar. Onay, gereksinim metninin parmak iziyle kayda yazılır.
+- `aw release`: sürümün içindeki işleri, engelleri ve önerilen numarayı gösterir. `aw release 1.4.0`: kartı hazırlar.
+- `releaseProblems({ version, last, commit, head, tests, issues }) → string[]`: `aw`, kanca ve action aynı fonksiyonu kullanır.
+- `notesOf(changelog, version) → string | null`: `CHANGELOG.md` içindeki bölüm. Yoksa GitHub'ın PR listesi kullanılır.
+- `release` action çıktısı: `tag`, `production`.
+
+**Kurallar**
+
+- Kart onaylanınca kanca `release.yml` iş akışını sürüm ve commit ile başlatır. Başka bir yol kancada kapalıdır.
+- Commit, `master`'ın son commit'i olmalı, `post-merge` onda geçmeli, açık `defect` ve `docs-debt` olmamalı, security rolü son birleştirmeden sonra çalışmış olmalı.
+- Production için depo public olmalı, `production` ortamında onaylayan biri bulunmalı ve yönetici korumayı atlayamamalı, geri alma dokümanı depoda olmalı. Biri eksikse sürüm de çıkmaz.
+- `chore` ve `docs` türündeki iş sürüm beklemez.
+
+- [ ] Testler: `a release needs the newest commit, its tests and no open defect`, `an answer for an older commit releases nothing`, `only the card starts the release`, `a release that exists is not made again`, `production needs a protected environment and a written way back`, `the notes come from the changelog`, `criteria checked by hand need the user's word`.
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 6: kurulum ve metinler
+
+**Dosyalar:** `templates/` (`ci.yml`, `post-merge.yml`, `release.yml`, `dependabot.yml`, `review-gate.yml`, `AGENTS.review.md`), `scripts/init.mjs`, `scripts/doctor.mjs`, `scripts/aw.mjs`, `roles/`, `README.md`, `design.md`, `.github/workflows/ci.yml`; testleri
+
+- `aw init` eksik iş akışlarını ekler, var olanı değiştirmez. Projenin kendi CI dosyası varsa eklenecek işleri yazdırır.
+- `aw ruleset`: `master` kural setini projenin `checks` ayarıyla yazdırır.
+- `aw doctor`: iş akışlarını, `junit` çıktısını ve etkin kural setini denetler.
+- Bu deponun CI'ında `security`, `codeql` ve `acceptance` işleri kendi action'larıyla çalışır.
+
+- [ ] Testler: `init adds the workflows and keeps the project's own`, `the ruleset asks for every check of the settings`, `doctor names what is missing on GitHub`, `every third-party action is pinned to a full commit` (action dosyalarını da kapsar).
+- [ ] Yazılır, testler geçer, commit edilir.
+
+## Görev 7: kanıt
+
+- [ ] Actions'ta: bu deponun PR'ında dört iş gerçek çalıştırıcıda geçer.
+- [ ] Deneme deposunda senaryo 8: onaylı ve testli PR kendiliğinden birleşir, `post-merge` başlar.
+- [ ] Deneme deposunda senaryo 6: Codex bulgusu düzelir, denetimler yeniden çalışır.
+- [ ] Deneme deposunda senaryo 7: bozulan test `defect` kaydı açar, `aw fix` ile düzelir, ikinci kayıt açılmaz.
+- [ ] Deneme deposunda senaryo 15: açığı bilinen bir paket birleştirmeyi durdurur.
+- [ ] Deneme deposunda sürüm: kart, etiket ve GitHub sürümü; korumasız `production` ortamında durma.
