@@ -38,9 +38,8 @@ export const ROLES = Object.keys(FIELDS);
 /** Objects are combined, everything else is replaced. */
 function merge(base, extra) {
   if (!isObject(base) || !isObject(extra)) return extra;
-  const result = { ...base };
-  for (const [key, value] of Object.entries(extra)) result[key] = Object.hasOwn(base, key) ? merge(base[key], value) : value;
-  return result;
+  // Built from entries, because assigning a key such as "__proto__" would hide it from the checks.
+  return Object.fromEntries([...Object.entries(base), ...Object.entries(extra).map(([key, value]) => [key, Object.hasOwn(base, key) ? merge(base[key], value) : value])]);
 }
 
 function problems(config) {
@@ -90,6 +89,11 @@ export function withValue(settings, path, value) {
   const inner = isObject(settings?.[key]) ? settings[key] : {};
   return { ...settings, [key]: rest.length ? withValue(inner, rest.join('.'), value) : value };
 }
+
+export const valueAt = (settings, path) => path.split('.').reduce((value, key) => value?.[key], settings);
+
+/** Every single value of the settings with its path, such as ["agents.coder.effort", "high"]. */
+export const values = (settings, path = []) => Object.entries(settings).flatMap(([key, value]) => (isObject(value) ? values(value, [...path, key]) : [[[...path, key].join('.'), value]]));
 
 /** The same model may carry a context suffix or the date of its snapshot. */
 export function sameModel(a, b) {

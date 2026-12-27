@@ -50,9 +50,12 @@ test('names every wrong field instead of guessing', () => {
   wrong({ agents: { coder: { efort: 'low' } } }, 'agents.coder.efort');
   wrong({ agents: { sre: { model: 'claude-opus-5-6' } } }, 'agents.sre');
   wrong({ colour: 'red' }, 'colour');
+  wrong(JSON.parse('{ "__proto__": { "checks": [] } }'), '__proto__');
   // An alias moves to a newer model on its own, which would be a silent change.
   wrong({ agents: { coder: { model: 'opus' } } }, 'agents.coder.model');
   wrong({ agents: { coder: { model: 'gpt-6.3-astra' } } }, 'agents.coder.model');
+  wrong({ agents: { reviewer: { model: 'claude-opus-5-6' } } }, 'agents.reviewer.model');
+  wrong({ agents: { analyst: { approval: ['requirement'] } } }, 'agents.analyst.approval');
   wrong({ agents: { coder: { effort: 'hgih' } } }, 'agents.coder.effort');
   wrong({ agents: { coder: { provider: 'mistral' } } }, 'agents.coder.provider');
   wrong({ agents: { coder: { timeoutMinutes: 0, retries: 1.5, enabled: 'yes' } } }, 'enabled', 'timeoutMinutes', 'retries');

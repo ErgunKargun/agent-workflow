@@ -3,11 +3,11 @@ import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { instructions, overview, writeAgents } from './agents.mjs';
-import { ROLES } from './config.mjs';
+import { instructions, overview } from './agents.mjs';
+import { ROLES, values } from './config.mjs';
 import { currentBranch, locate } from './git.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, writtenFiles } from './policy.mjs';
-import { isKnown, openProject, remember, SETTINGS, syncProject } from './project.mjs';
+import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, inspect, news, readRun, readRuns, saveRun } from './runs.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -68,47 +68,56 @@ function review(project, run) {
 }
 
 /** What the main session needs to know at its start. */
-function briefing(project) {
-  const { config, errors, overrides, source, environment, ended } = project;
-  const values = (settings) => Object.entries(settings.agents ?? {}).flatMap(([role, fields]) => Object.entries(fields).map(([key, value]) => `agents.${role}.${key} = ${JSON.stringify(value)}`)).join(', ');
+function briefing({ config, errors, overrides, source, environment }, ended) {
+  const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config.agents.orchestrator),
     '## Bu oturum\n',
     `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
-    ...(Object.keys(overrides).length ? [`- Bu oturumun geçici ayarı: ${values(overrides)}`] : []),
-    ...(ended ? [`- Önceki oturumun geçici ayarı sona erdi: ${values(ended)}. Kullanıcıya söyle; kalıcı olmasını isterse \`aw config publish\` gerekir.`] : []),
+    ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
+    ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
     ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
   ].join('\n');
 }
 
+const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
+
+/** Reads the settings for a session and prepares the role files. */
+function prepare(input, online = false) {
+  const project = readProject({ ...home(input), online });
+  return project?.config ? { ...project, errors: [...project.errors, ...writeRoles(project).errors] } : project;
+}
+
 /** Introduces the workflow to a session. */
-function introduce(event, input, options) {
-  const dir = process.env.CLAUDE_PROJECT_DIR ?? input.cwd;
-  const project = syncProject({ dir, ...options });
+function introduce(event, input, online) {
+  const { dir } = home(input);
+  const project = prepare(input, online);
   if (project?.notice) return say(event, project.notice);
   if (!project) {
     // A cloud session with several repositories starts in the folder above them.
     const managed = event === 'SessionStart' && !locate(dir) && existsSync(dir) && readdirSync(dir).filter((name) => existsSync(join(dir, name, SETTINGS)));
     return managed && managed.length ? say(event, `Ajan sistemi bu oturumda kapalı: oturum bir deponun içinde değil, üst klasörde başladı (${managed.join(', ')}). Kullanıcı sistemi istiyorsa oturumu tek depoyla başlatmalı; bunu ona söyle.`) : null;
   }
-  remember(project.folder, input.session_id);
-  return { ...say(event, briefing(project)), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+  const known = readSession(project, input.session_id);
+  const ended = known ? {} : lastOverrides(project);
+  if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {} });
+  return { ...say(event, briefing(project, ended)), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
 }
 
 const handlers = {
-  SessionStart: (input) => introduce('SessionStart', input, { online: ['startup', 'resume'].includes(input.source), fresh: input.source === 'startup' }),
+  SessionStart: (input) => introduce('SessionStart', input, ['startup', 'resume'].includes(input.source)),
 
   UserPromptSubmit(input) {
-    const project = openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd });
+    const project = openProject(home(input));
     // The plugin may have been loaded after the session had started; then this is the first chance.
-    if (!project || !isKnown(project.folder, input.session_id)) return introduce('UserPromptSubmit', input, { fresh: true });
-    syncProject({ dir: project.projectRoot });
+    if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
+    prepare(input);
     return say('UserPromptSubmit', news(project, input.session_id));
   },
 
   PreToolUse(input) {
-    const project = openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd });
+    const project = openProject(home(input));
     if (!project) return null;
     const { tool_name: tool, tool_input: call = {}, agent_id: agent } = input;
     const { config, errors, folder } = project;
@@ -121,7 +130,7 @@ const handlers = {
       const decision = checkSpawn({ config, errors, call, caller: { agent: agent && role, ...used }, runs: readRuns(folder), root: place.root, now: Date.now(), approvals: null });
       if (decision?.decision === 'deny') return decide(decision);
       if (isRole(call.subagent_type)) {
-        const written = writeAgents(project.projectRoot, join(project.common, 'info', 'exclude'), config);
+        const written = writeRoles(project);
         if (written.errors.length) return deny(written.errors.join('\n'));
         if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
       }
@@ -159,13 +168,13 @@ const handlers = {
   },
 
   SubagentStart(input) {
-    const project = isRole(input.agent_type) ? openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd }) : null;
+    const project = isRole(input.agent_type) ? openProject(home(input)) : null;
     if (project) saveRun(project.folder, newRun(input, workplace(project, input)));
     return null;
   },
 
   SubagentStop(input) {
-    const project = isRole(input.agent_type) && input.agent_id ? openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd }) : null;
+    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
     const run = project && readRun(project.folder, input.agent_id);
     if (!run) return null;
     const used = { model: input.model ?? run.model, effort: input.effort?.level ?? run.effort };
@@ -181,14 +190,14 @@ const handlers = {
 
   /** A role that ends with an API error, such as a model that does not exist, never reaches SubagentStop. */
   StopFailure(input) {
-    const project = isRole(input.agent_type) && input.agent_id ? openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd }) : null;
+    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
     const run = project && readRun(project.folder, input.agent_id);
     if (run) saveRun(project.folder, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
     return null;
   },
 
   PostToolUse(input) {
-    const project = openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd });
+    const project = openProject(home(input));
     const { status, agentId } = input.tool_response ?? {};
     const run = project && agentId ? readRun(project.folder, agentId) : null;
     if (!run) return null;

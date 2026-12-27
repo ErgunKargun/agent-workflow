@@ -1,5 +1,5 @@
 {
   "name": "agent-workflow",
   "owner": { "name": "ErgunKargun" },
-  "plugins": [{ "name": "agent-workflow", "source": "./", "description": "Pull request loop: one agent writes, another reviews, a GitHub Action merges." }]
+  "plugins": [{ "name": "agent-workflow", "source": "./", "description": "Roles with fixed models, checked by hooks, and a pull request loop: one agent writes, another reviews, a GitHub Action merges." }]
 }

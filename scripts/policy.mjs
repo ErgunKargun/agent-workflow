@@ -186,7 +186,8 @@ function problem(argv, context) {
   const [verb, action] = own;
   if (context.role !== 'orchestrator') return ['run', 'init'].includes(verb) || (['config', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
   if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
-  return verb === 'config' && action ? ask(`Ayar değişsin mi? ${own.slice(1).join(' ')}`) : null;
+  if (verb !== 'config' || !action) return null;
+  return ask(action === 'publish' ? 'Bu oturumun geçici ayarını kalıcı yapan PR açılsın mı?' : `Bu oturumun ayarı değişsin mi? ${own.slice(2).join(' ')}`);
 }
 
 /**

@@ -145,11 +145,11 @@ proje/                              sistemin kurulduğu depo
 | Olay | Kontrol |
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
-| Rol başlatılır | Rol kayıtlı ve açık mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
+| Rol başlatılır | Rol kayıtlı ve açık mı, rol dosyası ayarla aynı mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
 | Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor |
 | Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
-| Rol biter | Yetkisi dışında bir dosya değiştiyse sonucu reddeder. Süre, model, efor ve varsa token sayısını kaydeder |
+| Rol biter | Yetkisi dışında bir dosya değiştiyse rolü en çok iki kez düzeltmeye gönderir, düzelmezse sonucu reddeder. API hatasıyla duran rolün hatasını olduğu gibi bildirir. Süre, model, efor ve varsa token sayısını kaydeder |
 
 Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar.
 
@@ -178,6 +178,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 
 ```json
 {
+  "version": 1,
   "agents": {
     "coder": { "effort": "high", "timeoutMinutes": 60, "retries": 2, "maxTurns": 80 },
     "refactor": { "enabled": false, "schedule": "weekly" }
@@ -190,13 +191,14 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 }
 ```
 
-- Rol alanları: `provider`, `model`, `effort`, `enabled`, `tools`, `write`, `timeoutMinutes`, `retries`, `maxTurns`, `mode` (`auto`, `manual`, `scheduled`), `approval`.
-- Öncelik sırası: eklentinin varsayılanları, sonra proje ayarı, en son `local` veya `cloud` bölümü. Sonraki öncekini ezer.
+- Rol alanları: `provider` (`anthropic` veya `openai`), `model`, `effort`, `enabled`, `tools`, `write`, `timeoutMinutes`, `retries`, `maxTurns`, `mode` (`auto`, `manual`, `scheduled`), `approval`.
+- Öncelik sırası: eklentinin varsayılanları, proje ayarı, `local` veya `cloud` bölümü, en son oturumun geçici ayarı. Sonraki öncekini ezer.
 - Alt ajan dosyaları her oturum başında bu ayardan `.claude/agents/` altına üretilir ve commit edilmez. Böylece ayar ile çalışan ajan birbirinden ayrılamaz. Projede aynı adla elle yazılmış bir ajan varsa üzerine yazılmaz, hata verilir.
-- Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden kontrol edilir. Claude modelleri için `aw doctor`, ayar değiştiğinde model başına küçük bir gerçek çağrı yapar.
+- Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden, Claude modelleri küçük bir gerçek çağrıyla kontrol edilir. Bunu `aw doctor` ve modeli veya eforu değiştiren `aw config set` yapar.
 - `approvals.duet`, Duet üzerinden onayı açar (bölüm 6). Yalnızca birleştirdiğin bir PR ile açılabilir, oturum içinden açılamaz.
-- Roller ayar dosyasını değiştiremez. Orchestrator onu yalnızca sen isteyince, `aw config` ile değiştirir.
-- Kapı ve CI, ayarı `master`'dan okur. Bir PR kendi kuralını gevşetemez.
+- Roller ayar dosyasını değiştiremez. Orchestrator ayarı yalnızca sen isteyince `aw config set` ile değiştirir ve her seferinde izin sorusu çıkar. Değişiklik yalnızca o oturumda geçerlidir. Çalışmayan bir model veya efor kaydedilmez, eskisi kalır.
+- `aw config publish` oturumun ayarını kalıcı yapan PR'ı açar. Kapı bu PR'ı kendiliğinden birleştirmesin diye `hold` etiketi koyar.
+- Kancalar, `aw`, kapı ve CI, ayarı `master`'dan okur. Ne bir PR ne de çalışma kopyasındaki bir değişiklik kuralı gevşetebilir.
 
 ### Model sessizce değişmesin
 
@@ -220,6 +222,8 @@ Hepsinde iş durur, sorun açıkça yazılır ve senden karar istenir. İstersen
 | "Reviewer'ın modelini değiştir" | `aw config set agents.reviewer.model ...` |
 | "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
 | "Security ajanını kapat" | `aw config set agents.security.enabled false` |
+| "Bu ayar kalıcı olsun" | `aw config publish` |
+| "Hangi roller çalıştı?" | `aw runs` |
 | "İşler ne durumda?" | `aw status` |
 | "12 numaradan devam et" | `aw resume 12` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
@@ -445,7 +449,7 @@ Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı 
 |---|---|---|
 | Eklenti | claude.ai hesabından eşitlenir | Aynı |
 | İzin soruları | `auto` kipinde her komutta sormaz; kancalar yine engeller | Aynı |
-| Proje ayarındaki model koruması | Her zaman okunur | Oturum tek depoyla başladıysa okunur. Okunmasa da kanca modeli karşılaştırır |
+| Depo sayısı | Oturum projenin klasöründe başlar | Oturum tek depoyla başlatılır. Birden çok depoyla başlarsa sistem kapalı kalır ve bunu söyler |
 | Codex | Bir kez giriş | Kurulum betiği ve her yeni oturumda kod onayı |
 | GitHub | Dar yetkili anahtar | Claude'un GitHub bağlantısı. Yalnızca REST; etiket gönderemez |
 | Dal adı | `feature/...` | `claude/...` olabilir. Kapı dal adına bakmaz |

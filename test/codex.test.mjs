@@ -1,32 +1,22 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { codexProblems, runCodex } from '../scripts/codex.mjs';
 import { find, run } from '../scripts/run.mjs';
+import { folder, standIns } from './support.mjs';
 
-const FAKE = fileURLToPath(new URL('fake-codex.mjs', import.meta.url));
-
-/** Puts a program called "codex" first on the path, in the form npm installs it. */
+/** Lets this process find a stand-in for Codex. */
 function fake(t, plan) {
-  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw codex ')));
+  const home = folder(t);
   const before = { ...process.env };
   t.after(() => {
     for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
     Object.assign(process.env, before);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  if (process.platform === 'win32') writeFileSync(join(folder, 'codex.cmd'), `@"${process.execPath}" "${FAKE}" %*\r\n`);
-  else {
-    writeFileSync(join(folder, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
-    chmodSync(join(folder, 'codex'), 0o755);
-  }
-  process.env.PATH = `${folder}${delimiter}${process.env.PATH}`;
-  process.env.FAKE_CODEX = JSON.stringify(plan(folder));
-  return folder;
+  Object.assign(process.env, standIns(t, { codex: plan(home) }));
+  return home;
 }
 const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), timeoutMs: 20_000, ...change });
 
@@ -36,13 +26,13 @@ test('returns the last answer and the used tokens', async (t) => {
 });
 
 test('passes the model, the effort and the narrowest sandbox, and never an API key', async (t) => {
-  const folder = fake(t, (f) => ({ record: join(f, 'record.json') }));
+  const home = fake(t, (f) => ({ record: join(f, 'record.json') }));
   process.env.OPENAI_API_KEY = 'x';
   process.env.CODEX_API_KEY = 'x';
-  const cwd = join(folder, 'my project');
+  const cwd = join(home, 'my project');
   mkdirSync(cwd);
   await ask({ cwd });
-  const seen = JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8'));
+  const seen = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8'));
   assert.equal(seen.input, 'Görev: "ölç" & bitir');
   assert.equal(realpathSync.native(seen.cwd), cwd);
   assert.deepEqual(seen.keys, []);
@@ -50,26 +40,26 @@ test('passes the model, the effort and the narrowest sandbox, and never an API k
   assert.deepEqual([value('--model'), value('--effort'), value('--sandbox'), value('--web-search')], ['gpt-6.3-astra', 'max', 'read-only', 'disabled']);
   for (const flag of ['--ephemeral', '--ignore-user-config', '--ignore-rules', '--no-subagents', '--json']) assert.ok(seen.args.includes(flag), flag);
   await ask({ writes: true });
-  assert.ok(JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')).args.includes('workspace-write'));
+  assert.ok(JSON.parse(readFileSync(join(home, 'record.json'), 'utf8')).args.includes('workspace-write'));
 });
 
 test('does not start without the subscription, the model or the effort', async (t) => {
   for (const [plan, change, expected] of [
-    [{ login: 'Not logged in' }, {}, /codex login/],
+    [{ login: 'Not logged in' }, {}, /giriş yapılmamış/],
     [{ login: 'Logged in using an API key - sk-1' }, {}, /ücretli/],
     [{ models: 'no json' }, {}, /model listesi okunamadı/],
     [{}, { model: 'gpt-9' }, /gpt-9 modeli yok\. Olanlar: gpt-6\.3-astra$/],
     [{}, { effort: 'xhigh' }, /xhigh eforu yok\. Olanlar: low, high, max/],
   ]) {
-    const folder = fake(t, (f) => ({ ...plan, record: join(f, 'record.json') }));
+    const home = fake(t, (f) => ({ ...plan, record: join(f, 'record.json') }));
     assert.match((await ask(change)).problem, expected);
-    assert.equal(existsSync(join(folder, 'record.json')), false);
+    assert.equal(existsSync(join(home, 'record.json')), false);
   }
 });
 
 test('names a missing program', async (t) => {
-  const folder = fake(t, () => ({}));
-  process.env.PATH = join(folder, 'empty');
+  const home = fake(t, () => ({}));
+  process.env.PATH = join(home, 'empty');
   assert.match((await codexProblems([]))[0], /kurulu değil/);
   assert.equal(find('codex'), null);
 });
@@ -96,9 +86,9 @@ test('a turn that failed or never ended is a problem', async (t) => {
 });
 
 test('when the time is over the program ends with everything it started', async (t) => {
-  const folder = fake(t, (f) => ({ hang: join(f, 'pid') }));
+  const home = fake(t, (f) => ({ hang: join(f, 'pid') }));
   assert.match((await ask({ timeoutMs: 1_500 })).problem, /süresi doldu/);
-  const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'));
+  const pid = Number(readFileSync(join(home, 'pid'), 'utf8'));
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let i = 0; i < 50 && alive(); i++) await sleep(100);
   assert.equal(alive(), false);

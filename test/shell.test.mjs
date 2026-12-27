@@ -30,6 +30,8 @@ test('reads the commands that really run', () => {
     ["bash <<'EOF'\ngit push\nEOF\nls", ['bash', 'git push', 'ls']],
     ['cat <<EOF\n$(git push)\nEOF', ['git push', 'cat']],
     ['git push # origin', ['git push']],
+    ['ls "\\"" && git push', ['ls "', 'git push']],
+    ['ls ${x:-"a b"} && git push', ['ls ${x:-"a b"}', 'git push']],
   ]) assert.deepEqual(argv(text)?.map((c) => c.replace(/\s*\$\(\)/g, '')).filter((c) => c && !/^echo$/.test(c)).sort(), [...expected].sort(), text);
 });
 
@@ -40,6 +42,8 @@ test('text that only mentions a command is no command', () => {
     "cat > notes.md <<'EOF'\ngit push origin master\n$(gh pr merge 1)\nEOF",
     'ls # git push origin master',
     'grep -rn "gh pr merge" docs',
+    'echo "\\$(git push) \\`gh pr merge 1\\`"',
+    'cat <<EOF\n\\$(git push)\nEOF',
   ]) assert.equal(argv(text).some((c) => /^(git push|gh )/.test(c)), false, text);
 });
 

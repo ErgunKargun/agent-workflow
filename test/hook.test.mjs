@@ -1,35 +1,19 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openProject, saveOverrides } from '../scripts/project.mjs';
+import { readSession, saveSession } from '../scripts/project.mjs';
 import { readRuns } from '../scripts/runs.mjs';
+import { clone, CONFIG } from './support.mjs';
 
 const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
 const MAIN = { model: 'claude-opus-5-6', effort: { level: 'max' } };
-const CONFIG = '.agentic/config.json';
 
-function workcopy(root) {
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
-  return { root, git, put, commit: (message) => { git('add', '-A'); git('commit', '-q', '-m', message); } };
-}
-
-/** A project cloned from an "origin" whose default branch holds these settings. `hook` runs the script as Claude Code does. */
-function project(t, settings = { version: 1 }) {
-  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw-hook-')));
-  t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
-  mkdirSync(join(folder, 'origin'));
-  const origin = workcopy(join(folder, 'origin'));
-  origin.git('init', '-q', '-b', 'master');
-  origin.put('src/a.js', 'one\n');
-  if (settings) origin.put(CONFIG, typeof settings === 'string' ? settings : JSON.stringify(settings));
-  origin.commit('first');
-  origin.git('clone', '-q', origin.root, join(folder, 'work'));
-  const work = workcopy(join(folder, 'work'));
+/** A project whose hooks run as Claude Code runs them. */
+function project(t, settings) {
+  const { folder, origin, work } = clone(t, settings);
   const hook = (event, input = {}, { env = {}, session = 's1' } = {}) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [HOOK], {
       input: JSON.stringify({ session_id: session, cwd: work.root, hook_event_name: event, ...input }), encoding: 'utf8',
@@ -283,15 +267,21 @@ test('a plugin that was loaded late introduces itself with the first message', (
   assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' }, { session: 's2' })), /You are the orchestrator/);
 });
 
-test('temporary settings last for one session and their end is announced', (t) => {
+test('temporary settings belong to one session', (t) => {
   const { work, hook, agentFile } = project(t);
+  const place = { common: join(work.root, '.git') };
+  const effort = () => /\neffort: (.+)\n/.exec(readFileSync(agentFile('coder'), 'utf8'))[1];
   hook('SessionStart', { source: 'startup' });
-  saveOverrides(openProject({ dir: work.root }), { agents: { coder: { effort: 'max' } } });
+  saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
   assert.equal(hook('UserPromptSubmit', { prompt: 'x' }), null);
-  assert.match(readFileSync(agentFile('coder'), 'utf8'), /\neffort: max\n/);
-  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /geçici ayarı: agents\.coder\.effort = "max"/);
-  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /sona erdi: agents\.coder\.effort = "max"/);
-  assert.match(readFileSync(agentFile('coder'), 'utf8'), /\neffort: high\n/);
+  assert.equal(effort(), 'max');
+  // The next session works with the settings of the project and says so. The first one keeps its own.
+  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /bu oturumda geçerli değil: agents\.coder\.effort = "max"/);
+  assert.equal(effort(), 'high');
+  hook('UserPromptSubmit', { prompt: 'x' });
+  assert.equal(effort(), 'max');
+  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Bu oturumun geçici ayarı: agents\.coder\.effort = "max"/);
+  assert.doesNotMatch(contextOf(hook('SessionStart', { source: 'clear' }, { session: 's3' })), /geçici ayar/);
 });
 
 test('removing the settings from the default branch switches everything off', (t) => {
@@ -307,7 +297,9 @@ test('removing the settings from the default branch switches everything off', (t
 
 test('a session above several repositories says that the system is off', (t) => {
   const { folder, hook } = project(t);
-  assert.match(contextOf(hook('SessionStart', { source: 'startup', cwd: folder }, { env: { CLAUDE_PROJECT_DIR: folder } })), /kapalı.*origin, work/);
+  const above = { env: { CLAUDE_PROJECT_DIR: folder } };
+  assert.match(contextOf(hook('SessionStart', { source: 'startup', cwd: folder }, above)), /kapalı.*origin, work/);
+  assert.equal(hook('PreToolUse', { ...MAIN, cwd: folder, tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose' } }, above), null);
 });
 
 test('a guard that breaks refuses risky tools and lets reading go on', (t) => {

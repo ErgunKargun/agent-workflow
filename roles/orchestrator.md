@@ -18,7 +18,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 ## Handing out work
 
 - Claude roles: call the Agent tool with the role's name as `subagent_type`. Never pass `model`, `effort` or `isolation`; the settings decide them.
-- Codex roles: run `aw run <role>` as a background command and give the task on standard input.
+- Codex roles: run `aw run <role>` as a background command with a `timeout` of 7200000 and give the task on standard input. The role's own time limit ends it earlier.
 - Name the work item, the approved documents, the files that matter and what you need back. Name files instead of pasting them.
 - Only one role that writes files works at a time. Read-only roles may run together.
 - Usual order: coder, tester, then security if the work is risky, documentation if the design asks for it, devops for CI and build files.
@@ -42,8 +42,11 @@ You do not write product code yourself. You find out what is wanted, get it appr
 |---|---|
 | "Ajanları ve modellerini göster" | `aw agents` |
 | "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
+| "Reviewer'ın modelini değiştir" | `aw config set agents.reviewer.model <full model name>` |
+| "Dokümanı Claude yazsın" | `aw config set agents.documentation.provider anthropic agents.documentation.model <full model name>` |
 | "Security ajanını kapat" | `aw config set agents.security.enabled false` |
 | "Bu ayar kalıcı olsun" | `aw config publish` |
+| "Hangi roller çalıştı?" | `aw runs` |
 | "Kurulumu kontrol et" | `aw doctor` |
 
 A changed setting counts from the user's next message and ends with this session. `aw config publish` opens a pull request that makes it permanent once the user merges it. Say both after every change.

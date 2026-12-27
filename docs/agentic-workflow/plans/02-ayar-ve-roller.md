@@ -19,6 +19,7 @@
 - Model adı tam yazılır (`claude-opus-5-6`). `opus` gibi kısa adlar sürüm değiştirdiği için reddedilir.
 - Onay kaydı 3. adımda gelir. O zamana kadar onay isteyen roller başlamaz.
 - Kullanıcıya giden metinler Türkçe, kod ve rol talimatları İngilizcedir.
+- Geçici ayar onu yapan oturuma aittir. Aynı projede açılan başka bir oturum onu ne kullanır ne de bitirir.
 
 ## Gözden kaçabilecek durumlar
 
@@ -27,6 +28,7 @@
 3. Yasak bir komut commit mesajında veya heredoc içinde yalnızca geçiyorsa engellenmemeli; `bash -c`, `$(...)` veya `&&` ardında gerçekten çalışıyorsa engellenmeli. (Görev 3)
 4. Rol çalışırken kullanıcı kendi editöründe dosya değiştirebilir. Rol bu değişikliği geri almamalı. (Görev 4)
 5. Eklenti oturum başladıktan sonra yüklenebilir veya durum dosyası bozulabilir. Sistem sessizce kapalı kalmamalı. (Görev 4)
+6. API hatasıyla duran bir rol `SubagentStop` olayına ulaşmaz. Kaydı açık kalıp sonraki rolü bekletmemeli. (Görev 4)
 
 ## Görev 1: ayar
 
@@ -73,9 +75,10 @@
 
 - `allowed(patterns, path) → boolean`: son eşleşen kural geçerlidir, `!` çıkarır, büyük/küçük harf ayrılmaz.
 - `commands(text) → { argv: string[], writes: string[] }[] | null`: kabuk metnindeki basit komutlar ve yönlendirmeyle yazdıkları dosyalar; çözülemezse `null`.
-- `checkSpawn({ config, errors, call, caller, runs, root, now, approvals }) → { decision, reason } | null`
-- `checkRun({ config, errors, role, model, effort, startedAt, now }) → string | null`: doluysa rol durdurulur.
-- `checkWrite({ config, role, path }) → string | null`
+- `checkStart({ config, errors, role, runs, root, now, approvals }) → { decision, reason } | null`: Codex rolleri için de geçerli olan koşullar.
+- `checkSpawn({ call, caller, ...start }) → { decision, reason } | null`
+- `checkModel({ config, role, model, effort }) → string | null`, `checkRun({ config, errors, run, runs, model, effort, now }) → string | null`: doluysa rol durdurulur.
+- `checkWrite({ config, role, path }) → string | null`, `checkChanges({ config, run, runs, paths }) → string[]`: kimsenin değiştirmemesi gereken dosyalar.
 - `checkCommand({ config, role, text, branch, defaultBranch }) → { decision, reason } | null`
 - `checkTool(name, input) → string | null`: GitHub bağlayıcısının araçları için aynı kurallar.
 
@@ -90,58 +93,63 @@
 
 Durum 1 ve 2'deki yol sorunları burada çözülür, çünkü dosya sistemini okumak gerekir: `a path is judged by the file it reaches`.
 
-**Dosyalar:** `hooks/hooks.json`, `scripts/project.mjs`, `scripts/changes.mjs`, `scripts/hook.mjs`, `test/hook.test.mjs`
+**Dosyalar:** `hooks/hooks.json`, `scripts/git.mjs`, `scripts/store.mjs`, `scripts/project.mjs`, `scripts/runs.mjs`, `scripts/changes.mjs`, `scripts/hook.mjs`, `test/changes.test.mjs`, `test/hook.test.mjs`
 
 **Arayüz:**
 
-- `openProject({ dir, env }) → project | null`: depo kökü, ortak Git klasörü, etkin ayar ve hatalar. Durum `<ortak git klasörü>/agentic/` altındadır.
-- `startProject({ dir, env, session }) → project | null`: varsayılan dalı günceller, ayarı okur, rol dosyalarını yazar.
-- `snapshot(root) → object`, `changedSince(root, before, defaultBranch) → string[]`
+- `readProject({ dir, session, env, online }) → project | { notice } | null`: varsayılan daldaki ayarı yeniden okur. `openProject({ dir, session, env })` son okunan hâlini verir. Durum `<ortak git klasörü>/agentic/` altındadır.
+- `writeRoles(project, root) → { errors, changed }`: rol dosyalarını ayara uydurur.
+- `readSession(place, id)`, `saveSession(place, session)`: oturumun başladığı klasör ve geçici ayarı.
+- `begin(run)`, `inspect(project, run)`, `news(project, session)`: rol kayıtları.
+- `snapshot(root) → object | null`, `changedSince(root, before, defaultBranch) → { [yol]: 'new' | 'deleted' | 'changed' } | null`
 
 **Olaylar**
 
 | Olay | Yapılan |
 |---|---|
 | SessionStart, UserPromptSubmit | Ayar ve rol dosyaları hazırlanır, orchestrator talimatı eklenir. İkincisi yalnızca ilki çalışmadıysa devreye girer (durum 5). Biten bir rolün sorunu varsa orchestrator'a bildirilir |
-| PreToolUse `Agent` | `checkSpawn`; kanca çökerse çağrı engellenir (`onFailure: "block"`) |
-| PreToolUse, diğer araçlar | `checkRun`, `checkWrite`, `checkCommand` |
+| PreToolUse `Agent` | `checkSpawn`; rol dosyası ayarla aynı değilse yeniden yazılır ve çağrı sonraki mesaja bırakılır; kanca çökerse çağrı engellenir (`onFailure: "block"`) |
+| PreToolUse, diğer araçlar | `checkRun`, `checkWrite`, `checkCommand`, `checkTool` |
 | SubagentStart | Başlangıç zamanı ve çalışma kopyasının hâli kaydedilir |
-| SubagentStop, PostToolUse `Agent` | Yetki dışı değişiklik varsa rol en çok iki kez düzeltmeye gönderilir. "Değişikliği sen yapmadıysan dokunma, raporla" denir (durum 4). Düzelmezse sonuç geçersiz sayılır |
+| StopFailure | API hatasıyla duran rolün kaydı kapanır, hata olduğu gibi bildirilir (durum 6) |
+| SubagentStop, PreToolUse `SubagentHandback` | Yetki dışı değişiklik varsa rol en çok iki kez düzeltmeye gönderilir. "Değişikliği sen yapmadıysan dokunma, raporla" denir (durum 4). Düzelmezse sonuç geçersiz sayılır |
+| PostToolUse `Agent` | Durdurulan rolün sorunu orchestrator'a bildirilir |
 
-- [ ] Testler gerçek bir geçici Git deposunda, kancayı ayrı süreç olarak çalıştırır: yönetilmeyen depoda sessizlik; geçersiz ayarda ret; model sapmasında durdurma; worktree içindeki dosya; kabukla yapılan yetkisiz değişiklik; başkasının değişikliği; bozuk durum dosyası; geç yüklenen eklenti.
-- [ ] Gerçek deneme: `claude -p --plugin-dir .` ile ucuz bir modelde izin verilen, reddedilen ve modeli sapan rol.
-- [ ] Commit edilir.
+- [x] Testler gerçek bir geçici Git deposunda, kancayı ayrı süreç olarak çalıştırır: yönetilmeyen depoda sessizlik; geçersiz ayarda ret; model sapmasında durdurma; worktree içindeki dosya; kabukla yapılan yetkisiz değişiklik; başkasının değişikliği; bozuk durum dosyası; geç yüklenen eklenti.
+- [x] Gerçek deneme: `claude -p --plugin-dir .` ile ucuz bir modelde izin verilen, reddedilen ve modeli sapan rol.
+- [x] Commit edilir.
 
 ## Görev 5: Codex bağdaştırıcısı
 
-**Dosyalar:** `scripts/run.mjs`, `scripts/codex.mjs`, `test/codex.test.mjs`
+**Dosyalar:** `scripts/run.mjs`, `scripts/codex.mjs`, `test/fake-codex.mjs`, `test/codex.test.mjs`
 
 **Arayüz:**
 
-- `run(command, args, { cwd, input, timeoutMs, env }) → { code, stdout, stderr, timedOut, missing }`: Windows'ta npm kısayolunu da çalıştırır, süre dolunca bütün alt süreçleri kapatır.
-- `runCodex({ role, settings, task, root, defaultBranch }) → { ok, text, model, effort, usage, minutes, problem }`
+- `run(name, args, { cwd, input, timeoutMs, env }) → { code, stdout, stderr, timedOut, missing }`: Windows'ta npm kısayolunu da çalıştırır, süre dolunca bütün alt süreçleri kapatır.
+- `codexProblems([{ model, effort }]) → string[]`: giriş ve model listesi. Modele istek göndermez.
+- `runCodex({ prompt, model, effort, writes, cwd, timeoutMs }) → { text, usage, problem }`: `problem` doluysa metin kullanılmaz. Yetki dışı dosyayı bunu çağıran `aw run` arar.
 
-**Kurallar:** `codex exec --model --effort --sandbox --ephemeral --ignore-user-config --ignore-rules --web-search disabled --no-subagents --json -`. Korumalı alan, rol yazabiliyorsa `workspace-write`, yazamıyorsa `read-only`. Çalıştırmadan önce giriş ve model listesi kontrol edilir. Yönlendirme mesajı, başarısız tur, süre aşımı ve yetki dışı dosya sonucu geçersiz kılar.
+**Kurallar:** `codex exec --model --effort --sandbox --ephemeral --ignore-user-config --ignore-rules --web-search disabled --no-subagents --json -`. Korumalı alan, rol yazabiliyorsa `workspace-write`, yazamıyorsa `read-only`. Çalıştırmadan önce giriş ve model listesi kontrol edilir; API anahtarı Codex'e geçirilmez, anahtarla yapılmış giriş reddedilir. Yönlendirme mesajı, başarısız tur, süre aşımı ve yetki dışı dosya sonucu geçersiz kılar.
 
-- [ ] Testler sahte bir `codex` programıyla: başarılı çalışma ve kullanım değerleri; giriş yok; listede olmayan model veya efor; yönlendirilen model; süre aşımı; yetki dışı dosya.
+- [x] Testler sahte bir `codex` programıyla: başarılı çalışma ve kullanım değerleri; giriş yok; listede olmayan model veya efor; yönlendirilen model; süre aşımı; yetki dışı dosya.
 - [ ] Yazılır, üç işletim sisteminde geçer, commit edilir.
 
 ## Görev 6: `aw` komutu ve kurulum denetimi
 
-**Dosyalar:** `scripts/aw.mjs`, `scripts/doctor.mjs`, `scripts/publish.mjs`, `templates/config.json`, `templates/settings.json`, `test/aw.test.mjs`, `README.md`, `.claude-plugin/plugin.json`
+**Dosyalar:** `scripts/aw.mjs`, `scripts/init.mjs`, `scripts/claude.mjs`, `scripts/doctor.mjs`, `scripts/github.mjs`, `scripts/publish.mjs`, `templates/config.json`, `templates/settings.json`, `test/support.mjs`, `test/fake-claude.mjs`, `test/fake-gh.mjs`, `test/aw.test.mjs`, `README.md`, `.claude-plugin/plugin.json`
 
 | Komut | İş |
 |---|---|
 | `aw init` | `.agentic/config.json` ve `.claude/settings.json` dosyalarını ekler; var olan ayarları korur |
 | `aw agents` | Rolleri, modelleri, eforları ve durumlarını gösterir |
 | `aw config` | Etkin ayarı ve nereden geldiğini gösterir |
-| `aw config set <yol> <değer>` | Geçici ayarı yazar, rol dosyalarını yeniler. Hatalı değerde hiçbir şey yazılmaz |
-| `aw config publish` | Geçici ayarı varsayılan dala giden bir PR yapar; çalışma kopyasına dokunmaz |
+| `aw config set <yol> <değer> …` | Oturumun geçici ayarını yazar, rol dosyalarını yeniler. Hatalı değerde ve çalışmayan modelde hiçbir şey yazılmaz |
+| `aw config publish` | Geçici ayarı varsayılan dala giden, `hold` etiketli bir PR yapar; çalışma kopyasına dokunmaz |
 | `aw run <rol>` | Codex rolünü çalıştırır; görevi standart girdiden okur |
-| `aw runs`, `aw runs end <kimlik>` | Süren rolleri gösterir, yarıda kalmış kaydı kapatır |
-| `aw doctor` | Node, Claude Code, `gh`, Codex, ayar ve modelleri denetler. Her Claude modeli için, ayar değiştiyse, küçük bir gerçek çağrı yapar |
+| `aw runs`, `aw runs end <kimlik>` | Son çalışmaları gösterir, yarıda kalmış kaydı kapatır |
+| `aw doctor` | Node, Git, Claude Code, `gh`, Codex, ayar ve modelleri denetler. Her Claude modeli ve eforu için küçük bir gerçek çağrı yapar; cevap veren modeli ve eforu Claude Code'un kancaya bildirdiği değerden okur |
 
-- [ ] Testler: `init keeps existing settings`, `set refuses a wrong value and writes nothing`, `a temporary setting ends with the next session`, `publish opens a pull request without touching the working copy`, `doctor names a model that does not answer` (senaryo 13).
+- [ ] Testler: `init adds what is missing and keeps what is there`, `set refuses a wrong value and writes nothing`, `set changes the settings of this session only and at once`, `set names a model or an effort that does not run and keeps the old one` (senaryo 13), `publish opens a pull request without touching the working copy`, `doctor passes a complete set-up and names whatever is missing` (senaryo 13).
 - [ ] README'de kurulum ve komutlar güncellenir, eklenti sürümü 1.1.0 olur.
 - [ ] `aw doctor` bu ortamda gerçek modellerle çalıştırılır. Commit edilir.
 

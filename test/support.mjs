@@ -1,0 +1,57 @@
+/** What several tests need: throwaway projects and stand-ins for the programs the workflow calls. */
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const CONFIG = '.agentic/config.json';
+
+/** A folder that is gone after the test. The space in its name is there on purpose. */
+export function folder(t) {
+  const path = realpathSync.native(mkdtempSync(join(tmpdir(), 'aw test ')));
+  t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
+  return path;
+}
+
+export function workcopy(root) {
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+  return { root, git, put, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
+}
+
+/** A project cloned from an "origin" whose default branch holds these settings; null leaves them out. */
+export function clone(t, settings = { version: 1 }) {
+  const home = folder(t);
+  mkdirSync(join(home, 'origin'));
+  const origin = workcopy(join(home, 'origin'));
+  origin.git('init', '-q', '-b', 'master');
+  origin.put('src/a.js', 'one\n');
+  if (settings) origin.put(CONFIG, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  origin.commit('first');
+  origin.git('clone', '-q', origin.root, join(home, 'work'));
+  const work = workcopy(join(home, 'work'));
+  // It looks like a project on GitHub, but Git reads and writes the folder beside it.
+  work.git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
+  work.git('config', `url.${origin.root}.insteadOf`, 'https://github.com/o/r.git');
+  return { folder: home, origin, work };
+}
+
+/**
+ * Puts stand-ins for programs first on the path, in the form npm installs them.
+ * @param plans what each program does, by its name; test/fake-<name>.mjs reads it from FAKE_<NAME>
+ */
+export function standIns(t, plans) {
+  const bin = folder(t);
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_CODE_EXECPATH: '' };
+  for (const [name, plan] of Object.entries(plans)) {
+    const script = fileURLToPath(new URL(`fake-${name}.mjs`, import.meta.url));
+    if (process.platform === 'win32') writeFileSync(join(bin, `${name}.cmd`), `@"${process.execPath}" "${script}" %*\r\n`);
+    else {
+      writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    env[`FAKE_${name.toUpperCase()}`] = JSON.stringify(plan);
+  }
+  return env;
+}
