@@ -9,7 +9,7 @@ import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
 
 /** What the merge gate asks for as well, see action.yml. */
-const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 5 };
+export const GATE = { reviewer: 'chatgpt-codex-connector[bot]', maxRounds: 10 };
 
 /** Where a project lives on GitHub, and how long a request for it may take. */
 export function placeOf({ root, within }) {

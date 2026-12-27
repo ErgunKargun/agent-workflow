@@ -302,8 +302,8 @@ Aşama saklanmaz, GitHub'daki gerçeklerden hesaplanır: geçerli onay, dal, PR,
 | DESIGN_APPROVED | İki onay geçerli, dal yok | Dal açılır | Güncel `master` | Çalışma kopyası temiz değilse durur |
 | IMPLEMENTING | Dal var, PR yok | Yerel denetimler geçer, taslak PR açılır | Kod ve birim testleri | Tasarım sorunu varsa DESIGNING |
 | PR_OPEN | PR taslak | Rollerin işi biter, PR incelemeye açılır | Kabul testleri, doküman | Coder düzeltir |
-| REVIEWING | Son commit incelenmedi | İnceleme sonucu gelir | Codex sonucu | Bir kez `@codex review` yazılır, yine gelmezse BLOCKED |
-| CHANGES_REQUESTED | Açık bulgu var | Bulgular kapanır | Düzeltme commit'i veya gerekçe | Beş turdan sonra sana sorar |
+| REVIEWING | Son commit incelenmedi | İnceleme sonucu gelir | Codex sonucu | Codex 15 dakika içinde başlamazsa bir kez `@codex review` yazılır, yine gelmezse BLOCKED |
+| CHANGES_REQUESTED | Açık bulgu var | Bulgular kapanır | Düzeltme commit'i veya gerekçe | On turdan sonra sana sorar |
 | CI_VALIDATION | İnceleme temiz, denetimler bitmedi | Zorunlu denetimler geçer | `verification.json` | Coder veya devops düzeltir |
 | READY_TO_MERGE | Bütün koşullar tamam | Kapı birleştirir | Korunan dosya varsa **sen** | `hold` etiketi durdurur |
 | MERGED | PR birleşti, sonraki test başlamadı | `post-merge` başlar | Squash commit | İş akışı yeniden başlatılır |
