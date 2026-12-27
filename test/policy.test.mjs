@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
 import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, writtenFiles } from '../scripts/policy.mjs';
 
-const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
+const settings = (...values) => resolve({ project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
 const { config } = settings();
 const MINUTE = 60_000;
 

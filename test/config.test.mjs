@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, sameModel, withValue } from '../scripts/config.mjs';
 
-const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-const settings = (project = {}, environment = 'local', overrides) => resolve({ defaults, project: { version: 1, ...project }, environment, overrides });
+const settings = (project = {}, environment = 'local', overrides) => resolve({ project: { version: 1, ...project }, environment, overrides });
 const errors = (project, ...rest) => settings(project, ...rest).errors;
 
 test('the defaults hold the ten roles with the models and efforts the owner asked for', () => {
@@ -91,7 +89,7 @@ test('names every wrong field instead of guessing', () => {
 });
 
 test('a file that holds no object is an error, not an empty setting', () => {
-  for (const project of [null, [], 'x', 1]) assert.equal(resolve({ defaults, project, environment: 'local' }).errors.length, 1);
+  for (const project of [null, [], 'x', 1]) assert.equal(resolve({ project, environment: 'local' }).errors.length, 1);
 });
 
 test('only the refactor role can be scheduled, and only with a schedule', () => {

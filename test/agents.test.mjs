@@ -7,9 +7,8 @@ import { test } from 'node:test';
 import { instructions, overview, render, writeAgents } from '../scripts/agents.mjs';
 import { resolve, ROLES, withValue } from '../scripts/config.mjs';
 
-const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-const configured = (path, value) => resolve({ defaults, project: path ? withValue({ version: 1 }, path, value) : { version: 1 }, environment: 'local' }).config;
-const agents = configured().agents;
+const configured = (path, value) => resolve({ project: path ? withValue({ version: 1 }, path, value) : { version: 1 }, environment: 'local' }).config;
+const config = configured();
 
 function repository(t) {
   const root = mkdtempSync(join(tmpdir(), 'aw-agents-'));
@@ -20,19 +19,19 @@ function repository(t) {
 }
 
 test('every role has instructions and the orchestrator text fits into a hook', () => {
-  for (const role of ROLES) assert.ok(instructions(role, agents[role]).length > 900, role);
+  for (const role of ROLES) assert.ok(instructions(role, config).length > 900, role);
   // A hook may add 10,000 characters; the state of the session needs some of them.
-  assert.ok(instructions('orchestrator', agents.orchestrator).length <= 7000);
+  assert.ok(instructions('orchestrator', config).length <= 7000);
 });
 
 test('the roles share the common rules and learn where they may write', () => {
-  assert.match(instructions('coder', agents.coder), /Never push to the default branch[\s\S]*You may change files that match[\s\S]*!\.github\/\*\*/);
-  assert.match(instructions('security', agents.security), /You may not change any file/);
-  assert.doesNotMatch(instructions('orchestrator', agents.orchestrator), /You are one role/);
+  assert.match(instructions('coder', config), /Never push to the default branch[\s\S]*You may change files that match[\s\S]*!\.github\/\*\*/);
+  assert.match(instructions('security', config), /You may not change any file/);
+  assert.doesNotMatch(instructions('orchestrator', config), /You are one role/);
 });
 
 test('the agent file carries the configured model, effort, tools and turns', () => {
-  const text = render('coder', { ...agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] });
+  const text = render('coder', withValue(config, 'agents.coder', { ...config.agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] }));
   const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   const fields = Object.fromEntries(header.split('\n').map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]));
   // Windows without Git Bash offers PowerShell instead of Bash.

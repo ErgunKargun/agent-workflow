@@ -1,4 +1,4 @@
-/** Finds out with one short real call whether a Claude model runs as the settings ask for. */
+/** What Claude Code says about itself: its version, its plugins and, with one short real call, whether a model runs as the settings ask for. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,17 @@ const program = () => process.env.CLAUDE_CODE_EXECPATH || 'claude';
 export async function claudeVersion() {
   const { stdout } = await run(program(), ['--version'], { timeoutMs: 30_000 });
   return /^\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null;
+}
+
+/** The installed plugins with their id, version and whether they are on, or null when Claude Code does not say. */
+export async function installedPlugins() {
+  const { code, stdout } = await run(program(), ['plugin', 'list', '--json'], { timeoutMs: 30_000 });
+  try {
+    const found = JSON.parse(stdout);
+    return code === 0 && Array.isArray(found) ? found : null;
+  } catch {
+    return null;
+  }
 }
 
 async function problem({ model, effort }) {

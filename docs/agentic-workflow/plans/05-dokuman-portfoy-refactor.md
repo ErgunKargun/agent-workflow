@@ -44,20 +44,20 @@
 
 ## Görev 1: beceri kaydı
 
-**Dosyalar:** `skills.json`, `scripts/defaults.mjs`, `scripts/skills.mjs`, `scripts/config.mjs`, `scripts/agents.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `scripts/claude.mjs`, `scripts/doctor.mjs`, `scripts/aw.mjs`, `actions/hub.mjs`, `.claude-plugin/marketplace.json`, `templates/AGENTS.review.md`; testleri
+**Dosyalar:** `skills.json`, `scripts/skills.mjs`, `scripts/config.mjs`, `scripts/agents.mjs`, `scripts/policy.mjs`, `scripts/hook.mjs`, `scripts/claude.mjs`, `scripts/doctor.mjs`, `scripts/aw.mjs`, `actions/hub.mjs`, `.claude-plugin/marketplace.json`, `templates/AGENTS.review.md`; testleri
 
 **Arayüz:**
 
-- `skills.json`: `{ <ad>: { source, path, commit, version, license, enabled, when: { <rol>: <koşul> }, blocked?, install?, review: { date, result, notes } } }`. `result`: `passed`, `limited`, `open` veya `rejected`. Rol atanması `when` içindeki rol adıdır.
-- `defaults`: `defaults.json` ile açılabilen becerilerin ilk durumu (`skills.<ad>: true | false`). `project.mjs` ve `actions/hub.mjs` bunu kullanır.
+- `skills.json`: `{ <ad>: { source, path, commit, version, license, enabled, when: { <rol>: <koşul> }, blocked?, marketplace?, review: { date, result, notes } } }`. `result`: `passed`, `limited`, `open` veya `rejected`. Rol atanması `when` içindeki rol adıdır.
+- `defaults` (`config.mjs`): `defaults.json` ile becerilerin ilk durumu (`skills.<ad>: true | false`). `resolve` onu kendisi kullanır, kimse ayrıca okumaz.
 - `skills` ayarı `local` ve `cloud` bölümüne de yazılabilir. İncelemesi geçmeyen veya kayıtta olmayan ad hatadır.
 - `skillsOf(config, role) → { name, when }[]`: rolün açık becerileri. `instructions(role, config)` bunları yazar.
 - `skillProblem(config, role, name) → string | null`: kapalı veya role ait olmayan kayıtlı beceriyi reddeder. Kayıtta olmayan beceri için olağan izinler geçerlidir.
-- `blockedProgram(argv) → string | null`: kaydın çalıştırılmasını yasakladığı program.
+- `BLOCKED`: kaydın çalıştırılmasını yasakladığı programlar. Kanca onları `npx`, `npm exec` veya bir kabuk üzerinden de tanır.
 - `installedPlugins() → { name, version }[] | null`; `aw skills [ad]`; `aw doctor` içinde "Beceriler" satırı (eksikler not olarak, kurma komutuyla).
 
-- [ ] Testler: `every skill that can be switched on is pinned to the commit that was reviewed`, `the marketplace installs exactly the reviewed folders`, `a role learns only of the skills that are on for it`, `a skill is refused for a role it was not given to`, `a program that nobody could review does not run`, `an unreviewed skill cannot be switched on`, `aw skills shows what is on, for whom and whether it is installed`, `doctor names missing skills without calling that a fault`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `every skill that can be switched on is pinned to the commit that was reviewed`, `the marketplace installs exactly the reviewed folders`, `a role learns only of the skills that are on for it`, `a skill is refused for a role it was not given to`, `a program that nobody could review does not run`, `an unreviewed skill cannot be switched on`, `aw skills shows what is on, for whom and whether it is installed`, `doctor names missing skills without calling that a fault`.
+- [x] Yazılır, testler geçer, commit edilir. Altı beceri bu marketplace dosyasından gerçek Claude Code ile ayrı bir klasöre kuruldu; sürümleri incelenen commit'ler.
 
 ## Görev 2: doküman bağdaştırıcısı
 

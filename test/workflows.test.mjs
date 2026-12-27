@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PULL_HEADINGS } from '../scripts/flow.mjs';
-import { defaults } from '../scripts/project.mjs';
+import { defaults } from '../scripts/config.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');

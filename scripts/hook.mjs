@@ -13,6 +13,7 @@ import { hubOf, together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { begin, goOn, inspect, news, readRun, readRuns, saveRun, tokensOf } from './runs.mjs';
+import { skillProblem, skillsOf } from './skills.mjs';
 import { isPublic, listWork, syncRuns } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -104,12 +105,13 @@ async function onGitHub(project) {
 function briefing({ config, errors, overrides, source, environment }, { ended, work, hub }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
-    instructions('orchestrator', config.agents.orchestrator),
+    instructions('orchestrator', config),
     '## Bu oturum\n',
     `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
     ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
     ...(work ? [`- Bu oturumun işi: #${work}`] : []),
+    ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`: ${when}`),
     ...hub,
     ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
     ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
@@ -216,7 +218,7 @@ const handlers = {
     }
     const decision = SHELL_TOOLS.includes(tool) ? checkCommand({ config, role, text: call.command ?? '', branch: currentBranch(place), defaultBranch: project.defaultBranch }) : null;
     if (decision) return decide(decision);
-    const refused = checkTool(tool, call);
+    const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);
     return agent ? null : say('PreToolUse', news(project, input.session_id));
   },

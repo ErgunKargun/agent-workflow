@@ -1,5 +1,4 @@
 /** What the actions need from GitHub. Their requests use the token of the workflow. */
-import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseSettings, resolve } from '../scripts/config.mjs';
 
@@ -55,8 +54,7 @@ export async function fileAt(path, ref) {
 export async function readSettings(branch) {
   const text = await fileAt('.agentic/config.json', branch);
   if (text === null) return null;
-  const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-  const { config, errors } = resolve({ defaults, project: parseSettings(text), environment: 'local' });
+  const { config, errors } = resolve({ project: parseSettings(text), environment: 'local' });
   if (errors.length) throw new Error(`The settings in .agentic/config.json are not valid:\n- ${errors.join('\n- ')}`);
   return config;
 }

@@ -1,11 +1,11 @@
 /** Looks at everything the workflow needs and names what is missing. It changes nothing. */
-import { claudeProblems, claudeVersion } from './claude.mjs';
+import { claudeProblems, claudeVersion, installedPlugins } from './claude.mjs';
 import { codexProblems } from './codex.mjs';
-import { resolve } from './config.mjs';
+import { defaults, resolve } from './config.mjs';
 import { git } from './git.mjs';
 import { api, repositoryOf, together, unlessMissing } from './github.mjs';
 import { compareClaude } from './init.mjs';
-import { defaults } from './project.mjs';
+import { missingSkills } from './skills.mjs';
 import { actionsIn, readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
 
 /** Why roles with these settings cannot run. Every pair of model and effort is looked at once. */
@@ -82,14 +82,21 @@ function onGitHub(root, branch, { checks }, { files, isPrivate }) {
   ]);
 }
 
+/** A skill only gives advice, so one that is missing is no fault. */
+async function skills(config) {
+  const plugins = await installedPlugins();
+  const missing = plugins && missingSkills(config, plugins);
+  return { name: 'Beceriler', problems: [], ...(!plugins ? { note: 'kurulu eklentiler okunamadı' } : missing.length && { note: `${missing.join(', ')} incelenen sürümde kurulu değil, roller onsuz çalışır. Nasıl kurulacağı: aw skills` }) };
+}
+
 /** @returns {Promise<{ name: string, problems: string[], note?: string }[]>} in the order in which they should be put right. `note` says why something could not be judged */
 export async function examine({ root, found }) {
-  const { config: { agents }, errors } = found?.config ? found : resolve({ defaults, project: { version: 1 } });
+  const { config, errors } = found?.config ? found : resolve({ project: { version: 1 } });
   // A role with a wrong value is reported by the settings themselves.
-  const roles = Object.entries(agents).filter(([role, settings]) => settings.enabled && !errors.some((error) => error.includes(`agents.${role}`))).map(([, settings]) => settings);
+  const roles = Object.entries(config.agents).filter(([role, settings]) => settings.enabled && !errors.some((error) => error.includes(`agents.${role}`))).map(([, settings]) => settings);
   const names = (provider) => [...new Set(roles.filter((r) => r.provider === provider).map(({ model, effort }) => `${model} ${effort}`))].join(', ');
-  const [claude, hub, claudeModels, codexModels] = await Promise.all([
-    claudeVersion(), github(root), modelProblems(roles.filter((r) => r.provider === 'anthropic')), modelProblems(roles.filter((r) => r.provider === 'openai')),
+  const [claude, hub, claudeModels, codexModels, advice] = await Promise.all([
+    claudeVersion(), github(root), modelProblems(roles.filter((r) => r.provider === 'anthropic')), modelProblems(roles.filter((r) => r.provider === 'openai')), skills(config),
   ]);
   const files = found?.config ? readWorkflows(root, found.commit) : {};
   const rules = errors.length ? defaults : found?.rules;
@@ -104,5 +111,6 @@ export async function examine({ root, found }) {
     ...remote,
     { name: `Claude modelleri, gerçek çağrıyla (${names('anthropic')})`, problems: claudeModels },
     ...(names('openai') ? [{ name: `Codex modelleri, yalnızca hesap ve listeden (${names('openai')})`, problems: codexModels }] : []),
+    advice,
   ];
 }

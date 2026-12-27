@@ -7,7 +7,6 @@ import { defaultBranch, fileAt, locate } from './git.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
 export const SETTINGS = '.agentic/config.json';
-export const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const stateFile = ({ common }) => join(common, 'agentic', 'state.json');
 const environmentOf = (env) => (env.CLAUDE_CODE_REMOTE === 'true' ? 'cloud' : 'local');
 
@@ -41,7 +40,7 @@ export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agen
  * `rules` are its settings without them: what the workflows on GitHub go by, which know nothing of a session.
  */
 export function withOverrides(project, overrides) {
-  const settings = { defaults, project: project.project, environment: project.environment };
+  const settings = { project: project.project, environment: project.environment };
   const { config, errors } = resolve({ ...settings, overrides });
   return { ...project, overrides, config, rules: resolve(settings).config, errors: project.unreadable ? [project.unreadable] : errors };
 }

@@ -1,0 +1,92 @@
+{
+  "superpowers": {
+    "source": "https://github.com/obra/superpowers", "path": ".", "commit": "522986dabe61efd8bee711a6ffe30df679cf6195", "version": "7.1.0", "license": "MIT",
+    "marketplace": "claude-plugins-official",
+    "enabled": true,
+    "when": {
+      "orchestrator": "İstek belirsizse `brainstorming`, beklenmeyen bir durumda `systematic-debugging`. Belgeler, onaylar ve rolleri başlatma yine bu iş akışındaki gibidir.",
+      "coder": "Kod yazarken `test-driven-development`, hata ararken `systematic-debugging`, inceleme bulgusunda `receiving-code-review`, bitirmeden önce `verification-before-completion`.",
+      "tester": "Hata ararken `systematic-debugging`, bitirmeden önce `verification-before-completion`."
+    },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Eklentinin tamamı kurulur. Tek kancası oturum başında kendi tanıtımını ekler. Kendi belge yeri, onay sırası ve alt ajanları var; çakışınca bu iş akışı geçerlidir, kayıtlı olmayan ajanı kanca başlatmaz." }
+  },
+  "ponytail": {
+    "source": "https://github.com/DietrichGebert/ponytail", "path": "skills/ponytail", "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67", "version": "5.4.0", "license": "MIT",
+    "enabled": true,
+    "when": {
+      "coder": "Yeni kod yazmadan önce, yeterli olan en küçük çözümü seçmek için.",
+      "refactor": "Neyin silineceğine veya sadeleşeceğine karar verirken."
+    },
+    "review": { "date": "2026-12-27", "result": "passed", "notes": "Yalnızca metin. Eklentinin tamamı kanca da getirir, bu yüzden yalnızca beceri klasörü kurulur." }
+  },
+  "domain-modeling": {
+    "source": "https://github.com/mattpocock/skills", "path": "skills/engineering/domain-modeling", "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194", "version": "1.3.2", "license": "MIT",
+    "enabled": true,
+    "when": { "analyst": "İş kavramları belirsizse veya aynı söz birden çok şey anlatıyorsa. Terimler `requirements.md` içine yazılır; `GLOSSARY.md` ve `docs/adr` oluşturulmaz." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Kendi dosyalarını oluşturmak ister, rolün yazma izni buna kapalıdır." }
+  },
+  "codebase-design": {
+    "source": "https://github.com/mattpocock/skills", "path": "skills/engineering/codebase-design", "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194", "version": "1.3.2", "license": "MIT",
+    "enabled": true,
+    "when": { "designer": "Yeni bir modül veya modüller arası bir arayüz tasarlanıyorsa. `DESIGN-IT-TWICE.md` alt ajan ister; onun yerine seçenekleri kendin karşılaştır." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Bir bölümü alt ajan başlatmak ister, kanca buna izin vermez." }
+  },
+  "security-audit": {
+    "source": "https://github.com/cloudflare/security-audit-skill", "path": "skills/security-audit", "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f", "version": null, "license": "MIT",
+    "enabled": true,
+    "when": { "security": "Bir değişikliği incelerken, yalnızca `DIFF-REVIEW.md` dosyasındaki yolla. Ürettiği dosyalar geçici klasöre yazılır. Tam denetim alt ajan başlattığı için yapılmaz." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Tek değişiklik incelemesi denendi: yalnızca git okuyor, ağa çıkmıyor, depoya yazmıyor. Tam denetimi alt ajan başlatıyor, `deps/scan-deps.cjs` paket adlarını osv.dev adresine soruyor." }
+  },
+  "impeccable": {
+    "source": "https://github.com/pbakaus/impeccable", "path": ".claude/skills/impeccable", "commit": "6e7765487e0753ba4ac7fd9cd8af6b6086e7d78a", "version": "4.13.21", "license": "Apache-2.0",
+    "enabled": true,
+    "when": { "coder": "Kullanıcının göreceği bir arayüz yapılırken. `scripts/impeccable` çalıştırılmaz; beceride \"Launcher unavailable\" altında yazan yol izlenir." },
+    "blocked": ["impeccable"],
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Metni incelendi. Başlatıcısı GitHub'dan derlenmiş bir program indirip çalıştırıyor; içi okunamadığı için kanca bu programı durdurur." }
+  },
+  "archify": {
+    "source": "https://github.com/tt-a1i/archify", "path": "archify", "commit": "61a8366a3cb50b2c6c69a0b9570adce324bcce15", "version": "3.4", "license": "Apache-2.0",
+    "enabled": false,
+    "when": { "designer": "`design.md` içindeki bir Mermaid diyagramı yetmiyorsa. Çıktısı ayrı dosyadır, bu yüzden rolün `write` ayarına bir klasör eklenmelidir. `ARCHIFY_UPDATE_CHECK_DISABLED=1` ile çalıştırılır." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Chrome başlatır, archify.si adresinden güncelleme sorar, kod çözümlemesi api.github.com adresine gider. Tasarım belgesi için Mermaid yettiği için kapalı gelir." }
+  },
+  "database-skills": {
+    "source": "https://github.com/planetscale/database-skills", "path": "skills", "commit": "c8f8149737c2928c67c3888dc716d98acb129c14", "version": null, "license": "MIT",
+    "enabled": false,
+    "when": {
+      "designer": "Şema, indeks veya veri taşıma tasarlanırken; projenin veritabanına göre `mysql` veya `postgres`. Barındırma önerisi onaylı tasarımın yerine geçmez.",
+      "coder": "Sorgu, indeks veya veri taşıma yazarken; projenin veritabanına göre `mysql` veya `postgres`."
+    },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Yeni veritabanı için kendi ürününü önerir. Veritabanı olan projede açılır." }
+  },
+  "taste-skill": {
+    "source": "https://github.com/Leonxlnx/taste-skill", "path": null, "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca", "version": "2.6.0", "license": "MIT",
+    "enabled": false,
+    "when": {},
+    "review": { "date": "2026-12-27", "result": "open", "notes": "İçeriği incelenmedi, çünkü `impeccable` aynı işi yapıyor." }
+  },
+  "ui-ux-pro-max": {
+    "source": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill", "path": null, "commit": "6ee57c6a2942d0ab868b022229f5a20c306e9f9a", "version": "2.15.0", "license": "MIT",
+    "enabled": false,
+    "when": {},
+    "review": { "date": "2026-12-27", "result": "open", "notes": "İçeriği incelenmedi, çünkü `impeccable` aynı işi yapıyor." }
+  },
+  "andrej-karpathy-skills": {
+    "source": "https://github.com/multica-ai/andrej-karpathy-skills", "path": null, "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2", "version": "1.0.0", "license": "MIT",
+    "enabled": false,
+    "when": {},
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "`ponytail` ile aynı öğütleri veriyor." }
+  },
+  "gsd": {
+    "source": "https://github.com/open-gsd/gsd-core", "path": null, "commit": "030fbc4c122b23e369bd316e5a2cd6ca14c6a401", "version": null, "license": null,
+    "enabled": false,
+    "when": {},
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "Kendi planlama ve yürütme akışı bu iş akışıyla çakışıyor. Depo, gsd-build/get-shit-done adresinden taşındı." }
+  },
+  "spartan-ai-toolkit": {
+    "source": "https://github.com/c0x12c/ai-toolkit", "path": null, "commit": "96b2c9d099f8507a95b9e43916f144594720a3c9", "version": null, "license": null,
+    "enabled": false,
+    "when": {},
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "Kendi planlama ve yürütme akışı bu iş akışıyla çakışıyor." }
+  }
+}

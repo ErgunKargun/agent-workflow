@@ -6,6 +6,9 @@ const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const program = (word) => word.split(/[\\/]/).at(-1).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
 
+/** The program that a command starts. A shell names it as its script. */
+export const started = ([name, ...args]) => (SHELLS.has(name) || ['node', 'source', '.'].includes(name) ? program(args.find((arg) => !arg.startsWith('-')) ?? '') : name);
+
 /** Drops assignments, keywords and wrappers in front of the program. */
 function plain(words) {
   let rest = [...words];

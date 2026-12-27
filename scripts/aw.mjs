@@ -4,9 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
+import { installedPlugins } from './claude.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
 import { runCodex } from './codex.mjs';
-import { ROLES, values, withValue } from './config.mjs';
+import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
 import { locate } from './git.mjs';
 import { init } from './init.mjs';
@@ -15,6 +16,7 @@ import { checkRun, checkStart } from './policy.mjs';
 import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
 import { begin, inspect, readRun, readRuns, saveRun } from './runs.mjs';
+import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
 import { syncRuns } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
 
@@ -23,6 +25,7 @@ const USAGE = `Kullanım:
   aw doctor                      kurulumu, GitHub ayarlarını ve modelleri denetler
   aw ruleset                     varsayılan dalı koruyan kural dosyasını yazar; GitHub'da kullanıcı içe aktarır
   aw agents                      rolleri, modellerini ve eforlarını gösterir
+  aw skills [ad]                 becerileri gösterir: açık mı, kim ne zaman kullanır, kurulu mu
   aw config                      geçerli ayarı gösterir
   aw config set <yol> <değer>    ayarı bu oturum için değiştirir, örneğin agents.coder.effort max
                                  (birbirine bağlı ayarlar için birden çok yol ve değer yazılabilir)
@@ -68,8 +71,10 @@ async function set(args) {
   // The files belong where the session looks for them. This command may run in another worktree.
   const { errors } = writeRoles(next, known.root);
   say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'Kullanıcının bir sonraki mesajından itibaren geçerli, bu oturumla birlikte biter. Kalıcı yapmak için: aw config publish');
-  const shared = args.filter((path, i) => i % 2 === 0 && !path.startsWith('agents.'));
+  const paths = args.filter((_, i) => i % 2 === 0);
+  const shared = paths.filter(isCommon);
   if (shared.length) say(`GitHub'daki kapı ve denetimler oturumun ayarını bilmez. ${shared.join(', ')} orada ancak bu PR birleşince değişir.`);
+  if (paths.some((path) => path.startsWith('skills.'))) say('Açılan becerinin kurulu olup olmadığını aw skills gösterir.');
   const { model, effort } = next.config.agents.orchestrator;
   if (changed.includes('orchestrator')) say(`Ana oturumun modelini kullanıcı değiştirir: /model ${model} ve /effort ${effort}`);
 }
@@ -96,7 +101,7 @@ async function runRole(role) {
   const stopped = () => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' });
   process.once('exit', stopped);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
-  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, settings)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, timeoutMs: settings.timeoutMinutes * 60_000 });
+  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, timeoutMs: settings.timeoutMinutes * 60_000 });
   const problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
   process.off('exit', stopped);
   const endedAt = Date.now();
@@ -131,6 +136,18 @@ const commands = {
   agents() {
     const project = current();
     say(...remarks(project), overview(project.config));
+  },
+
+  async skills([name]) {
+    const { config } = current();
+    if (name && !Object.hasOwn(SKILLS, name)) refuse(`${name} kayıtta yok. Kayıttaki beceriler: ${Object.keys(SKILLS).join(', ')}`);
+    const plugins = await installedPlugins();
+    if (name) return say(describe(name, config, plugins));
+    const missing = missingSkills(config, plugins);
+    return say(table(['Beceri', 'Durum', 'Roller', 'İnceleme', 'Kurulum'], skillRows(config, plugins)), '', ...(missing.length ? [
+      'Açık olup kurulu olmayanları kullanıcı kurar. Bilgisayarda:', '', ...installCommands(missing, plugins), '',
+      'Bulut oturumları hesaba eklenen eklentileri kullanır: claude.ai/customize/plugins altında ErgunKargun/agent-workflow marketplace\'i eklenir. Oradan eklenen eklenti bilgisayarda da görünür.', '',
+    ] : []), 'Bir becerinin ayrıntısı: aw skills <ad>');
   },
 
   async config([action, ...args]) {

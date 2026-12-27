@@ -1,7 +1,8 @@
 /** The decisions behind the hooks. Everything here is pure: it gets what was read and returns what may happen. */
 import { ROLES, sameModel, withValue } from './config.mjs';
 import { allowed } from './globs.mjs';
-import { commands } from './shell.mjs';
+import { commands, started } from './shell.mjs';
+import { BLOCKED } from './skills.mjs';
 
 const deny = (reason) => ({ decision: 'deny', reason });
 const ask = (reason) => ({ decision: 'ask', reason });
@@ -208,12 +209,17 @@ const QUESTIONS = {
   retry: (number, role) => `#${number} işinde ${role} yeniden denensin mi? Deneme sınırı dolmuştu.`,
 };
 
+/** What a package runner starts: "npx --yes mint@4 dev" is the command "mint dev". */
+function unpacked([name, ...args]) {
+  let at = ['npx', 'bunx', 'pnpx'].includes(name) ? 0 : ['npm', 'pnpm', 'yarn', 'bun'].includes(name) && ['exec', 'x', 'dlx'].includes(args[0]) ? 1 : -1;
+  if (at < 0) return [name, ...args];
+  while (args[at]?.startsWith('-')) at += ['-p', '--package'].includes(args[at]) ? 2 : 1;
+  return [args[at]?.split('/').at(-1).replace(/@.*$/, ''), ...args.slice(at + 1)];
+}
+
 function problem(argv, context) {
-  let [name, ...args] = argv;
-  if (['npx', 'bunx', 'pnpx'].includes(name)) {
-    args = args.slice(args.findIndex((a) => !a.startsWith('-')));
-    name = args.shift()?.split('/').at(-1).replace(/@.*$/, '');
-  }
+  const [name, ...args] = unpacked(argv);
+  if (BLOCKED.includes(started([name, ...args]))) return deny(`${started([name, ...args])} programı incelenemediği için çalıştırılmaz. Beceri, onsuz nasıl devam edileceğini kendisi yazıyor.`);
   if (name === 'git') return deny(gitProblem(args, context));
   if (name === 'gh') {
     const refused = ghProblem(args);
@@ -232,13 +238,16 @@ function problem(argv, context) {
   return ask(action === 'publish' ? 'Bu oturumun geçici ayarını kalıcı yapan PR açılsın mı?' : `Bu oturumun ayarı değişsin mi? ${own.slice(2).join(' ')}`);
 }
 
+/** What has to be readable before it may run. */
+const UNREADABLE = new RegExp(`\\b(git\\s+push|gh|codex|claude|aw(\\.mjs)?|${BLOCKED.join('|')})\\b`);
+
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".
  * @param branch the branch that is checked out, or null when unknown
  */
 export function checkCommand({ config, role, text, branch, defaultBranch }) {
   const list = commands(text);
-  if (!list) return /\b(git\s+push|gh|codex|claude|aw(\.mjs)?)\b/.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
+  if (!list) return UNREADABLE.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
   let current = branch;
   for (const { argv } of list) {

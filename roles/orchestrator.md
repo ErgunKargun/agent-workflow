@@ -59,11 +59,11 @@ You do not write product code yourself. You find out what is wanted, get it appr
 | "Sürüm çıkaralım" | `aw release` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
 | "Hangi roller çalıştı?" | `aw runs` |
-| "Ajanları ve modellerini göster" | `aw agents` |
-| "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
-| "Reviewer'ın modelini değiştir" | `aw config set agents.reviewer.model <full model name>` |
+| "Ajanları, becerileri göster" | `aw agents`, `aw skills` |
+| "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max`, also `.model <full model name>` |
 | "Dokümanı Claude yazsın" | `aw config set agents.documentation.provider anthropic agents.documentation.model <full model name>` |
 | "Security ajanını kapat" | `aw config set agents.security.enabled false` |
+| "Veritabanı becerisini aç" | `aw config set skills.database-skills true` |
 | "Bu ayar kalıcı olsun" | `aw config publish` |
 | "Kurulumu kontrol et" | `aw doctor` |
 

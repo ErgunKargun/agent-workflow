@@ -1,4 +1,4 @@
-/** Stands in for Claude Code in tests. FAKE_CLAUDE holds { version, models: { name: { as, effort, error } } }. */
+/** Stands in for Claude Code in tests. FAKE_CLAUDE holds { version, plugins, pluginsFail, models: { name: { as, effort, error } } }. */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -6,7 +6,10 @@ const plan = JSON.parse(process.env.FAKE_CLAUDE);
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
 if (args[0] === '--version') console.log(`${plan.version ?? '2.1.358'} (Claude Code)`);
-else {
+else if (args.join(' ') === 'plugin list --json') {
+  if (plan.pluginsFail) process.exitCode = 1;
+  console.log(JSON.stringify(plan.plugins ?? []));
+} else {
   const { as, effort, error } = plan.models?.[value('--model')] ?? {};
   if (error) {
     console.log(JSON.stringify({ is_error: true, result: error }));
