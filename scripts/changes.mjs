@@ -1,29 +1,62 @@
+import { createHash } from 'node:crypto';
 import { lstatSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { git } from './git.mjs';
+import { git, locate } from './git.mjs';
 
-/** Fingerprints of files in the working copy, comparable with the blob names of git. A missing file has null. */
+/** Whether Git watches if a file can be run. It does not on Windows and on some drives. */
+const watchesMode = (root) => git(root, ['config', '--type=bool', 'core.fileMode'])?.trim() !== 'false';
+
+/** What a repository inside of the working copy holds, of which Git names only the folder. Null for any other folder, undefined when it cannot be read. */
+function nested(root, folder) {
+  const [outer, place] = [locate(root), locate(folder)];
+  if (!outer || !place) return undefined;
+  if (place.root === outer.root) return null;
+  // Another working copy of this repository has roles and runs of its own.
+  if (place.common === outer.common) return 'copy';
+  const state = snapshot(place.root);
+  if (!state) return undefined;
+  // Without changes it is what the project keeps of it: a link to its commit.
+  return state.head && Object.keys(state.dirty).length === 0 ? `160000 ${state.head}` : createHash('sha256').update(JSON.stringify(state)).digest('hex');
+}
+
+/** Fingerprints of files in the working copy, as a commit would have them: their mode and the name of their content. A missing file has null. */
 function fingerprints(root, paths) {
   const result = {};
   const files = [];
+  const watched = paths.length > 0 && watchesMode(root);
+  const nameOf = (args, input) => git(root, ['hash-object', ...args], { input })?.trim();
+  const print = (mode, name) => name && `${mode} ${name}`;
   for (const path of paths) {
-    const entry = lstatSync(join(root, path), { throwIfNoEntry: false });
+    const full = join(root, path);
+    const entry = lstatSync(full, { throwIfNoEntry: false });
+    const mode = watched && entry?.mode & 0o100 ? '100755' : '100644';
     if (!entry) result[path] = null;
-    else if (entry.isSymbolicLink()) result[path] = `link:${readlinkSync(join(root, path))}`;
-    else if (!entry.isFile() || path.includes('\n')) result[path] = `${entry.size}:${entry.mtimeMs}`;
-    else files.push(path);
+    else if (entry.isDirectory()) result[path] = nested(root, full);
+    else if (entry.isSymbolicLink()) result[path] = print('120000', nameOf(['--stdin'], readlinkSync(full)));
+    // In a list such a name would mean something else.
+    else if (/^"|\n/.test(path)) result[path] = print(mode, nameOf(['--', path]));
+    else files.push([path, mode]);
   }
-  const names = files.length ? git(root, ['hash-object', '--stdin-paths'], { input: files.join('\n') })?.trim().split('\n') : [];
-  if (names?.length !== files.length) return null;
-  files.forEach((path, i) => { result[path] = names[i]; });
+  const names = files.length ? nameOf(['--stdin-paths'], files.map(([path]) => path).join('\n'))?.split('\n') : [];
+  if (names?.length !== files.length || Object.values(result).includes(undefined)) return null;
+  files.forEach(([path, mode], i) => { result[path] = print(mode, names[i]); });
   return result;
 }
 
 /** Fingerprints of files as a commit has them. */
 function committed(root, commit, paths) {
-  if (!commit || paths.length === 0) return Object.fromEntries(paths.map((path) => [path, null]));
-  const lines = git(root, ['cat-file', '--batch-check=%(objectname)'], { input: paths.map((path) => `${commit}:${path}`).join('\n') })?.trim().split('\n');
-  return lines?.length === paths.length ? Object.fromEntries(paths.map((path, i) => [path, / missing$/.test(lines[i]) ? null : lines[i]])) : null;
+  const result = Object.fromEntries(paths.map((path) => [path, null]));
+  const watched = paths.length > 0 && watchesMode(root);
+  // The names are part of the command, whose length is limited.
+  for (let i = 0; commit && i < paths.length; i += 100) {
+    const list = git(root, ['--literal-pathspecs', 'ls-tree', '-z', commit, '--', ...paths.slice(i, i + 100)]);
+    if (list === null) return null;
+    for (const entry of list.split('\0').filter(Boolean)) {
+      const [, mode, type, name, path] = /^(\d+) (\w+) (\w+)\t([^]*)$/.exec(entry);
+      if (type !== 'tree' && Object.hasOwn(result, path)) result[path] = `${mode === '100755' && !watched ? '100644' : mode} ${name}`;
+    }
+  }
+  return result;
 }
 
 /**
@@ -31,7 +64,7 @@ function committed(root, commit, paths) {
  * @returns {{ head: string | null, dirty: Record<string, string | null> } | null} null when it cannot be read
  */
 export function snapshot(root) {
-  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none', '--no-renames']);
   if (status === null) return null;
   const dirty = fingerprints(root, status.split('\0').filter(Boolean).map((entry) => entry.slice(3)));
   return dirty && { head: git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])?.trim() ?? null, dirty };

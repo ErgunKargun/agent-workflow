@@ -53,11 +53,20 @@ export function currentBranch({ gitDir }) {
   }
 }
 
-/** Whether Git sends a branch to the one of the same name when a push does not say where to. Settings that cannot be read are no yes. */
-export function pushesByName(root) {
-  const entries = git(root, ['config', '--list', '-z'])?.split('\0').map((entry) => entry.split('\n'));
-  if (!entries || entries.some(([key]) => /^remote\..+\.(push|mirror)$/.test(key))) return false;
-  return ['simple', 'current', 'nothing'].includes(entries.findLast(([key]) => key === 'push.default')?.[1] ?? 'simple');
+/**
+ * What Git's settings make of a push.
+ * @returns {{ plain: boolean, short: Record<string, string> }} `plain` when a branch only goes to the one of the same name and no tag goes with it,
+ *   which settings that cannot be read do not show; `short` has the short names for commands
+ */
+export function pushSettings(root) {
+  const entries = (git(root, ['config', '--list', '-z']) ?? '').split('\0').filter(Boolean).map((entry) => /^([^\n]*)(?:\n([^]*))?$/.exec(entry).slice(1));
+  const last = (name) => entries.findLast(([key]) => key === name);
+  const [, tags = 'true'] = last('push.followtags') ?? ['', 'false'];
+  return {
+    plain: entries.length > 0 && !entries.some(([key]) => /^remote\..+\.(push|mirror)$/.test(key))
+      && ['simple', 'current', 'nothing'].includes(last('push.default')?.[1] ?? 'simple') && /^(false|no|off|0|)$/i.test(tags),
+    short: Object.fromEntries(entries.flatMap(([key, value = '']) => { const name = /^alias\.(.+?)(\.command)?$/.exec(key)?.[1]; return name ? [[name, value]] : []; })),
+  };
 }
 
 /**

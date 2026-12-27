@@ -15,10 +15,13 @@ const RECORD = 'agent-workflow:state';
 
 const writes = (config, role) => role !== 'orchestrator' && config.agents?.[role]?.write?.length > 0;
 
-/** What a run may write and until when. Its record keeps this, because another session can have other temporary settings. */
+/** How long a command may still run after the time of its role is over. Claude Code ends every command after ten minutes. */
+const LAST_COMMAND = 10;
+
+/** What a run may write and until when something of it can still be at work. Its record keeps this, because another session can have other temporary settings. */
 export function limitsOf(config, { role, small, startedAt }) {
   const { write, timeoutMinutes } = settingsFor(config, { role, small }).agents?.[role] ?? {};
-  return { write, until: startedAt + timeoutMinutes * MINUTE };
+  return { write, until: startedAt + (timeoutMinutes + LAST_COMMAND) * MINUTE };
 }
 
 /** The writing role that works in a working copy. A run whose session died stops counting when its time is over. One whose record lacks its limits counts. */
@@ -143,24 +146,31 @@ function split(args, valued) {
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
 
-function gitProblem(args, { role, config, branch, byName, defaultBranch }) {
+const WRITE_OUT = 'Hedefi açık yaz: git push --no-follow-tags -u origin HEAD:refs/heads/<dal>';
+/** Short names behind which nobody sees what Git does. */
+const HIDING = /^!|\b(push|send-pack|http-push|subtree|commit|checkout|switch|branch|symbolic-ref|config|remote)\b/;
+
+function gitProblem(args, { role, config, branch, plain, short, defaultBranch }) {
   let i = 0;
-  while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'].includes(args[i]) ? 2 : 1;
+  while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source'].includes(args[i]) ? 2 : 1;
   const elsewhere = args.slice(0, i).some((arg) => /^(-C|-c|--(git-dir|work-tree|namespace|config-env))/.test(arg));
   const [verb, ...rest] = args.slice(i);
+  if (Object.hasOwn(short, verb ?? '') && HIDING.test(short[verb])) return `"git ${verb}" bir kısaltma. Komutun kendisini yaz: ${short[verb].startsWith('!') ? '' : 'git '}${short[verb]}`;
+  if (['send-pack', 'http-push'].includes(verb) || (verb === 'subtree' && rest.includes('push'))) return 'Dal yalnızca git push ile gönderilir.';
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
   if (verb !== 'push') return null;
-  const { flags, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+  const { flags, has, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^--(force|mirror|all|branches|delete|prune)/.test(name) || /^-[a-zA-Z]*[fd]/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
   if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
+  // Git's settings can lead even `git push origin feature` to the default branch and send tags along with any push.
+  const exact = has('--no-follow-tags') && refs.length > 0 && refs.every((ref) => ref.includes(':'));
+  if (!exact && (!plain || elsewhere)) return `Git ayarları bu push'u başka bir dala götürebilir veya yanında etiket gönderebilir. ${WRITE_OUT}`;
   for (const ref of refs.length ? refs : ['HEAD']) {
     if (ref.startsWith('+') || ref.startsWith(':')) return 'Zorlayarak veya silerek push yapılamaz.';
     const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
     if (ref === 'tag' || /^(refs\/)?tags\/|^v?\d+(\.\d+)+|^v\d+$/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
-    // Where a push without a target goes is a matter of Git's settings; even `git push origin feature` can change the default branch.
-    const known = ref.includes(':') || (byName && !elsewhere);
     const target = name !== 'HEAD' && name !== '@' ? name : branch;
-    if (!known || !target || /[$*]/.test(target)) return 'Hangi dala push yapıldığı kesin değil. Hedefi açık yaz: git push -u origin HEAD:refs/heads/<dal>';
+    if (!target || /[$*]/.test(target)) return `Hangi dala push yapıldığı kesin değil. ${WRITE_OUT}`;
     if (['master', 'main', defaultBranch].includes(target)) return `${target} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
   }
   return null;
@@ -175,31 +185,47 @@ const API_WRITES = [
 ];
 const MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread', 'addPullRequestReviewThreadReply', 'addComment', 'markPullRequestReadyForReview', 'convertPullRequestToDraft']);
 
+/** Why a question to GraphQL may not be sent, or null. */
+function graphqlProblem(queries) {
+  const [query = ''] = queries;
+  const unclear = 'GraphQL sorgusu komutta açık yazılmalı.';
+  if (queries.length !== 1 || query.startsWith('@') || query.includes('$()')) return unclear;
+  // Texts and comments can look like anything, and a comma means as little as a space.
+  const text = query.replace(/"""(?:\\"""|[^])*?"""|"(?:\\.|[^"\\\n])*"|#[^\r\n]*/g, (part) => (part.startsWith('#') ? ' ' : '""')).replaceAll(',', ' ').trim();
+  // Outside of brackets only the shell knows what a "$" stands for.
+  if (text.replace(/\([^()]*\)/g, '').includes('$')) return unclear;
+  if (!/\bmutation\b/.test(text)) return null;
+  const called = [...text.replace(/\bmutation\s+\w+\s*\(/g, '').matchAll(/(\w+)\s*\(/g)].map((m) => m[1]);
+  return called.length === 0 || called.some((name) => !MUTATIONS.has(name)) ? 'Bu GitHub değişikliği izinli değil.' : null;
+}
+
 function ghApiProblem(args) {
   const { rest, has, values } = split(args, ['-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '--cache', '--hostname', '-p', '--preview', '-R', '--repo']);
   const body = ['-f', '--raw-field', '-F', '--field', '--input'];
   const path = (rest[1] ?? '').replace(/^\//, '').replace(/\?.*$/, '');
-  if (path === 'graphql') {
-    const query = values('-f', '--raw-field', '-F', '--field').find((v) => v.startsWith('query='))?.slice(6);
-    if (query === undefined || query.startsWith('@') || query.includes('$()') || has('--input')) return 'GraphQL sorgusu komutta açık yazılmalı.';
-    const called = [...query.matchAll(/([a-zA-Z]\w*)\s*\(\s*input\s*:/g)].map((m) => m[1]);
-    return /\bmutation\b/.test(query) && (called.length === 0 || called.some((name) => !MUTATIONS.has(name))) ? 'Bu GitHub değişikliği izinli değil.' : null;
-  }
+  if (path === 'graphql') return graphqlProblem(has('--input') ? [] : values('-f', '--raw-field', '-F', '--field').flatMap((v) => (v.startsWith('query=') ? [v.slice(6)] : [])));
   const method = (values('-X', '--method').at(-1) ?? (has(...body) ? 'POST' : 'GET')).toUpperCase();
   return ['GET', 'HEAD'].includes(method) || API_WRITES.some((rule) => rule.test(`${method} ${path}`)) ? null : `Bu GitHub değişikliği izinli değil: ${method} ${path || '?'}`;
 }
 
+/** What `gh` may do in each of its areas; null leaves it open. An area that is missing here is closed, as are the user's own short names. */
+const GH = {
+  release: ['list', 'view', 'download', 'verify', 'verify-asset'], secret: ['list'], variable: ['list', 'get'], workflow: ['list', 'view'], repo: ['view', 'list', 'clone'], alias: ['list'], extension: ['list'],
+  auth: ['status'], config: ['get', 'list'], run: ['list', 'view', 'watch', 'download', 'rerun', 'cancel'], ruleset: ['list', 'view', 'check'], cache: ['list'], label: ['list'], pr: null, issue: null, search: null, status: null, browse: null, help: null, version: null,
+};
+
 function ghProblem(args) {
-  const { rest, has } = split(args, ['-R', '--repo']);
+  const { flags, rest, has } = split(args, ['-R', '--repo', '-b', '--body', '-F', '--body-file']);
+  /** Short flags can be written together, as in `-ab`. */
+  const hasShort = (letter) => flags.some(([name]) => /^-[^-]/.test(name) && name.includes(letter));
   const [area, verb] = rest;
   if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && has('-b', '--body', '-F', '--body-file'))) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
   if (area === 'api') return ghApiProblem(args);
   if (area === 'pr' && verb === 'merge') return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
-  if (area === 'pr' && verb === 'review' && has('-a', '--approve')) return 'Ajan bir PR\'ı onaylayamaz.';
+  if (area === 'pr' && verb === 'review' && (has('--approve') || hasShort('a'))) return 'Ajan bir PR\'ı onaylayamaz.';
   if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Etiketleri yalnızca kullanıcı kaldırır.';
-  if (area === 'auth' && (verb !== 'status' || has('-t', '--show-token'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
-  const reads = { release: ['list', 'view', 'download', 'verify', 'verify-asset'], secret: ['list'], variable: ['list', 'get'], workflow: ['list', 'view'], repo: ['view', 'list', 'clone'], alias: ['list'], extension: ['list'], issue: null, pr: null };
-  if (Object.hasOwn(reads, area ?? '') && reads[area] && !reads[area].includes(verb)) return `gh ${area} ${verb ?? ''} ajanlara kapalıdır.`;
+  if (area === 'auth' && (verb !== 'status' || has('--show-token') || hasShort('t'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
+  if (area && (!Object.hasOwn(GH, area) || (GH[area] && !GH[area].includes(verb)))) return `gh ${area} ${verb ?? ''} ajanlara kapalıdır.`;
   return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
 }
 
@@ -246,22 +272,23 @@ function problem(argv, context) {
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".
  * @param branch the branch that is checked out, or null when unknown
- * @param byName whether Git sends a branch to the one of the same name when a push does not say where to
+ * @param plain whether Git's settings leave a push as it is, see pushSettings in git.mjs
+ * @param short the short names for Git's commands
  */
-export function checkCommand({ config, role, text, branch, byName, defaultBranch }) {
+export function checkCommand({ config, role, text, branch, plain = false, short = {}, defaultBranch }) {
   const list = commands(text);
   if (!list) return /\b(git\s+push|gh|codex|claude|aw(\.mjs)?)\b/.test(text) ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
   // Such a variable can lead Git to another repository or to other settings.
-  let here = /\bGIT_\w+\+?=/.test(text) ? { branch: null, byName: false } : { branch, byName };
+  let here = /\bGIT_\w+\+?=/.test(text) ? { branch: null, plain: false } : { branch, plain };
   for (const { argv } of list) {
-    const result = problem(argv, { config, role, ...here, defaultBranch });
+    const result = problem(argv, { config, role, ...here, short, defaultBranch });
     if (result?.reason) found.push(result);
     // From here on another repository, another branch or other settings may count.
     const git = (...verbs) => argv[0] === 'git' && argv.some((arg) => verbs.includes(arg));
-    if (/^(cd|pushd|popd|set-location)$/.test(argv[0])) here = { branch: null, byName: false };
-    if (git('checkout', 'switch')) here.branch = null;
-    if (git('config', 'remote')) here.byName = false;
+    if (/^(cd|pushd|popd|set-location)$/.test(argv[0])) here = { branch: null, plain: false };
+    if (git('checkout', 'switch', 'branch', 'symbolic-ref') || (argv[0] === 'gh' && argv.includes('checkout'))) here.branch = null;
+    if (git('config', 'remote')) here.plain = false;
   }
   return found.find((p) => p.decision === 'deny') ?? found[0] ?? null;
 }
