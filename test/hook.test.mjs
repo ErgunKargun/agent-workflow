@@ -222,6 +222,29 @@ test('a push follows the settings that Git has in this project', (t) => {
   assert.equal(push('git p'), 'deny');
 });
 
+test('the main session hears once of what was allowed for good', (t) => {
+  const { work, hook } = hooked(t);
+  const allow = (...rules) => work.put('.claude/settings.local.json', JSON.stringify({ permissions: { allow: rules } }));
+  const next = (more) => contextOf(hook('UserPromptSubmit', { prompt: 'x' }, more));
+  allow('Bash(ls:*)');
+  hook('SessionStart', { source: 'startup' });
+  allow('Bash(ls:*)', 'Bash(npm test:*)', 'WebFetch');
+  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'x' } })), /eklendi: `Bash\(npm test:\*\)`, `WebFetch`\./);
+  assert.equal(next(), '');
+  allow('WebFetch');
+  assert.equal(next(), '');
+  // The temporary settings of the session stay as they are.
+  const place = { common: join(work.root, '.git') };
+  saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
+  allow('Read');
+  assert.match(next(), /eklendi: `Read`/);
+  const { allowed, ...session } = readSession(place, 's1');
+  assert.deepEqual(session.overrides, { agents: { coder: { effort: 'max' } } });
+  // Without a record of the start nobody can say what is new.
+  saveSession(place, session);
+  assert.equal(next(), '');
+});
+
 test('a damaged record is made anew instead of switching the rules off', (t) => {
   const { work, hook, start } = hooked(t);
   hook('SessionStart', { source: 'startup' });
