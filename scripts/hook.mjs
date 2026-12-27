@@ -12,7 +12,7 @@ import { currentBranch, locate, pushSettings } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { focusOf, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
+import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
 import { skillProblem, skillsOf } from './skills.mjs';
 import { listWork, syncRuns } from './work.mjs';
@@ -201,17 +201,17 @@ const handlers = {
 
     let run = null;
     if (agent && isRole(role)) {
-      const known = readRun(folder, agent) ?? newRun(project, input);
-      if (known.endedAt) {
+      const last = readRun(folder, agent);
+      if (last?.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
-        if (known.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${known.problem} ${role} rolü yeniden başlatılmalı.`);
+        if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
         const now = newRun(project, input);
-        if (['work', 'portfolio', 'refactor'].some((key) => known[key] !== now[key])) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
+        if (['work', 'portfolio', 'refactor'].some((key) => last[key] !== now[key])) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
         const refused = checkStart(await readStart(project, input.session_id, place, role));
         if (refused?.decision === 'deny') return stop(refused.reason);
       }
-      const going = known.endedAt ? goOn(known, config) : known;
-      run = { ...going, ...used, ...limitsOf(config, going) };
+      const known = last && !last.endedAt ? last : await claim(folder, last ? goOn(last, config) : newRun(project, input));
+      run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
         const wrong = checkModel({ config, role, ...used });
@@ -246,7 +246,7 @@ const handlers = {
   async SubagentStart(input) {
     const project = isRole(input.agent_type) ? open(input) : null;
     // One that is known goes on; its next tool call checks whether it may.
-    if (project && !readRun(project.folder, input.agent_id)) await record(project, newRun(project, input));
+    if (project && !readRun(project.folder, input.agent_id)) await record(project, await claim(project.folder, newRun(project, input)));
     return null;
   },
 

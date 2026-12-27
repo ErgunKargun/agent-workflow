@@ -159,6 +159,22 @@ test('starting a script that npm installed adds nothing to the output', async (t
   assert.deepEqual([status, JSON.parse(stdout), stderr], [0, [0, 'one two', ''], '']);
 });
 
+test('a program that has ended leaves nothing behind, except where that is wanted', { skip: process.platform === 'win32' && 'Windows does not say what belonged to a program that is gone' }, async (t) => {
+  const place = folder(t);
+  const pid = () => readFileSync(join(place, 'pid'), 'utf8');
+  const leaves = 'const child = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); require("fs").writeFileSync("pid", String(child.pid)); child.unref()';
+  /** Whether what this program leaves behind goes on. */
+  const goesOn = async (...program) => {
+    assert.equal((await run(...program, { cwd: place })).code, 0);
+    const left = Number(pid());
+    t.after(() => { if (alive(left)) process.kill(left); });
+    return alive(left);
+  };
+  assert.equal(await goesOn(process.execPath, ['-e', leaves]), false);
+  // Git keeps passwords in a program that goes on. Without it the next push would have to ask.
+  assert.equal(await goesOn('git', ['-c', `alias.leaves=!'${process.execPath}' -e '${leaves}'`, 'leaves']), true);
+});
+
 test('a program that does not read its input is no error by itself', async () => {
   const { code, stdout } = await run(process.execPath, ['-e', 'console.log(1)'], { input: 'x'.repeat(1_000_000) });
   assert.deepEqual([code, stdout.trim()], [0, '1']);

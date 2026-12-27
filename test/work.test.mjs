@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/config.mjs';
 import { readProject } from '../scripts/project.mjs';
-import { begin, saveRun } from '../scripts/runs.mjs';
-import { withLock } from '../scripts/store.mjs';
+import { begin, claim, saveRun } from '../scripts/runs.mjs';
 import { changeWork, createWork, listWork, readFacts, readWork, syncRuns } from '../scripts/work.mjs';
-import { clone, documents, folder, hub, item, standIns } from './support.mjs';
+import { clone, documents, hub, item, standIns } from './support.mjs';
 
 /** A project on a stand-in for GitHub. The module under test calls `gh`, so the path of this process points at the stand-in. */
 function project(t, { env = {}, settings } = {}) {
@@ -60,12 +57,12 @@ test('a change reads the record again and keeps what others wrote', async (t) =>
 test('two roles that end together are both kept', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1, { record: { runs: [{ id: 'cloud-1', role: 'analyst', startedAt: 1, minutes: 3, failed: false }] } })] });
-  const child = (id, role) => new Promise((resolve) => {
-    const run = { ...begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults }), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
+  const child = async (id, role) => {
+    const run = { ...await claim(p.folder, begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults })), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
     const code = `import { saveRun } from ${JSON.stringify(new URL('../scripts/runs.mjs', import.meta.url))}; import { syncRuns } from ${JSON.stringify(new URL('../scripts/work.mjs', import.meta.url))};
       const { project, run } = JSON.parse(process.env.INPUT); saveRun(project.folder, run); await syncRuns(project, 1);`;
-    spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, INPUT: JSON.stringify({ project: p, run }) }, stdio: 'inherit' }).on('close', resolve);
-  });
+    return new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, INPUT: JSON.stringify({ project: p, run }) }, stdio: 'inherit' }).on('close', resolve));
+  };
   assert.deepEqual(await Promise.all([child('a', 'coder'), child('b', 'security')]), [0, 0]);
   const { runs } = (await readWork(p, 1)).record.state;
   assert.deepEqual(runs.map((run) => run.id).sort(), ['a', 'b', 'cloud-1']);
@@ -77,8 +74,7 @@ test('runs that could not be written follow later, without what went wrong', asy
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', times: 1 }] });
   // A role that found changes nobody has committed did not look at a commit.
   work.put('src/draft.js', 'x');
-  const run = begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults });
-  saveRun(p.folder, run);
+  const run = await claim(p.folder, begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults }));
   saveRun(p.folder, begin({ id: 'b', role: 'coder', session: 's1', root: work.root, work: 2, config: defaults }));
   await failsWith(syncRuns(p, 1), /PATCH/);
   assert.equal((await syncRuns(p, 1)).record.state.runs[0].minutes, null);
@@ -183,19 +179,3 @@ test('in the cloud open comments are read without GraphQL', async (t) => {
   assert.equal((await readFacts(p, await readWork(p, 1))).pull.unresolvedThreads, 2);
 });
 
-test('a lock left by a process that is gone does not stop anyone', async (t) => {
-  const home = folder(t);
-  mkdirSync(join(home, 'locks'));
-  const gone = spawn(process.execPath, ['-e', '']);
-  await new Promise((resolve) => gone.on('close', resolve));
-  writeFileSync(join(home, 'locks', 'x'), String(gone.pid));
-  assert.equal(await withLock(home, 'x', async () => readFileSync(join(home, 'locks', 'x'), 'utf8')), String(process.pid));
-  await assert.rejects(withLock(home, 'x', () => { throw new Error('mine'); }), /mine/);
-  assert.equal(await withLock(home, 'x', () => 'free again'), 'free again');
-  // Two at the same time take turns.
-  const order = [];
-  const slowly = (name) => withLock(home, 'y', async () => { order.push(name); await new Promise((resolve) => setTimeout(resolve, 80)); order.push(name); });
-  await Promise.all([slowly('a'), slowly('b')]);
-  assert.equal(order[0], order[1]);
-  assert.equal(order[2], order[3]);
-});

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/config.mjs';
 import { repositoryOf } from '../scripts/github.mjs';
-import { begin, saveRun } from '../scripts/runs.mjs';
+import { find } from '../scripts/run.mjs';
+import { begin, claim, readRuns, saveRun } from '../scripts/runs.mjs';
+import { withLock } from '../scripts/store.mjs';
 import { rulesetFor } from '../scripts/workflows.mjs';
 import { alive, AW, CONFIG, folder, installed, waitFor, withSite, workcopy } from './support.mjs';
 
@@ -294,6 +296,7 @@ test('a Codex role that changed foreign files has no usable result', (t) => {
 test('a Codex role that is stopped leaves no open record', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {
   const { work, env, runs } = project(t, REVIEWER, { codex: { hang: 'pid' } });
   const child = spawn(process.execPath, [AW, 'run', 'reviewer'], { cwd: work.root, env });
+  t.after(() => child.kill());
   child.stdin.end('x');
   const closed = new Promise((resolve) => child.on('close', resolve));
   await waitFor(() => existsSync(join(work.root, 'pid')));
@@ -303,6 +306,75 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
   assert.match(runs()[0].problem, /durduruldu/);
   assert.ok(runs()[0].endedAt);
   await waitFor(() => !alive(readFileSync(join(work.root, 'pid'), 'utf8')));
+});
+
+/** A project whose first role stops in the middle of looking at the files until `go` is there. */
+function slowly(t, more = {}) {
+  const writer = { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', enabled: true, approval: [] };
+  const all = project(t, { version: 1, agents: { devops: writer, documentation: writer } }, more);
+  const { folder: home, work, env } = all;
+  const at = (name) => join(home, name);
+  mkdirSync(at('slow'));
+  writeFileSync(at('slow/git'), `#!/bin/sh\ncase "$*" in status*) : > "${at('looks')}"; while [ ! -e "${at('go')}" ]; do sleep 0.05; done;; esac\nexec "${find('git')}" "$@"\n`, { mode: 0o755 });
+  const start = (role, plan, path = env.PATH) => {
+    const child = spawn(process.execPath, [AW, 'run', role], { cwd: work.root, env: { ...env, FAKE_CODEX: JSON.stringify(plan), PATH: path } });
+    t.after(() => child.kill());
+    let text = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { text += chunk; });
+    child.stdin.end('x');
+    return { child, closed: new Promise((resolve) => child.on('close', (code) => resolve({ code, text }))) };
+  };
+  const first = start('devops', { record: at('first') }, `${at('slow')}${delimiter}${env.PATH}`);
+  return { ...all, at, start, first, looks: waitFor(() => existsSync(at('looks'))), go: () => writeFileSync(at('go'), '') };
+}
+const SLOW = { skip: process.platform === 'win32' && 'a stand-in for git would not be found there' };
+
+test('a Codex role has its place before it looks at the files', SLOW, async (t) => {
+  const { work, at, start, first, looks, go, runs } = slowly(t);
+  await looks;
+  const { code, text } = await start('documentation', { record: at('second') }).closed;
+  assert.equal(code, 1);
+  assert.match(text, /devops/);
+  assert.equal(existsSync(at('second')), false);
+  // What was there before it looked is not its work.
+  work.put('src/a.js', 'by somebody else');
+  go();
+  const { code: status, text: answer } = await first.closed;
+  assert.equal(status, 0, answer);
+  assert.equal(existsSync(at('first')), true);
+  assert.deepEqual(runs().map(({ role, problem }) => [role, problem]), [['devops', null]]);
+});
+
+test('a Codex role that is stopped while it looks at the files leaves no open record', SLOW, async (t) => {
+  const { at, first, looks, go, runs } = slowly(t);
+  await looks;
+  first.child.kill('SIGTERM');
+  go();
+  assert.equal((await first.closed).code, 130);
+  assert.equal(existsSync(at('first')), false);
+  assert.match(runs()[0].problem, /durduruldu/);
+  assert.ok(runs()[0].endedAt);
+});
+
+test('runs that start at the same moment get their places one after the other', async (t) => {
+  const home = folder(t);
+  const run = (id) => ({ id, root: home, startedAt: 1, until: 11, endedAt: null });
+  saveRun(home, { ...run('from a clock that was ahead'), startedAt: Date.now() + 60_000 });
+  const places = [];
+  for (const { startedAt, until } of await Promise.all(['a', 'b', 'c'].map((id) => claim(home, run(id))))) {
+    assert.equal(until - startedAt, 10); // Its time begins when it has its place.
+    places.push(startedAt);
+  }
+  assert.ok(places.every((place) => place > Date.now() + 50_000));
+  assert.equal(new Set(places).size, 3);
+  assert.deepEqual(readRuns(home).map(({ startedAt }) => startedAt).sort().slice(1), places.sort());
+  // Nobody gets a place while another process still gives one.
+  const other = withLock(home, 'runs', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    saveRun(home, { ...run('d'), startedAt: places[2] + 60_000 });
+  });
+  assert.ok((await claim(home, run('e'))).startedAt > places[2] + 60_000);
+  await other;
 });
 
 test('a record that was left open can be closed by hand', (t) => {
