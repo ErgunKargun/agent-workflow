@@ -57,13 +57,13 @@
 
 ## Görev 2: `acceptance`
 
-**Dosyalar:** `scripts/junit.mjs`, `scripts/criteria.mjs`, `scripts/documents.mjs`, `actions/acceptance/`; testleri
+**Dosyalar:** `scripts/junit.mjs`, `scripts/criteria.mjs`, `scripts/documents.mjs`, `actions/acceptance/`, `actions/reports.mjs`, `actions/output.mjs`; testleri
 
 **Arayüz:**
 
 - `readJUnit(text) → { name, suites, result }[]`: `result` `passed`, `failed` veya `skipped`. Bozuk raporda hata verir.
 - `readRequirements(...)` ayrıca `criteria: { id, requirements, marks }[]` döndürür.
-- `judge(criteria, tests, mark) → { id, requirements, marks, result, tests }[]`: `result` `passed`, `failed`, `skipped`, `missing`, `manual` veya `later`. Bir testin adında veya üst başlıklarında kriterin numarası geçiyorsa test o kriterindir.
+- `judge(criteria, tests, mark) → { id, requirements, marks, result, tests }[]`: `result` `passed`, `failed`, `skipped`, `missing`, `manual` veya `later`. Bir testin adında veya üst başlıklarında kriterin numarası geçiyorsa test o kriterindir. Adında `-` yazılamayan diller için `AC_12_1` da sayılır.
 - `verification.json`: `{ version: 1, repository, commit, pull, workItem, run, result, problems, criteria, checks }`. `result` `passed`, `failed` veya `not-applicable`.
 
 **Kurallar**
@@ -71,8 +71,8 @@
 - `[test]` işaretli her kriterin geçen bir testi olmalı, başarısız testi olmamalı.
 - İş kaydı olmayan PR'da sonuç `not-applicable` olur ve denetim geçer. Kaydı okunamayan, onaysız, kapalı veya başka dala ait işte denetim başarısız olur.
 
-- [ ] Testler: `reads the reports of Node, Vitest and Playwright`, `a report that is cut off is an error`, `text that looks like a test is none`, `a criterion needs a test of its own number`, `one failed test is enough to fail a criterion`, `a criterion that nobody tests is missing`, `writes the report and fails the job when a criterion is open`, `does not apply without a work item`.
-- [ ] Yazılır, testler geçer, commit edilir.
+- [x] Testler: `reads the reports of Node, Vitest and Playwright`, `a report that is cut off is an error`, `text that looks like a test is none`, `a criterion needs a test of its own number`, `one failed test is enough to fail a criterion`, `a criterion that nobody tests is missing`, `writes the report and fails the job when a criterion is open`, `does not apply without a work item`.
+- [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 3: `security`
 

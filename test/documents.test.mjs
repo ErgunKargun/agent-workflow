@@ -16,7 +16,9 @@ const DESIGN = `---\nsize: normal\nrisk: high\ndocs: yes\n---\n\n${fill(HEADINGS
 const problems = (text, options = {}) => readRequirements(text, 12, options).problems;
 
 test('counts what a requirements document holds', () => {
-  assert.deepEqual(readRequirements(REQUIREMENTS, 12), {
+  const { criteria, ...found } = readRequirements(REQUIREMENTS, 12);
+  assert.deepEqual(criteria.map(({ id }) => id), ['AC-12-1', 'AC-12-2', 'AC-12-3']);
+  assert.deepEqual(found, {
     problems: [], ids: ['REQ-12-1', 'REQ-12-2'], counts: { requirements: 2, criteria: 3, rules: 1, assumptions: 2, risks: 1, questions: 0 },
   });
   const questions = (text) => readRequirements(REQUIREMENTS.replace('- Yok.', text), 12).counts.questions;
