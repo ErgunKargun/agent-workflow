@@ -86,11 +86,6 @@ export function saveOverrides(place, overrides) {
   writeJson(stateFile(place), { ...readJson(stateFile(place)), overrides });
 }
 
-const runFile = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
-export const readRun = (folder, id) => readJson(runFile(folder, id));
-export const saveRun = (folder, run) => writeJson(runFile(folder, run.id), run);
-export const readRuns = (folder) => readFolder(join(folder, 'runs'));
-
 const sessionFile = (folder, id) => join(folder, 'sessions', `${id.replace(/[^\w-]/g, '_')}.json`);
 /** Whether this session already got the instructions of the orchestrator. */
 export const isKnown = (folder, session) => readJson(sessionFile(folder, session)) !== null;

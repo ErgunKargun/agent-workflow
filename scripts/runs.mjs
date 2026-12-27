@@ -1,0 +1,37 @@
+/** The record of every role that worked in this repository, whichever program ran it. */
+import { join } from 'node:path';
+import { changedSince, snapshot } from './changes.mjs';
+import { checkChanges } from './policy.mjs';
+import { readFolder, readJson, writeJson } from './store.mjs';
+
+const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
+export const readRun = (folder, id) => readJson(file(folder, id));
+export const readRuns = (folder) => readFolder(join(folder, 'runs'));
+export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
+
+/** A role that starts now, together with the state of the files it finds. */
+export const begin = ({ id, role, session, root }) => ({
+  id, role, session, root, startedAt: Date.now(), endedAt: null, model: null, effort: null, before: snapshot(root), corrections: 0, problem: null, told: false,
+});
+
+const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
+
+/**
+ * Looks at the files that changed while a role worked.
+ * @returns {{ problem: string | null, files?: string }} `files` lists those that nobody who worked then may change
+ */
+export function inspect(project, run) {
+  const changes = changedSince(run.root, run.before, project.defaultBranch);
+  if (!changes) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
+  const foreign = checkChanges({ config: project.config, run, runs: readRuns(project.folder), paths: Object.keys(changes) });
+  if (foreign.length === 0) return { problem: null };
+  const files = foreign.slice(0, 20).map((path) => `${path} (${KIND[changes[path]]})`).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
+  return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+}
+
+/** Problems of finished roles that the main session has not heard of yet. */
+export function news(project, session) {
+  const open = readRuns(project.folder).filter((run) => run.session === session && run.endedAt && run.problem && !run.told);
+  for (const run of open) saveRun(project.folder, { ...run, told: true });
+  return open.map((run) => `${run.role} rolünün sonucu bu hâliyle kullanılamaz (${run.id}): ${run.problem}`).join('\n');
+}

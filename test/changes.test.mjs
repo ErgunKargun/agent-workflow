@@ -31,9 +31,9 @@ test('nothing changed when only the past differs', (t) => {
   put('a.txt', 'work of the user\n');
   put('new file.txt', 'x');
   const before = snapshot(root);
-  assert.deepEqual(changedSince(root, before, 'master'), []);
+  assert.deepEqual(changedSince(root, before, 'master'), {});
   run('add', '-A');
-  assert.deepEqual(changedSince(root, before, 'master'), []);
+  assert.deepEqual(changedSince(root, before, 'master'), {});
 });
 
 test('finds committed, uncommitted, new, deleted and undone changes', (t) => {
@@ -46,7 +46,7 @@ test('finds committed, uncommitted, new, deleted and undone changes', (t) => {
   put('a.txt', 'two\n');
   rmSync(join(root, 'mine.txt'));
   put('b.txt', 'one\n');
-  assert.deepEqual(changedSince(root, before, 'master'), ['a.txt', 'b.txt', 'dir/ş ç.txt', 'mine.txt']);
+  assert.deepEqual(changedSince(root, before, 'master'), { 'a.txt': 'changed', 'b.txt': 'changed', 'dir/ş ç.txt': 'new', 'mine.txt': 'deleted' });
 });
 
 test('a change that was taken back is no change', (t) => {
@@ -55,18 +55,18 @@ test('a change that was taken back is no change', (t) => {
   put('a.txt', 'two\n');
   commit('wrong');
   put('a.txt', 'one\n');
-  assert.deepEqual(changedSince(root, before, 'master'), []);
+  assert.deepEqual(changedSince(root, before, 'master'), {});
   commit('restored');
-  assert.deepEqual(changedSince(root, before, 'master'), []);
+  assert.deepEqual(changedSince(root, before, 'master'), {});
 });
 
 test('a rename counts as two changed files', (t) => {
   const { root, commit } = repository(sandbox(t));
   const before = snapshot(root);
   renameSync(join(root, 'a.txt'), join(root, 'c.txt'));
-  assert.deepEqual(changedSince(root, before, 'master'), ['a.txt', 'c.txt']);
+  assert.deepEqual(changedSince(root, before, 'master'), { 'a.txt': 'deleted', 'c.txt': 'new' });
   commit('moved');
-  assert.deepEqual(changedSince(root, before, 'master'), ['a.txt', 'c.txt']);
+  assert.deepEqual(changedSince(root, before, 'master'), { 'a.txt': 'deleted', 'c.txt': 'new' });
 });
 
 test('merging the default branch is no change, settling a conflict is one', (t) => {
@@ -85,7 +85,7 @@ test('merging the default branch is no change, settling a conflict is one', (t) 
   assert.throws(() => clone.run('merge', '-q', 'origin/master'));
   clone.put('b.txt', 'both\n');
   clone.commit('merged');
-  assert.deepEqual(changedSince(clone.root, before, 'master'), ['b.txt']);
+  assert.deepEqual(changedSince(clone.root, before, 'master'), { 'b.txt': 'changed' });
 });
 
 function repositoryAt(root) {
@@ -102,7 +102,7 @@ test('a repository without commits and a folder that is none', (t) => {
   const before = snapshot(folder);
   assert.deepEqual(before.dirty, {});
   writeFileSync(join(folder, 'a.txt'), 'x');
-  assert.deepEqual(changedSince(folder, before, 'master'), ['a.txt']);
+  assert.deepEqual(changedSince(folder, before, 'master'), { 'a.txt': 'new' });
 });
 
 test('finds the working copy, its shared data and its branch, also in a worktree', (t) => {

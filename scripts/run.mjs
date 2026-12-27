@@ -1,0 +1,54 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
+
+const WINDOWS = process.platform === 'win32';
+const isFile = (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/** The full path of a program, or null when it is not installed. */
+export function find(name, env = process.env) {
+  if (isAbsolute(name)) return isFile(name) ? name : null;
+  const value = (key) => env[Object.keys(env).find((k) => k.toUpperCase() === key)];
+  const endings = WINDOWS ? (value('PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';') : [''];
+  const places = (value('PATH') ?? '').split(delimiter).filter(Boolean);
+  return places.flatMap((folder) => endings.map((ending) => join(folder, name + ending))).find(isFile) ?? null;
+}
+
+/** Ends a program together with everything it started. */
+function end(child) {
+  if (WINDOWS) return spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+  const signal = (name) => { try { process.kill(-child.pid, name); } catch { /* It is gone already. */ } };
+  signal('SIGTERM');
+  setTimeout(signal, 3_000, 'SIGKILL').unref();
+}
+
+/**
+ * Runs a program and waits for it. It never throws because of the program itself.
+ * @returns {Promise<{ code: number | null, stdout: string, stderr: string, timedOut: boolean, missing: boolean }>}
+ */
+export function run(name, args, { cwd, input = '', timeoutMs, env = process.env } = {}) {
+  const result = { code: null, stdout: '', stderr: '', timedOut: false, missing: false };
+  const program = find(name, env);
+  if (!program) return Promise.resolve({ ...result, missing: true });
+  // Windows starts the scripts that npm installs only through its shell, which would interpret special characters.
+  const script = WINDOWS && /\.(cmd|bat)$/i.test(program);
+  if (script && args.some((arg) => !/^[\w.,:=/\\[\]-]+$/.test(arg))) throw new Error(`Bu argüman Windows'ta güvenle aktarılamaz: ${args.join(' ')}`);
+  return new Promise((resolve) => {
+    // On other systems the program leads its own group, so that ending the group ends all of it.
+    const child = spawn(script ? `"${program}"` : program, args, { cwd, env, shell: script, windowsHide: true, detached: !WINDOWS });
+    const stop = () => { end(child); process.exit(130); };
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    signals.forEach((signal) => process.on(signal, stop));
+    const timer = timeoutMs && setTimeout(() => { result.timedOut = true; end(child); }, timeoutMs);
+    const finish = (code) => {
+      clearTimeout(timer);
+      signals.forEach((signal) => process.off(signal, stop));
+      resolve({ ...result, code });
+    };
+    for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (text) => { result[stream] += text; });
+    child.on('error', (error) => { result.stderr += error.message; finish(null); });
+    child.on('close', finish);
+    child.stdin.on('error', () => {}); // The program ended before it read everything; its own result says why.
+    child.stdin.end(input);
+  });
+}

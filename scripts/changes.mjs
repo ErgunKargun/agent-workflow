@@ -40,7 +40,7 @@ export function snapshot(root, now = Date.now()) {
 /**
  * Files whose content differs from the snapshot because of new commits or uncommitted changes.
  * Commits that came in from the default branch do not count; files settled by hand during such a merge do.
- * @returns {string[] | null} null when it cannot be read
+ * @returns {Record<string, 'new' | 'deleted' | 'changed'> | null} null when it cannot be read
  */
 export function changedSince(root, before, defaultBranch) {
   const now = before && snapshot(root);
@@ -57,5 +57,7 @@ export function changedSince(root, before, defaultBranch) {
     const clean = committed(root, head, paths.filter((path) => !Object.hasOwn(dirty, path)));
     return clean && { ...clean, ...dirty };
   });
-  return was && is && paths.filter((path) => was[path] !== is[path]).sort();
+  if (!was || !is) return null;
+  const changed = paths.filter((path) => was[path] !== is[path]).sort();
+  return Object.fromEntries(changed.map((path) => [path, was[path] === null ? 'new' : is[path] === null ? 'deleted' : 'changed']));
 }

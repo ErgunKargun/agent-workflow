@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { instructions, overview, writeAgents } from './agents.mjs';
-import { changedSince, snapshot } from './changes.mjs';
 import { ROLES } from './config.mjs';
 import { currentBranch, locate } from './git.mjs';
-import { checkChanges, checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, writtenFiles } from './policy.mjs';
-import { isKnown, openProject, readRun, readRuns, remember, saveRun, SETTINGS, syncProject } from './project.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, writtenFiles } from './policy.mjs';
+import { isKnown, openProject, remember, SETTINGS, syncProject } from './project.mjs';
+import { begin, inspect, news, readRun, readRuns, saveRun } from './runs.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -58,32 +58,13 @@ function workplace(project, input) {
   return place?.common === project.common ? place : project;
 }
 
-/** Problems of finished roles that the main session has not heard of yet. */
-function news(project, session) {
-  const open = readRuns(project.folder).filter((run) => run.session === session && run.endedAt && run.problem && !run.told);
-  for (const run of open) saveRun(project.folder, { ...run, told: true });
-  return open.map((run) => `${run.role} rolünün sonucu bu hâliyle kullanılamaz (${run.id}): ${run.problem}`).join('\n');
-}
+const newRun = (input, place) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: place.root });
 
-const newRun = (input, place) => ({
-  id: input.agent_id, role: input.agent_type, session: input.session_id, root: place.root,
-  startedAt: Date.now(), endedAt: null, model: null, effort: null, before: snapshot(place.root), corrections: 0, problem: null, told: false,
-});
-
-const CORRECTIONS = 2;
-
-/**
- * Looks at the files that changed while a role worked.
- * @returns {{ again?: string, problem?: string }} `again` sends the role back to work, `problem` makes its result unusable
- */
+/** Sends a role back to put its files in order, at most twice; after that its result is unusable. */
 function review(project, run) {
-  const paths = changedSince(run.root, run.before, project.defaultBranch);
-  if (!paths) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
-  const foreign = checkChanges({ config: project.config, run, runs: readRuns(project.folder), paths });
-  if (foreign.length === 0) return {};
-  const names = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
-  if (run.corrections < CORRECTIONS) return { again: `Sen çalışırken yetkinde olmayan dosyalar değişti: ${names}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.` };
-  return { problem: `Yetkisi dışındaki dosyalar değişti ve geri alınmadı: ${names}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+  const { problem, files } = inspect(project, run);
+  if (!files || run.corrections >= 2) return { problem };
+  return { again: `Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.` };
 }
 
 /** What the main session needs to know at its start. */
@@ -195,6 +176,14 @@ const handlers = {
       return { decision: 'block', reason: again };
     }
     saveRun(project.folder, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null });
+    return null;
+  },
+
+  /** A role that ends with an API error, such as a model that does not exist, never reaches SubagentStop. */
+  StopFailure(input) {
+    const project = isRole(input.agent_type) && input.agent_id ? openProject({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd }) : null;
+    const run = project && readRun(project.folder, input.agent_id);
+    if (run) saveRun(project.folder, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
     return null;
   },
 

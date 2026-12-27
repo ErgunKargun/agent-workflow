@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openProject, readRuns, saveOverrides } from '../scripts/project.mjs';
+import { openProject, saveOverrides } from '../scripts/project.mjs';
+import { readRuns } from '../scripts/runs.mjs';
 
 const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
 const MAIN = { model: 'claude-opus-5-6', effort: { level: 'max' } };
@@ -153,6 +154,17 @@ test('a role that never used a tool is checked at its end', (t) => {
   assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /max eforuyla.*low/);
 });
 
+test('a role that ends with an API error no longer counts as working', (t) => {
+  const { hook, role, runs } = project(t);
+  hook('SessionStart', { source: 'startup' });
+  hook('SubagentStart', role('coder'));
+  assert.equal(hook('StopFailure', { ...role('coder'), error: 'model_not_found', last_assistant_message: 'It may not exist.' }), null);
+  assert.ok(runs()[0].endedAt);
+  assert.match(contextOf(hook('UserPromptSubmit', { prompt: '<task-notification>' })), /coder.*model_not_found.*It may not exist/);
+  // The same event of the main session concerns no role.
+  assert.equal(hook('StopFailure', { ...MAIN, error: 'rate_limit' }), null);
+});
+
 test('a path is judged by the file it reaches', (t) => {
   const { folder, work, hook, uses } = project(t);
   hook('SessionStart', { source: 'startup' });
@@ -217,7 +229,7 @@ test('files a role changed without permission send it back twice, then its resul
   for (let round = 1; round <= 2; round++) {
     const answer = hook('SubagentStop', role('security'));
     assert.equal(answer.decision, 'block');
-    assert.match(answer.reason, /src\/a\.js/);
+    assert.match(answer.reason, /src\/a\.js \(değişti\)/);
     // It may be the user who is editing, so the role must not undo what is not its own.
     assert.match(answer.reason, /Sen yapmadıysan dokunma/);
   }
