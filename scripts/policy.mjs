@@ -2,7 +2,7 @@
 import { ROLES, sameModel, withValue } from './config.mjs';
 import { ONLY_THIS } from './git.mjs';
 import { allowed } from './globs.mjs';
-import { commands } from './shell.mjs';
+import { commands, leavesRunning } from './shell.mjs';
 
 const deny = (reason) => ({ decision: 'deny', reason });
 const ask = (reason) => ({ decision: 'ask', reason });
@@ -272,9 +272,6 @@ export function mayWrite(text) {
   return !list || list.some(({ argv, writes: files }) => files.some((file) => !isDevice(file)) || (argv.length > 0 && ownScript(argv).script !== 'aw' && !SHOWS.test(argv[0])));
 }
 
-/** Whether a command leaves a program running that Claude Code does not know about. */
-export const leavesRunning = (text) => /[^\s;&|<>({][ \t]*&(?![&>])/.test(text.replace(/\\.|'[^']*'|"(?:\\.|[^"\\])*"/gs, 'x')) || /\b(setsid|start-process|start-job)\b/i.test(text);
-
 /** Commands that change something. Everybody may look. */
 const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'block', 'retry', 'done', 'cancel'];
 /** Commands the user decides about, with the question they get. */
@@ -314,6 +311,8 @@ function problem(argv, context) {
 export function checkCommand({ config, role, text, branch, plain = false, short = {}, defaultBranch }) {
   const list = commands(text);
   const named = /\b(git|gh|codex|claude|aw(\.mjs)?)\b/.test(text);
+  // The files of a role are looked at when it ends, so nothing it started may go on.
+  if (ROLES.includes(role) && role !== 'orchestrator' && leavesRunning(text)) return deny('Bu komut bittikten sonra da çalışan bir program bırakır. Onu & veya benzeriyle değil, aracın run_in_background seçeneğiyle başlat ve raporundan önce TaskStop ile durdur.');
   if (!list) return named ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
   const found = [];
   // Such a variable can lead Git to another repository or to other settings.
