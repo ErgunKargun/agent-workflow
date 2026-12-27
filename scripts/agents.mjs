@@ -37,7 +37,7 @@ export function instructions(role, config) {
 /** The subagent file for Claude Code. JSON strings are valid YAML, so any text survives. */
 export function render(role, config) {
   const settings = config.agents[role];
-  const tools = settings.tools.includes('Bash') ? [...new Set([...settings.tools, 'PowerShell'])] : settings.tools;
+  const tools = settings.tools.includes('Bash') ? [...new Set([...settings.tools, 'PowerShell', 'TaskStop'])] : settings.tools;
   const header = { name: role, description: JSON.stringify(source(role).description), model: JSON.stringify(settings.model), effort: settings.effort, maxTurns: settings.maxTurns, tools: tools.join(', ') };
   return `---\n${Object.entries(header).map(([key, value]) => `${key}: ${value}`).join('\n')}\n---\n${MARK}\n\n${instructions(role, config)}`;
 }
