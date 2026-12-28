@@ -79,6 +79,19 @@ export function changeWork(project, number, change, issue = {}) {
   }));
 }
 
+/** Everything in a record that a step goes by. What the roles are doing changes nothing about it. */
+const basisOf = ({ state: { runs, retried, ...state }, ...texts }) => JSON.stringify([state, texts]);
+
+/**
+ * Stops a change that was decided on before the record was read again, when another copy has written something else since.
+ * @param work the item as the step has seen it
+ * @param now the record as it is inside `changeWork`
+ */
+export function unchanged({ number, record }, now) {
+  if (basisOf(record) !== basisOf(now)) throw new Error(`#${number} bu sırada başka bir kopyada değişti. Durum: aw status ${number}. Burada sürdürmek için: aw resume ${number}`);
+  return now;
+}
+
 /** Writes the runs of this computer into the record. What GitHub missed because it was away is caught up here too. */
 export async function syncRuns(project, number) {
   const { work, record } = await readNow(project, number);
