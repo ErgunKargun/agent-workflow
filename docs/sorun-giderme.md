@@ -16,6 +16,7 @@ description: Bir şey durduğunda ne yazar, ne demektir, ne yapılır.
 | Bu kopyadaki ... onaylanan metin değil | Onaylanan metni almak için `aw resume 12`, değişikliği onaylatmak için yeni kart |
 | ... hâlâ çalışıyor görünüyor | Bitmesini bekle. Oturum kapandığı için yarıda kaldıysa `aw runs end <kimlik>` |
 | Rol başlarken bu kopyada başka bir dala geçildi | Aynı klasörde başka bir oturum dal değiştirmiş. `aw resume 12`, sonra rol yeniden başlatılır |
+| Rol başlarken oturum başka bir işe geçti | Rol, başlatıldığı iş için `aw resume 12` ile yeniden başlatılır |
 | Başka bir aw işlemi bir dakikadır bitmedi | Aynı klasördeki diğer oturumun komutu sürüyor. Biraz sonra yeniden dene |
 | ... yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez | Rol yeniden başlatılır ve izni sana sorulur |
 | ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>`; portföy ve refactor çalışmasında numara yazılmaz |
@@ -103,6 +104,7 @@ Sürüm bunlardan etkilenmez. Son denemenin nedeni `portfolio` etiketli kayıtta
 | ... kopyalanamadı | Site deposuna erişim yok. Bulutta o depoyu oturuma ekle, bilgisayarda [anahtarın depo listesine](kurulum.md) |
 | npm ... geçmedi | Sitenin kendi denetimi. Nedeni altında yazar; coder düzeltir. Bir program eksikse sitenin README dosyasındaki kurulumu yap |
 | Kopyada çözülmemiş çakışma var | Site bu arada aynı yerde değişmiş. Coder çözer, sonra yeniden `aw portfolio send` |
+| Portföyün kopyası şu anda gönderiliyor | Gönderimin bitmesini bekle. Bitince kopya silinir; gönderilemediyse coder aynı kopyada sürer |
 | Kopya hazırlandıktan sonra ... | Yeni sürüm çıkmış veya PR kapanmış. `aw portfolio` güncel kopyayı hazırlar |
 
 ## Refactor

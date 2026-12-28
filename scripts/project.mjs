@@ -35,7 +35,7 @@ export const saveSession = (place, session) => writeJson(sessionFile(place, sess
 export const changeSession = (place, id, values) => saveSession(place, { ...readSession(place, id), ...values });
 /** What a session works on: an item, the copy of the portfolio or the branch of a refactoring. */
 export function focusOf(place, id) {
-  const { work, small, portfolio, refactor } = readSession(place, id) ?? {};
+  const { work = null, small = false, portfolio = null, refactor = null } = readSession(place, id) ?? {};
   return { work, small, portfolio, refactor };
 }
 /** Turns a session to something else. It is never on two things, and a card belongs to what was before. */

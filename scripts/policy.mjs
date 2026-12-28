@@ -62,6 +62,7 @@ function workProblem({ approval, retries, write }, role, work) {
   if (work.refactor) return 'Bu oturum refactor çalışmasında, orada yalnızca refactor rolü çalışır. Bir işe dönmek için: aw resume <no>';
   if (work.portfolio && role !== 'coder') return 'Bu oturum portföyü güncelliyor, orada yalnızca coder çalışır. Bir işe dönmek için: aw resume <no>';
   // What it writes there is about a release whose documents were approved, and the user merges it.
+  if (work.portfolio && work.sending) return 'Portföyün kopyası şu anda gönderiliyor, orada kimse çalışamaz. Gönderimin bitmesini bekle.';
   if (work.portfolio) return work.gone ? 'Portföyün kopyası artık yok. Yeniden hazırla: aw portfolio' : exhausted(role, retries, work);
   const { number, open, blocked, approvals, differs, branch, current, merged, shown } = work;
   if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
@@ -271,12 +272,15 @@ function newIssueProblem(args) {
   return rest.length > 2 || flags.some(([name, value]) => !NEW_ISSUE.includes(name) || value.includes('$')) ? UNSEEN : null;
 }
 
-/** What a call of `gh api` asks for: its method, its path and its fields. */
+/** What a call of `gh api` asks for: its method, its path and its fields. `isShown` says whether nothing else is sent. */
 function apiCall(args) {
   const { rest, has, values } = split(args, API_FLAGS);
   const fields = values('-f', '--raw-field', '-F', '--field');
   const method = (values('-X', '--method').at(-1) ?? (fields.length || has('--input') ? 'POST' : 'GET')).toUpperCase();
-  return { method, path: (rest[1] ?? '').replace(/^\//, '').replace(/[?#].*$/, ''), fields, rest, has, values };
+  const [address = '', ...more] = rest.slice(1);
+  // With --input the fields go into the address, and what is sent stands somewhere else.
+  const isShown = !has('--input') && more.length === 0 && !/[?#]/.test(address);
+  return { method, path: address.replace(/^\//, '').replace(/[?#].*$/, ''), fields, isShown, rest, has, values };
 }
 
 function ghApiProblem(args) {
@@ -328,10 +332,13 @@ function ghProblem(args) {
 function newRepository(args) {
   let [name, visibility] = [];
   if (args[0] === 'api') {
-    const { method, path, fields } = apiCall(args);
+    const { method, path, fields, isShown } = apiCall(args);
     const [, owner] = method === 'POST' ? /^(?:user|orgs\/([^/]+))\/repos$/.exec(path) ?? [null, null] : [null, null];
     if (owner === null) return null;
-    const field = (key) => { const given = fields.filter((text) => text.startsWith(`${key}=`)); return given.length === 1 ? given[0].slice(key.length + 1) : ''; };
+    const given = (key) => fields.filter((text) => text.split(/[=[]/)[0] === key);
+    const field = (key) => (given(key).length === 1 ? given(key)[0].slice(key.length + 1) : '');
+    // For a team this one counts more than "private".
+    if (!isShown || given('visibility').length) return { unclear: true };
     name = `${owner ? `${owner}/` : ''}${field('name')}`;
     visibility = { true: 'private', false: 'public' }[field('private')];
   } else {

@@ -2,10 +2,10 @@
 import { card, example, KINDS, pathOf, planOf, readDesign, readDocument, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
 import { currentBranch, git, locate } from './git.mjs';
-import { changeSession, readSession } from './project.mjs';
+import { changeSession, focusOf, readSession } from './project.mjs';
 import { pullOf } from './pulls.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
-import { readRuns } from './runs.mjs';
+import { isSending, readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
 import { changeWork, entryOf, readWork, syncRuns } from './work.mjs';
 
@@ -72,13 +72,13 @@ const failuresOf = ({ config }, runs, retried = {}) => Object.fromEntries(Object
 
 /**
  * What a session works on, as far as the start of a role depends on it.
- * @returns null when nothing is selected, `{ problem }` when the item cannot be read, `{ portfolio, gone }` or `{ refactor, current }` when the session is on one of these instead
+ * @returns null when nothing is selected, `{ problem }` when the item cannot be read, `{ portfolio, gone, sending }` or `{ refactor, current }` when the session is on one of these instead
  */
 async function selected(project, session, place, current) {
   const known = readSession(project, session);
   // No record on GitHub counts the failures there, so the runs of this computer do.
   const failed = (key) => failuresOf(project, readRuns(project.folder).filter((run) => run[key] === known[key]).map((run) => entryOf(run)), known.retried);
-  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio, failures: failed('portfolio') };
+  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio, sending: isSending(project.folder), failures: failed('portfolio') };
   if (known?.refactor) return { refactor: known.refactor, current, failures: failed('refactor') };
   if (!known?.work) return null;
   const number = known.work;
@@ -103,10 +103,12 @@ async function selected(project, session, place, current) {
 /**
  * Everything checkStart in policy.mjs wants to know. A role that may not start anyway costs no request.
  * @param place the working copy the role would work in
+ * @returns also `on`, what the session is on now. The role that starts belongs to that, whatever the session turns to until then
  */
 export async function readStart(project, session, place, role) {
   const { config, errors, folder } = project;
   const possible = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) && config.agents[role].enabled;
   const branch = currentBranch(place);
-  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), branch, work: possible ? await selected(project, session, place, branch) : null };
+  const work = possible ? await selected(project, session, place, branch) : null;
+  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), branch, on: focusOf(project, session), work };
 }

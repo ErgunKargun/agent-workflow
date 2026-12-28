@@ -16,7 +16,7 @@ import { currentBranch, locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { checkRun, checkStart } from './policy.mjs';
-import { changeSession, focusOf, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
+import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
 import { unlessDone } from './run.mjs';
 import { begin, claim, inspect, readRun, readRuns, saveRun, writtenBy } from './runs.mjs';
@@ -98,9 +98,8 @@ async function runRole(role) {
 
   const settings = config.agents[role];
   const { model, effort } = settings;
-  const on = focusOf(project, session);
-  const { work, portfolio } = on;
-  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on, branch: ready.branch, config }), model, effort };
+  const { work, portfolio } = ready.on;
+  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...ready.on, branch: ready.branch, config }), model, effort };
   const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
   run = await claim(folder, run);
   await recordRun(project, run);
