@@ -11,9 +11,10 @@ import { currentBranch, locate, pushSettings } from './git.mjs';
 import { together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
+import { quit } from './run.mjs';
 import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
-import { isPublic, listWork, syncRuns } from './work.mjs';
+import { isPublic, listWork, recordRun } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -67,12 +68,6 @@ function workplace(project, input) {
 function newRun(project, input) {
   const { work, small } = readSession(project, input.session_id) ?? {};
   return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small, config: project.config });
-}
-
-/** Saves a run and shows it in the work item. When GitHub is away, the next command that reads the item catches up. */
-async function record(project, run) {
-  saveRun(project.folder, run);
-  if (run.work) await syncRuns(project, run.work).catch((error) => console.error(`agent-workflow: ${error.message}`));
 }
 
 /**
@@ -205,10 +200,12 @@ const handlers = {
       if (last?.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
         if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
+        if (last.work !== newRun(project, input).work) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
         const refused = checkStart(await readStart(project, input.session_id, place, role));
         if (refused?.decision === 'deny') return stop(refused.reason);
       }
-      const known = last && !last.endedAt ? last : await claim(folder, last ? goOn(last, config) : newRun(project, input));
+      const begins = !last || Boolean(last.endedAt);
+      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input)) : newRun(project, input)) : last;
       run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
@@ -219,9 +216,11 @@ const handlers = {
       }
       const reason = checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
       if (reason) {
-        saveRun(folder, { ...run, endedAt: Date.now(), problem: reason });
+        await recordRun(project, { ...run, endedAt: Date.now(), problem: reason });
         return stop(reason);
       }
+      // Other copies ask before they take over an item somebody works on.
+      if (begins) await recordRun(project, run);
     }
 
     const mine = { ...project, config: settingsFor(config, { role, small: run?.small }) };
@@ -244,7 +243,7 @@ const handlers = {
   async SubagentStart(input) {
     const project = isRole(input.agent_type) ? open(input) : null;
     // One that is known goes on; its next tool call checks whether it may.
-    if (project && !readRun(project.folder, input.agent_id)) await record(project, await claim(project.folder, newRun(project, input)));
+    if (project && !readRun(project.folder, input.agent_id)) await recordRun(project, await claim(project.folder, newRun(project, input)));
     return null;
   },
 
@@ -259,7 +258,7 @@ const handlers = {
       saveRun(project.folder, { ...run, ...used, corrections: run.corrections + 1 });
       return { decision: 'block', reason: again };
     }
-    await record(project, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null, tokens: tokensOf(input.agent_transcript_path) ?? run.tokens });
+    await recordRun(project, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null, tokens: tokensOf(input.agent_transcript_path) ?? run.tokens });
     return null;
   },
 
@@ -267,7 +266,7 @@ const handlers = {
   async StopFailure(input) {
     const project = isRole(input.agent_type) && input.agent_id ? open(input) : null;
     const run = project && readRun(project.folder, input.agent_id);
-    if (run) await record(project, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
+    if (run) await recordRun(project, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
     return null;
   },
 
@@ -292,7 +291,7 @@ const handlers = {
     }
     const run = agentId && readRun(project.folder, agentId);
     // A role that was stopped by a hook or by an error may never have reached its own end.
-    if (run && status === 'completed' && !run.endedAt) await record(project, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
+    if (run && status === 'completed' && !run.endedAt) await recordRun(project, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
     const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
     return say('PostToolUse', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
@@ -314,8 +313,14 @@ let text = '';
 for await (const chunk of process.stdin) text += chunk;
 const input = JSON.parse(text);
 let answer;
+let late = false;
+/** Claude Code lets a call through when its hook takes too long. So the hook gives up before that, after the seconds hooks.json gives it. */
+const giveUp = (seconds) => new Promise((_, reject) => {
+  setTimeout(() => { late = true; reject(new Error('Denetim zamanında bitmedi. GitHub yavaşsa biraz sonra yeniden dene.')); }, seconds * 1000).unref();
+});
 try {
-  answer = await handlers[input.hook_event_name]?.(input);
+  const work = handlers[input.hook_event_name]?.(input);
+  answer = await (process.argv[2] ? Promise.race([work, giveUp(Number(process.argv[2]))]) : work);
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
   const risky = input.hook_event_name === 'PreToolUse' && (['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
@@ -325,4 +330,7 @@ try {
     process.exitCode = 1;
   }
 }
-if (answer) process.stdout.write(JSON.stringify(answer));
+// A request that is still on its way would keep this program running until its time is over.
+const end = () => late && quit(process.exitCode ?? 0);
+if (answer) process.stdout.write(JSON.stringify(answer), end);
+else end();

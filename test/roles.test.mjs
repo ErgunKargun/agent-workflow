@@ -63,7 +63,7 @@ test('a role starts only on the approved text and the branch of the work item', 
 });
 
 test('the runs of the roles show in the work item', (t) => {
-  const { work, hook, role, prepare, recorded, runs, github } = hooked(t);
+  const { work, hook, role, prepare, recorded, runs, github, aw } = hooked(t);
   hook('SessionStart', { source: 'startup' });
   prepare();
   hook('SubagentStart', role('coder'));
@@ -74,18 +74,23 @@ test('the runs of the roles show in the work item', (t) => {
   hook('SubagentStop', role('coder', { agent_transcript_path: join(work.root, '../transcript.jsonl') }));
   const [run] = recorded().state.runs;
   assert.deepEqual([run.model, run.effort, run.minutes, run.failed, run.tokens, run.env], ['claude-opus-5-6', 'high', 1, false, { in: 24, cached: 200, out: 12 }, 'local']);
+  // Its record can also be closed by hand, when its session died.
+  hook('SubagentStart', role('tester'));
+  assert.equal(recorded().state.runs.at(-1).minutes, null);
+  assert.equal(aw('runs end id-tester').status, 0);
+  assert.deepEqual([recorded().state.runs.at(-1).minutes, recorded().state.runs.at(-1).failed], [1, true]);
   // GitHub being away stops neither the role nor its record on this computer.
   github.change({ refuse: [{ on: 'PATCH', status: 502 }] });
   hook('SubagentStart', role('security'));
-  assert.equal(runs().length, 2);
-  assert.equal(recorded().state.runs.length, 1);
+  assert.equal(runs().length, 3);
+  assert.equal(recorded().state.runs.length, 2);
   github.change({ refuse: [] });
   hook('SubagentStop', role('security'));
   assert.equal(recorded().state.runs.find((r) => r.role === 'security').tokens, null);
 });
 
 test('a role that goes on after its end is checked like one that starts', (t) => {
-  const { hook, role, uses, prepare, runs, github } = hooked(t);
+  const { hook, role, uses, prepare, runs, recorded, github, session } = hooked(t);
   hook('SessionStart', { source: 'startup' });
   prepare();
   const reads = () => hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: { file_path: '/x' } });
@@ -96,7 +101,17 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   assert.equal(runs()[0].endedAt, endedAt);
   assert.equal(reads(), null);
   assert.deepEqual([runs()[0].endedAt, runs()[0].earlier], [null, endedAt - startedAt]);
+  // Another copy sees that the item is being worked on again. The calls after that write nothing any more.
+  assert.deepEqual(recorded().state.runs.map(({ minutes, startedAt: at }) => [minutes, at]), [[null, runs()[0].startedAt]]);
+  const { writes } = github.read();
+  assert.equal(reads(), null);
+  assert.equal(github.read().writes.length, writes.length);
   hook('SubagentStop', role('coder'));
+  // Its context belongs to the item it was started for.
+  session({ work: 13 });
+  assert.match(reads().stopReason, /başka bir iş üzerinde/);
+  session({ work: 12 });
+  assert.ok(runs()[0].endedAt);
 
   prepare({ approved: ['requirements'], branch: null });
   assert.match(reads().stopReason, /tasarım onayı yok/);
@@ -106,6 +121,38 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   hook('StopFailure', { ...role('security'), error: 'overloaded' });
   assert.match(uses('security', 'Read', { file_path: '/x' }).permissionDecisionReason, /yeniden başlatılmalı/);
   assert.ok(github.read().issues.length);
+});
+
+test('a role that goes on after its end has the limits of the job as it is now', (t) => {
+  const { hook, role, start, uses, prepare, runs } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  const writes = () => uses('coder', 'Write', { file_path: 'test/acceptance/new.test.js' })?.permissionDecision;
+  prepare({ size: 'small' });
+  assert.equal(start('coder'), undefined);
+  hook('SubagentStart', role('coder'));
+  assert.equal(writes(), undefined);
+  // The job got bigger and was approved anew, so its acceptance tests are for the tester now.
+  for (const [size, expected] of [['normal', 'deny'], ['small', undefined]]) {
+    hook('SubagentStop', role('coder'));
+    prepare({ size });
+    assert.equal(writes(), expected, size);
+    assert.equal(runs()[0].write.includes('!**/acceptance/**'), size === 'normal', size);
+  }
+});
+
+test('a check that takes too long says no instead of being cut off', (t) => {
+  const { hook, role, uses, prepare, github, runs } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  prepare();
+  hook('SubagentStart', role('coder'));
+  hook('SubagentStop', role('coder'));
+  github.change({ slow: 60_000 });
+  const started = Date.now();
+  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Write', tool_input: { file_path: 'src/a.js' } }, { seconds: 3 }).hookSpecificOutput.permissionDecisionReason, /zamanında bitmedi/);
+  assert.ok(Date.now() - started < 15_000); // The request alone would take twenty seconds.
+  assert.ok(runs()[0].endedAt);
+  github.change({ slow: 0 });
+  assert.equal(uses('coder', 'Write', { file_path: 'src/a.js' }), undefined);
 });
 
 test('a role that goes on after its end stands behind whoever started to write meanwhile', (t) => {

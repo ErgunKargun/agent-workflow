@@ -23,8 +23,11 @@ export function begin({ id, role, session, root, work = null, small = false, con
   };
 }
 
-/** A role that had finished and goes on. Its time and its files are judged from here; `earlier` keeps the time it already used. */
-export const goOn = (run, config) => ({ ...begin({ ...run, config }), earlier: run.earlier + run.endedAt - run.startedAt, tokens: run.tokens });
+/**
+ * A role that had finished and goes on. Its time, its files and its limits are judged from here; `earlier` keeps the time it already used.
+ * @param now the run as it would be if the role started now, because its item can have been approved anew since
+ */
+export const goOn = ({ earlier, startedAt, endedAt, tokens }, now) => ({ ...now, earlier: earlier + endedAt - startedAt, tokens });
 
 /**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
