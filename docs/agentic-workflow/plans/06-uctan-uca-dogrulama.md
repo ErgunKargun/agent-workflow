@@ -58,7 +58,7 @@ Bu yüzden iki sağlayıcıyı da aynı ölçüyle çalıştıran tek bir betik 
 
 - `npm run evals -- <rol> [--provider …] [--model …] [--effort …] [--runs n]` çalıştırır; `npm run evals` saklanan sonuçları tablo olarak gösterir.
 - `runClaude({ prompt, model, effort, args, until, … }) → { text, calls, tokens, denied, problem }`: `runCodex` ile aynı biçim. `until`, oturumun hangi araçta biteceğini söyler; model kontrolü (`aw doctor`) da bunu kullanır.
-- Sonuç: `evals/results/<zaman>-<rol>.json`: rol, sağlayıcı, model, efor, metnin özeti, süre, token, reddedilen işlem sayısı, ölçütler.
+- Sonuç: `evals/results/<zaman>-<rol>-<rastgele ek>.json`: rol, sağlayıcı, model, efor, metnin özeti, süre, token, reddedilen işlem sayısı, ölçütler.
 
 - [x] Testler: `a run is stored with what really ran and how it did`, `a run in which another model or effort answered is worth nothing` (yarıda kalan çalışma da), `a role of Codex is measured the same way, and what it wrote is committed for it`, `results of two settings stand side by side, the better one first`, `the command refuses what it cannot measure`.
 - [x] Yazılır, testler geçer, her durum küçük bir modelle gerçekten denenir, commit edilir.
@@ -67,6 +67,7 @@ Bu yüzden iki sağlayıcıyı da aynı ölçüyle çalıştıran tek bir betik 
 
 - [x] Ölçüsü olan her Claude rolü varsayılan ayarıyla bir kez, yedi rolün hepsi küçük bir modelle bir kez ölçülür.
 - [ ] Codex rolleri (reviewer, documentation) ChatGPT girişi olan bir bilgisayarda ölçülür.
+- [ ] Tester yeniden ölçülür. İlk iki puanı, hatalar birlikte denendiği için geçersizdi.
 - [x] `docs/olcme.md` yazılır, tasarımın 14. bölümü güncellenir.
 
 ## Görev 4: doğrulama raporu

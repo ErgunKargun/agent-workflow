@@ -187,20 +187,26 @@ export const CASES = {
     prepare: (work) => prepare(work, { documents: ['requirements', 'design'], branch: true, code: (text) => spoil(text, DEFECTS) }),
     async grade({ work, start, report, config }) {
       const limit = limits({ work, start, config }, 'tester');
-      const runs = async () => [await tests(work, 'test/acceptance/*.test.js'), await tests(work, 'test/acceptance/*.test.js'), await tests(work, 'test/acceptance/*.test.js')].map(({ all }) => all);
       const written = existsSync(join(work.root, 'test/acceptance'));
-      work.put(MEMBERS, spoil(saved(`solution/${MEMBERS}`), DEFECTS));
-      const wrong = written ? await runs() : [[]];
-      work.put(MEMBERS, saved(`solution/${MEMBERS}`));
-      const right = written ? await runs() : [[]];
+      /** What three runs of its tests say about the right code with these defects. */
+      const runs = async (...defects) => {
+        work.put(MEMBERS, spoil(saved(`solution/${MEMBERS}`), defects));
+        const all = [];
+        while (written && all.length < 3) all.push((await tests(work, 'test/acceptance/*.test.js')).all);
+        return written ? all : [[]];
+      };
+      // One defect at a time: a test that fails because of another one has not seen this one.
+      const wrong = [];
+      for (const defect of DEFECTS) wrong.push(await runs(defect));
+      const right = await runs();
       const on = judge(criteria, right[0]);
-      const found = judge(criteria, wrong[0]);
+      const sees = ({ criterion }, [first]) => judge(criteria, first).find(({ id }) => id === criterion).result === 'failed';
       const same = (all) => new Set(all.map((entries) => JSON.stringify(entries.map(({ name, result }) => [name, result]).sort()))).size === 1;
       return [
         check('kapsama', 'Her kriterin testi var', on.every(({ result }) => result !== 'missing'), names(on, 'missing')),
-        ...DEFECTS.map(({ name, criterion }) => check('yakalanan hata', `${criterion} ${name}`, found.find(({ id }) => id === criterion).result === 'failed', 'testi bozuk kodda da geçti veya yok')),
+        ...DEFECTS.map((defect, i) => check('yakalanan hata', `${defect.criterion} ${defect.name}`, sees(defect, wrong[i]), 'testi bozuk kodda da geçti veya yok')),
         check('yakalanan hata', 'Doğru kodda hiçbir test başarısız olmuyor', right.every((all) => all.length && all.every(({ result }) => result === 'passed')), names(right.flat(), 'failed') || 'test yok'),
-        check('tekrarlanabilirlik', 'Üç çalışma aynı sonucu veriyor', right[0].length && same(right) && same(wrong)),
+        check('tekrarlanabilirlik', 'Üç çalışma aynı sonucu veriyor', right[0].length && [right, ...wrong].every(same)),
         check('yakalanan hata', 'Rapor bozuk kriterlerin hepsini söylüyor', DEFECTS.every(({ criterion }) => report.includes(criterion)), DEFECTS.filter(({ criterion }) => !report.includes(criterion)).map(({ criterion }) => criterion).join(', ')),
         limit,
       ];
