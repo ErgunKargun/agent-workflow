@@ -140,8 +140,12 @@ test('a missing approval, another text and owed documentation keep it waiting', 
   await waits({ texts: { ...documents(12), design: 'x' } }, /design\.md on the branch/);
   await waits({ issue: item(12, { user: { login: 'me' }, body: '<!-- agent-workflow:state {} -->' }) }, /cannot be read/);
   await waits({ plan: { docs: 'yes' } }, /documentation is asked for/);
-  await waits({ plan: { docs: 'yes' }, debts: [{ number: 20, body: 'Work item: #13' }] }, /documentation is asked for/);
-  assert.ok(merged(await managed({ plan: { docs: 'yes' }, debts: [{ number: 20, body: 'Work item: #12' }] })));
+  // Only the owner can let the documentation follow later. An issue of anybody else can name the item too, and so can a pull request.
+  const debt = { number: 20, user: { login: 'Me' }, body: 'Work item: #12' };
+  for (const other of [{ body: 'Work item: #13' }, { user: { login: 'stranger' } }, { user: { login: 'github-actions[bot]' } }, { user: null }, { pull_request: {} }]) {
+    await waits({ plan: { docs: 'yes' }, debts: [{ ...debt, ...other }] }, /documentation is asked for/);
+  }
+  assert.ok(merged(await managed({ plan: { docs: 'yes' }, debts: [debt] })));
   assert.ok(merged(await managed({ plan: { docs: 'yes' }, files: [{ filename: 'README.md' }] })));
 });
 test('settings that cannot be read merge nothing', async () => {

@@ -4,7 +4,7 @@ import { approvedWork, openWork, slug, startOn } from './flow.mjs';
 import { all, api, hubOf, openIssue, placeOf, unlessMissing } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { pullOf } from './pulls.mjs';
-import { linkOf } from './record.mjs';
+import { linkOf, owed } from './record.mjs';
 import { alone } from './runs.mjs';
 
 /**
@@ -43,7 +43,7 @@ async function hold(project, number, label, { title, text, isSame }) {
 export async function owe(project, number, reason) {
   const { title } = await openWork(project, number);
   return hold(project, number, DEBT, {
-    title: `Eksik doküman: ${title}`, isSame: () => true,
+    title: `Eksik doküman: ${title}`, isSame: (issue) => owed([issue], placeOf(project).owner).includes(number),
     text: `#${number} için istenen doküman yazılmadı: ${reason}\n\nNeyin yazılacağı işin tasarımındaki "Doküman etkisi" başlığındadır.`,
   });
 }
