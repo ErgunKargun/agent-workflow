@@ -114,7 +114,7 @@ Refactor, kodun ne yaptığını değiştirmeden onu sadeleştirmektir. Bu rol k
 - **Sen isteyince.** "Refactor agent'ı aktif et" rolü açar. İstediğinde tek bir konuyu ele alır.
 - **Haftalık veya aylık.** claude.ai'de bir zamanlanmış görev kurulur. Görev bulutta çalışır, bilgisayarının açık olması gerekmez ve aboneliğinin kotasını kullanır. [Görevin sayfasında](https://claude.ai/code/routines) modeli ve eforu bir kez sen seçersin, eksikse depoyu da eklersin. Model veya efor ayardakinden farklıysa rol başlamaz. Ayar da varsayılan dalda olmalı, bu yüzden "bu ayar kalıcı olsun" PR'ını birleştirmen gerekir.
 
-Her refactor kendi dalında ve kendi PR'ında durur, bir özellik işiyle karışmaz. Testler, Codex incelemesi ve denetimler aynen uygulanır. Arkasında onayladığın bir iş olmadığı için PR'ı kapı değil, sen birleştirirsin. O PR açıkken yenisi başlamaz.
+Her refactor kendi dalında ve kendi PR'ında durur, bir özellik işiyle karışmaz. Testler, Codex incelemesi ve denetimler aynen uygulanır. Arkasında onayladığın bir iş olmadığı için PR'ı kapı değil, sen birleştirirsin. O PR açıkken yenisi başlamaz. PR'ı açılmadan yarıda kalan refactor da sonraki seferde aynı dalda sürer.
 
 "Durdur" dersen rol kapanır ve görev duraklatılır. Her zamanlanmış çalışma önce varsayılan daldaki ayara bakar, rol kapalıysa hiçbir şey yapmadan biter.
 
@@ -176,7 +176,7 @@ Portföy ve refactor:
   aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
   aw refactor start [dal] [--scheduled]
-                                 rol açıksa yeni bir dal açar, bitmemiş PR varsa onun dalına geçer; --scheduled,
+                                 rol açıksa yeni bir dal açar, bitmemiş refactor varsa onun dalına geçer; --scheduled,
                                  ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
   aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
   aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır

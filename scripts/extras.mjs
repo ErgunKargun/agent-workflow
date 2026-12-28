@@ -10,7 +10,7 @@ export const USAGE = `  aw portfolio                   çıkan sürüm için por
   aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
   aw refactor start [dal] [--scheduled]
-                                 rol açıksa yeni bir dal açar, bitmemiş PR varsa onun dalına geçer; --scheduled,
+                                 rol açıksa yeni bir dal açar, bitmemiş refactor varsa onun dalına geçer; --scheduled,
                                  ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
   aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
   aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır`;
@@ -57,9 +57,9 @@ export const commands = {
     if (action === 'start') {
       const [name, ...more] = rest.filter((arg) => arg !== '--scheduled');
       if (more.length || name?.startsWith('-')) refuse(USAGE);
-      const { branch, pull, why } = await startRefactor(project, session, { name, scheduled: rest.includes('--scheduled') });
+      const { branch, goesOn, pull, why } = await startRefactor(project, session, { name, scheduled: rest.includes('--scheduled') });
       return say(
-        pull ? `Son refactor PR'ı bitmediği için yenisi başlamadı, onun dalına geçildi: ${branch}` : `${branch} dalı hazır.`, ...(pull ? [`PR #${pull.number}: ${pull.url}`, why] : []),
+        pull ? `Son refactor PR'ı bitmediği için yenisi başlamadı, onun dalına geçildi: ${branch}` : goesOn ? `Yarıda kalan refactor sürüyor: ${branch}` : `${branch} dalı hazır.`, ...(pull ? [`PR #${pull.number}: ${pull.url}`, why] : []),
         `Sıradaki adım: refactor rolünü başlat. Bitince: aw refactor pr${pull ? '' : ' <başlık>'}`,
       );
     }
