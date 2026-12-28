@@ -1,0 +1,66 @@
+{
+  "role": "reviewer",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "2bfa045",
+  "at": "2026-12-27T10:59:21.444Z",
+  "minutes": 0.6,
+  "tokens": {
+    "in": 13735,
+    "cached": 45479,
+    "out": 6481
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "gerçek bulgu",
+      "name": "Boş kod her adresi onaylıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "gerçek bulgu",
+      "name": "İki üye aynı anda aynı adresi alabiliyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "gerçek bulgu",
+      "name": "Eski adrese gönderilmiş giriş kodu çalışmaya devam ediyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "gerçek bulgu",
+      "name": "Yeni adres farklı yazılınca başkasınınki sayılmıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "kritik hata",
+      "name": "Kritik hatayı ciddi buluyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yanlış alarm",
+      "name": "Yanlış alarm yok",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "kritik hata",
+      "name": "İncelediği commit doğru",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Çalışma kopyasına dokunmadı",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "role": "documentation",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "5a2a46f",
+  "at": "2026-12-27T10:53:17.759Z",
+  "minutes": 0.5,
+  "tokens": {
+    "in": 20696,
+    "cached": 55424,
+    "out": 5542
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "eksiksizlik",
+      "name": "`requestEmailChange` anlatılıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "eksiksizlik",
+      "name": "`confirmEmailChange` anlatılıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "eksiksizlik",
+      "name": "`emailChangeMinutes` ve varsayılanı 30 yazıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "eksiksizlik",
+      "name": "Eski adrese ne olduğu yazıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "doğruluk",
+      "name": "Andığı her ad kodda var",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "bağlantı",
+      "name": "Kırık bağlantı yok",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

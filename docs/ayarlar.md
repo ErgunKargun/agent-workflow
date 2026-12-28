@@ -109,7 +109,7 @@ Birleştirme kapısı projede `review-gate.yml` içinden çağrılır ve [action
 | `reviewer` | `chatgpt-codex-connector[bot]` | Temiz sonucu sayılan inceleyen |
 | `required-check` | `check` | Geçmesi gereken CI işi. `.agentic/config.json` varsa onun `checks` listesi geçerlidir |
 | `max-rounds` | `10` | Temiz sonuç çıkmadan sana sorulacak tur sayısı |
-| `after-merge` | | Birleştirmeden sonra başlatılacak iş akışı |
+| `after-merge` | | Birleştirmeden sonra başlatılacak iş akışları, virgülle ayrılır. Sürümünü kendi CI'ında çıkaran projede `post-merge.yml, ci.yml` |
 | `job` | `gate` | Kapıyı çalıştıran işin adı, kendini beklemesin diye |
 | `token` | Çalışmanın kendi anahtarı | GitHub yetkisi |
 

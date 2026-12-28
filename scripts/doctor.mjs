@@ -70,7 +70,7 @@ async function versions(used) {
       return unlessMissing(api('GET', `${source}/contents${path}/action.yml`, { ref }));
     }));
     const missing = used.filter((_, i) => !found[i]).map((action) => `agent-workflow${action}`);
-    return { name, problems: missing.length ? [`Yazılan sürümde bulunmuyor: ${missing.join(', ')}. İş akışlarına bu action'ları içeren bir sürüm yazılmalı; deneme projesinde bu "master" olabilir.`] : [] };
+    return { name, problems: missing.length ? [`Yazılan sürümde bulunmuyor: ${missing.join(', ')}. İş akışlarına bu action'ları içeren bir sürüm yazılmalı; "v1" ilerleyene kadar bu, "master" dalının son commit'idir.`] : [] };
   } catch (error) {
     return { name, problems: [], note: `okunamadı. ${error.message}` };
   }

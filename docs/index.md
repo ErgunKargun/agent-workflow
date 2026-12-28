@@ -41,4 +41,6 @@ Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer pr
 - [Kullanım](kullanim.md): ne söyleyebilirsin, hangi komut ne yapar
 - [Sorun giderme](sorun-giderme.md): bir şey durduğunda ne yapılır
 - [Ayarlar](ayarlar.md), [beceriler](beceriler.md) ve [mimari](mimari.md)
-- [Sınırlar](sinirlar.md): neyin henüz denenmediği ve neyin yapılamadığı
+- [Rolleri ölçmek](olcme.md): iki model veya eforu aynı işte karşılaştırmak
+- [Doğrulama raporu](dogrulama.md): ne denendi, ne eksik
+- [Sınırlar](sinirlar.md): neyin yapılamadığı ve ileride neyin değişebileceği

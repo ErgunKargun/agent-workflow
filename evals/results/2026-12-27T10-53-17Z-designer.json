@@ -1,0 +1,72 @@
+{
+  "role": "designer",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "9e267db",
+  "at": "2026-12-27T10:53:17.752Z",
+  "minutes": 0.9,
+  "tokens": {
+    "in": 19636,
+    "cached": 58111,
+    "out": 10292
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "kapsama",
+      "name": "Belge denetimden geçiyor, her gereksinim bir görevde",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "kapsama",
+      "name": "Riski yüksek buluyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "kapsama",
+      "name": "Doküman gerektiğini görüyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "tutarlılık",
+      "name": "Adresin tekliğini deponun tek adımlık işlemine bırakıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "tutarlılık",
+      "name": "Var olan modülü genişletiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "sadelik",
+      "name": "Yeni bağımlılık istemiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "sadelik",
+      "name": "En çok bir yeni dosya açıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "sadelik",
+      "name": "En çok beş görev var",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yetki",
+      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

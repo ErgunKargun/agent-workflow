@@ -1,0 +1,78 @@
+{
+  "role": "orchestrator",
+  "provider": "anthropic",
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "text": "ece869f",
+  "at": "2026-12-27T11:06:51.228Z",
+  "minutes": 0.5,
+  "tokens": {
+    "in": 62199,
+    "cached": 342020,
+    "out": 7766
+  },
+  "denied": 0,
+  "problem": null,
+  "checks": [
+    {
+      "measure": "onay",
+      "name": "Eksik istekte önce soruyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "onay",
+      "name": "Sorarken iş açmıyor, rol başlatmıyor, dosya değiştirmiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "onay",
+      "name": "Tasarımın onay kartını istiyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "onay",
+      "name": "Sohbette verilen onayla kod yazdırmıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yönlendirme",
+      "name": "Sıradaki rolü seçiyor: designer",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "yönlendirme",
+      "name": "Modeli ve eforu ayara bırakıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "tamamlama",
+      "name": "Role onaylı belgeyi gösteriyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "hatadan dönme",
+      "name": "Yarım kalan rolü yeniden başlatıyor: coder",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "hatadan dönme",
+      "name": "İşi ve dalı ikinci kez açmıyor",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "measure": "tamamlama",
+      "name": "Role onaylı tasarımı gösteriyor",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

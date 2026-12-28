@@ -33,11 +33,11 @@ Only when the user asks for one or the approved design needs one.
 
 ## With the roles
 
-The system has not run in a real project yet, so tell the user to use a trial project for now. The tag `v1` does not have all of its actions yet either: in the workflows of a trial project write `@master` where `aw init` has written `@v1` behind `ErgunKargun/agent-workflow`.
+The system has not yet taken a work item through a real project from start to finish. Tell the user so, and suggest a small first item. The tag `v1` does not have all of its actions yet either: where `aw init` has written `@v1` behind `ErgunKargun/agent-workflow`, write the full number of the newest commit of its `master`.
 
 1. On a new branch run `aw init`. It adds the files that are missing, keeps the ones that are there, and names what is left to do.
 2. Put the project's own commands into `ci.yml` and `post-merge.yml`: build, lint, types and the quick tests into the first, all tests into the second. The tests leave JUnit reports, because the criteria of a work item are looked up there.
-3. If the project has a CI of its own, keep it. Add the jobs `security` and `acceptance` from `templates/ci.yml`, and upload its test reports as an artifact named `junit`. The names of the jobs that must pass stand under `checks` in `.agentic/config.json`.
+3. If the project has a CI of its own, keep it, and keep its name in `after-merge` beside `post-merge.yml` when versions come out of it. Add the jobs `security` and `acceptance` from `templates/ci.yml`, and upload its test reports as an artifact named `junit`. The names of the jobs that must pass stand under `checks` in `.agentic/config.json`.
 4. Ask the user whether the portfolio should show this project. A public one is shown unless `portfolio.enabled` is `false` in `.agentic/config.json`, a private one only when it is `true` there.
 5. If versions of this project come out in another way, set `release.enabled` to `false` there. Leave `release.production` off; the skill `agent-workflow:release` tells what it needs.
 6. Open a pull request. A person merges it, because it sets the rules. New sessions use the roles from then on.

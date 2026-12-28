@@ -5,17 +5,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { codexProblems, runCodex } from '../scripts/codex.mjs';
 import { find, run } from '../scripts/run.mjs';
-import { alive, folder, standIns, waitFor } from './support.mjs';
+import { alive, folder, useStandIns, waitFor } from './support.mjs';
 
 /** Lets this process find a stand-in for Codex. */
 function fake(t, plan) {
   const home = folder(t);
-  const before = { ...process.env };
-  t.after(() => {
-    for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
-    Object.assign(process.env, before);
-  });
-  Object.assign(process.env, standIns(t, { codex: plan(home) }));
+  useStandIns(t, { codex: plan(home) });
   return home;
 }
 const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), deadline: Date.now() + 20_000, ...change });

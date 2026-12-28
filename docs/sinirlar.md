@@ -1,11 +1,11 @@
 ---
 title: Sınırlar
-description: Neyin henüz denenmediği, neyin yapılamadığı ve ileride neyin değişebileceği.
+description: Neyin henüz kanıtlanmadığı, neyin yapılamadığı ve ileride neyin değişebileceği.
 ---
 
 ## Henüz denenmeyenler
 
-Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi. Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
+Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi; ayrıntısı [doğrulama raporunda](dogrulama.md). Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
 
 - Bir işin gerçek bir projede istekten sürüme kadar yürümesi. Testler GitHub'ın yerine geçen bir programla çalışır.
 - Codex rollerinin (reviewer, documentation) gerçek bir ChatGPT hesabıyla çalışması.
@@ -14,7 +14,7 @@ Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumla
 - Portföy PR'ının gerçek sitede açılması.
 - Zamanlanmış refactor görevinin claude.ai'de kendiliğinden çalışması.
 
-Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
+Bunlar tamamlanana kadar rolleri küçük bir işle dene. Birleştirme kapısı tek başına gerçek projelerde kullanılıyor.
 
 ## Bilinen sınırlar
 
@@ -44,6 +44,11 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Codex'in korumalı alanı yalnızca rol çalışırken geçerlidir. Yazdığı kodu sonra testlerle veya push kancasıyla çalıştıran komutlar bilgisayarında senin izinlerinle çalışır.
 - Codex rolü bitince arkada bıraktığı programlar da kapatılır. macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir.
 - Onay yalnızca karttan verilir. Claude Duet'in oturuma ilettiği mesajı Claude Code senin onayın saymaz.
+
+**Ölçme**
+
+- [Rollerin ölçüldüğü](olcme.md) iş küçüktür. İki ayar da tam puan alıyorsa, büyük bir işteki farklarını göstermez.
+- Security, devops ve refactor rolleri için ölçü yoktur.
 
 **Doküman**
 

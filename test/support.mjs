@@ -51,7 +51,8 @@ export function alive(pid) {
 export function workcopy(root) {
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
-  return { root, git, put, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
+  const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null);
+  return { root, git, put, read, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
 }
 
 const models = new Map();
@@ -150,6 +151,16 @@ export function standIns(t, plans) {
     env[`FAKE_${name.toUpperCase()}`] = JSON.stringify(plan);
   }
   return env;
+}
+
+/** Lets this process itself find the stand-ins until the test is over. */
+export function useStandIns(t, plans) {
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
+    Object.assign(process.env, before);
+  });
+  Object.assign(process.env, standIns(t, plans));
 }
 
 export const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
