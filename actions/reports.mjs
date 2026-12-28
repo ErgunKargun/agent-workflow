@@ -3,19 +3,27 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJUnit } from '../scripts/junit.mjs';
 
-/** @returns every test of the reports below a folder, and `problems` with the reports themselves */
+/**
+ * Reads the reports below a folder.
+ * @returns {{ tests: object[], files: string[], problems: { file: string | null, text: string }[] }} every test, the `files` that were read to their end, and
+ *   what is wrong with the others. `file` is null when there is no report at all
+ */
 export function readReports(folder) {
-  const files = existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.xml')).sort() : [];
-  const problems = files.length ? [] : ['Test raporu yok. Testleri çalıştıran iş, JUnit raporunu "junit" adıyla yüklemeli.'];
-  const tests = files.flatMap((name) => {
+  const found = existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.xml')).sort() : [];
+  const files = [];
+  const problems = found.length ? [] : [{ file: null, text: 'Test raporu yok. Testleri çalıştıran iş, JUnit raporunu "junit" adıyla yüklemeli.' }];
+  const tests = found.flatMap((name) => {
+    const file = name.replaceAll('\\', '/');
     try {
-      return readJUnit(readFileSync(join(folder, name), 'utf8'));
+      const read = readJUnit(readFileSync(join(folder, name), 'utf8'));
+      files.push(file);
+      return read;
     } catch (error) {
-      problems.push(`${name} okunamadı: ${error.message}`);
+      problems.push({ file, text: `${file} okunamadı: ${error.message}` });
       return [];
     }
   });
-  return { tests, problems };
+  return { tests, files, problems };
 }
 
 /** The results of the jobs an action waited for, from toJSON(needs). */
