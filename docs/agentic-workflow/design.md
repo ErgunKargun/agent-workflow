@@ -268,7 +268,7 @@ Bilgisayarındaki ve buluttaki iki oturum aynı kaydı değiştirirken birbirini
 
 Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmişse rol başlamaz.
 
-`aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve sonraki komutta eklenir. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
+`aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve `aw status` dahil sonraki komutta eklenir. O zamana kadar durum, bu bilgisayardaki kaydı da sayar; biten rol yeniden başlatılmaz. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
 | Belge | Başlıklar |
 |---|---|

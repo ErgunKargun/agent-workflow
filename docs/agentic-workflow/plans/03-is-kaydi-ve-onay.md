@@ -100,6 +100,7 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 - `readWork(project, number) → work`, `listWork(project) → work[]`, `createWork(project, { type, title, request }) → work`, `changeWork(project, number, change) → work`: değiştirmeden hemen önce yeniden okur.
 - `readFacts(project, work) → facts`: PR, inceleme, açık yorum, denetim. Açık yorumlar bulutta Claude'un REST adresinden, bilgisayarda GraphQL'den okunur. Anahtar "Checks" iznini vermiyorsa denetimler Actions işlerinden okunur.
 - `syncRuns(project, number)`: bu bilgisayardaki çalışmaları kayda ekler; ulaşamazsa sonraki komutta yeniden dener.
+- `catchUp(project, work)`: aynısını `status` ve `wait` için yapar. Kayıt yazılamıyorsa durum bu bilgisayardaki çalışmalarla hesaplanır.
 - `createWork`, `gh` hesabı deponun sahibi değilse Issue açmadan durur. Yoksa açılan kayıt hiç sayılmazdı. `aw doctor` da bunu denetler.
 - Kapının baktığı denetimlerin adı ayarda `checks` alanındadır.
 

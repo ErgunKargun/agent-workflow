@@ -5,7 +5,7 @@ import { ROLES } from './config.mjs';
 import { KINDS } from './documents.mjs';
 import { cancel, finish, openPull, resume, start, wait } from './flow.mjs';
 import { changeSession, readSession } from './project.mjs';
-import { changeWork, createWork, listWork, readStage, readWork, syncRuns } from './work.mjs';
+import { catchUp, changeWork, createWork, listWork, readStage, readWork, syncRuns } from './work.mjs';
 
 export const USAGE = `  aw new [fix|chore|docs] <başlık>
                                  iş açar; isteğin özetini standart girdiden okur
@@ -99,12 +99,13 @@ export const commands = {
   async status([no]) {
     const project = current();
     if (no) {
-      const work = await readWork(project, numberOf(no));
+      const work = await catchUp(project, await readWork(project, numberOf(no)));
       return say(describe(work, await readStage(project, work)));
     }
     const works = await listWork(project);
     if (works.length === 0) return say('Açık iş yok.');
-    const rows = await each(works, async (work) => {
+    const rows = await each(works, async (found) => {
+      const work = await catchUp(project, found);
       const { stage, waitsFor, why } = await readStage(project, work);
       return [`#${work.number} ${work.title.replaceAll('|', '\\|')}`, stage, WAITS[waitsFor], why];
     });
@@ -122,8 +123,9 @@ export const commands = {
   async wait([no]) {
     const project = current();
     const number = numberOf(no);
-    const stage = await wait(async () => readStage(project, await readWork(project, number)));
-    say(describe(await readWork(project, number), stage), afterWaiting(number, stage) ?? []);
+    const read = async () => catchUp(project, await readWork(project, number));
+    const stage = await wait(async () => readStage(project, await read()));
+    say(describe(await read(), stage), afterWaiting(number, stage) ?? []);
   },
 
   async usage([no]) {

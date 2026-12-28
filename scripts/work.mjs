@@ -113,6 +113,19 @@ export async function syncRuns(project, number) {
   return render(record) === render(work.record) ? work : changeWork(project, number, (now) => now);
 }
 
+/**
+ * The same for a command that only tells how an item stands. While GitHub takes no change, the item still says here what the roles of this computer have done.
+ * Otherwise a role that is through would be started again.
+ */
+export async function catchUp(project, work) {
+  const record = work.record && withRuns(work.record, project, work.number);
+  if (!record || render(record) === render(work.record)) return work;
+  return changeWork(project, work.number, (now) => now).catch((error) => {
+    console.error(`agent-workflow: #${work.number} kaydı GitHub'da güncellenemedi, sonraki komutta yeniden denenir: ${error.message}`);
+    return { ...work, record };
+  });
+}
+
 /** Saves a run and shows it in its work item, so that other copies know of it. When GitHub is away, the next command that reads the item catches up. */
 export async function recordRun(project, run) {
   saveRun(project.folder, run);
