@@ -197,6 +197,10 @@ test('neither Git\'s ignore rules nor another working copy hide what a role chan
   assert.match(ends('analyst', () => work.put('copies/other/src/a.js', 'two\n')), /: copies\/other\/src\/a\.js \(değişti\)\./);
   work.put('copies/other/src/a.js', 'one\n');
   assert.equal(hook('SubagentStop', role('analyst')), null);
+  work.put('copies/other/.env', 'KEY=3\n');
+  assert.match(ends('security', () => rmSync(other, { recursive: true }), 'gone'), /: copies\/other\/\.env \(silindi\)\./);
+  work.git('worktree', 'prune');
+  work.git('worktree', 'add', '-q', other, 'other');
   // There a role of another session may be at work.
   const coder = (event) => hook(event, { ...role('coder'), agent_id: 'theirs', cwd: other }, { session: 's2' });
   coder('SubagentStart');

@@ -282,6 +282,24 @@ test('other working copies of the project inside this one are looked at on their
   assert.equal(copies()[late], null);
 });
 
+test('of a copy that is gone the ignored files that count are missed as well', (t) => {
+  const { root, git, put, commit } = repository(folder(t));
+  put('.gitignore', '.env*\npackages/\n');
+  commit('ignored');
+  const [other, broken] = ['copies/other', 'copies/broken'].map((path) => join(root, path));
+  for (const path of [other, broken]) git('worktree', 'add', '-q', '-b', basename(path), path);
+  // Claude Code gives a new copy the ignored files of the user and removes it again. Nothing is lost with those.
+  for (const path of ['.env', 'copies/other/.env', 'copies/other/packages/x.js']) put(path, 'KEY=1\n');
+  put('copies/other/.env.local', 'KEY=2\n');
+  writeFileSync(join(root, '.git', 'worktrees', 'broken', 'index'), 'broken');
+  const before = snapshot(root, ['.env*']);
+  const copies = () => changedCopies(root, before, 'master', Date.now() + 60_000);
+  assert.deepEqual(copies(), { [other]: {}, [broken]: null });
+  for (const path of [other, broken]) rmSync(path, { recursive: true });
+  // Nobody knows what was in one that could not be read before.
+  assert.deepEqual(copies(), { [other]: { '.env.local': 'deleted' }, [broken]: null });
+});
+
 test('whether a file can be run and odd names are part of a change', { skip: process.platform === 'win32' && 'Windows knows neither' }, (t) => {
   const { root, git, put, commit } = repository(folder(t));
   const odd = ['"quoted".txt', 'two\nlines.txt', ':(glob)*.txt'];
