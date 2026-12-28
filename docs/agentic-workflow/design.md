@@ -130,7 +130,7 @@ proje/                              sistemin kurulduğu depo
   .agentic/config.json                yalnızca varsayılandan farklı ayarlar
   .agentic/work/12/                   onaylanan requirements.md ve design.md
   .claude/settings.json               model koruması ve başlangıç eforu
-  .github/workflows/                  ci, review-gate, post-merge, release
+  .github/workflows/                  ci, review-gate, label, post-merge, release
   AGENTS.md                           proje ve inceleme kuralları
   docs/                               Mintlify sayfaları
 ```

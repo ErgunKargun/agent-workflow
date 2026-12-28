@@ -54,7 +54,7 @@ test('init adds the workflows and keeps the project\'s own', (t) => {
   work.put('build.gradle.kts', '');
   const first = aw('init');
   assert.equal(first.status, 0, first.text);
-  for (const name of ['ci', 'review-gate', 'post-merge', 'release']) assert.ok(has(`.github/workflows/${name}.yml`), name);
+  for (const name of ['ci', 'label', 'review-gate', 'post-merge', 'release']) assert.ok(has(`.github/workflows/${name}.yml`), name);
   assert.match(read('.github/workflows/post-merge.yml'), /branches: \[main\]/);
   assert.deepEqual([...read('.github/dependabot.yml').matchAll(/package-ecosystem: (.+)/g)].map(([, name]) => name), ['github-actions', 'npm', 'gradle']);
   assert.match(read('.github/pull_request_template.md'), /^Work item: #\n[^]*## Doküman etkisi/);
@@ -67,6 +67,8 @@ test('init adds the workflows and keeps the project\'s own', (t) => {
   const files = {
     '.github/workflows/build.yml': 'name: Build\non: [push, pull_request]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: []\n',
     '.github/workflows/gate.yaml': 'name: Gate\non:\n  workflow_run:\n    workflows: [Build]\njobs:\n  gate:\n    steps:\n      - uses: ErgunKargun/agent-workflow@v1\n        with:\n          after-merge: build.yml\n',
+    // It hears of labels as well, but it is not the one the gate waits for.
+    '.github/workflows/notify.yml': 'name: Notify\non:\n  pull_request:\n    types: [labeled, unlabeled]\njobs:\n  tell:\n    steps: []\n',
     '.github/dependabot.yaml': 'version: 2\n', 'docs/PULL_REQUEST_TEMPLATE.md': 'x\n', 'AGENTS.md': '# Ours\n', 'CLAUDE.md': 'x\n',
   };
   for (const [path, text] of Object.entries(files)) own.work.put(path, text);
@@ -74,12 +76,12 @@ test('init adds the workflows and keeps the project\'s own', (t) => {
   for (const [path, before] of Object.entries(files).filter(([path]) => path !== 'AGENTS.md')) assert.equal(readFileSync(join(own.work.root, path), 'utf8'), before, path);
   assert.match(readFileSync(join(own.work.root, 'AGENTS.md'), 'utf8'), /^# Ours\n\n## Code Review Rules\n/);
   assert.deepEqual(readdirSync(join(own.work.root, '.github')).sort(), ['dependabot.yaml', 'workflows']);
-  assert.deepEqual(readdirSync(join(own.work.root, '.github/workflows')).sort(), ['build.yml', 'gate.yaml', 'post-merge.yml']);
-  for (const expected of [/gate\.yaml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor/, /şu işler yok: security, acceptance/, /İşlerin örnekleri: .*templates/]) assert.match(text, expected);
+  assert.deepEqual(readdirSync(join(own.work.root, '.github/workflows')).sort(), ['build.yml', 'gate.yaml', 'label.yml', 'notify.yml', 'post-merge.yml']);
+  for (const expected of [/gate\.yaml bir etiketin kaldırıldığını duymuyor/, /gate\.yaml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor/, /şu işler yok: security, acceptance/, /İşlerin örnekleri: .*templates/]) assert.match(text, expected);
   // The gate has to hear of the project's own workflow.
   rmSync(join(own.work.root, '.github/workflows/gate.yaml'));
   own.aw('init');
-  assert.match(readFileSync(join(own.work.root, '.github/workflows/review-gate.yml'), 'utf8'), /workflows: \["Build"\]/);
+  assert.match(readFileSync(join(own.work.root, '.github/workflows/review-gate.yml'), 'utf8'), /workflows: \["Build", Label\]/);
   assert.doesNotMatch(text, /AGENTS\.md onaylı belgelerden/);
   // Rules from before the work items stay as they are, but Codex would not know of the approved documents.
   own.work.put('AGENTS.md', '## Code Review Rules\n\n- Ours.\n');

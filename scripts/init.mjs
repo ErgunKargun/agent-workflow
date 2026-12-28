@@ -67,9 +67,10 @@ export function init(root) {
   // A project has one gate and one job that builds and tests it, whatever their files are called.
   const { gate, forPulls } = survey(readWorkflows(root));
   const ci = forPulls.find(({ jobs }) => jobs.includes('check'));
-  const workflow = (name) => add(`${FOLDER}/${name}`, template(name).replace('branches: [master]', () => `branches: [${branch}]`).replace('workflows: [CI]', () => `workflows: [${ci ? JSON.stringify(ci.name) : 'CI'}]`));
+  const workflow = (name) => add(`${FOLDER}/${name}`, template(name).replace('branches: [master]', () => `branches: [${branch}]`).replace('workflows: [CI, Label]', () => `workflows: [${ci ? JSON.stringify(ci.name) : 'CI'}, Label]`));
   if (!ci) workflow('ci.yml');
   if (!gate) workflow('review-gate.yml');
+  workflow('label.yml');
   workflow(TESTS);
   if (config.release.enabled) workflow(RELEASE);
 

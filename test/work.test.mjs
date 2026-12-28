@@ -216,9 +216,9 @@ test('checks are read from Actions when the key may not read them', async (t) =>
     issues: [item(1, { record: { branch: 'feature/x' } })],
     pulls: [{ number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master' }], refuse: [{ on: 'check-runs', status: 403 }],
     runs: [{ id: 1, name: 'CI', status: 'completed', conclusion: 'success', jobs: [{ name: 'check', status: 'completed', conclusion: 'success' }] }, { id: 2, name: 'Scan', status: 'queued', conclusion: null, jobs: [] },
-      // The gate counts for nobody, and a run that made room for a newer one before its first job is no check on GitHub either.
-      { id: 3, name: 'Review gate', status: 'in_progress', conclusion: null, jobs: [{ name: 'gate', status: 'in_progress', conclusion: null }] }, { id: 4, name: 'Review gate', status: 'completed', conclusion: 'cancelled', jobs: [] },
-      { id: 5, name: 'Broken', status: 'completed', conclusion: 'startup_failure', jobs: [] }],
+      // The job of the gate counts for nobody, and a run that made room for a newer one before its first job is no check on GitHub either. One that could not start is a failure.
+      { id: 5, name: 'Review gate', status: 'in_progress', conclusion: null, jobs: [{ name: 'gate', status: 'in_progress', conclusion: null }] },
+      { id: 3, name: 'CI', status: 'completed', conclusion: 'cancelled', jobs: [] }, { id: 4, name: 'Broken', status: 'completed', conclusion: 'startup_failure', jobs: [] }],
   });
   const { pull } = await readFacts(p, await readWork(p, 1));
   assert.deepEqual(pull.checks.map((c) => [c.name, c.status, c.conclusion]), [['check', 'completed', 'success'], ['Scan', 'queued', null], ['Broken', 'completed', 'startup_failure']]);

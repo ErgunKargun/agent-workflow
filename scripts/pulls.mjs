@@ -6,7 +6,7 @@ import { all, api, placeOf, together } from './github.mjs';
 import { ownPull } from './record.mjs';
 import { run } from './run.mjs';
 
-/** The job of the gate. Taking a label off shows it among the checks of a pull request, where it would wait for itself. action.yml has the same name. */
+/** The job of the gate. In projects whose gate still has pull_request_target it shows among the checks of a pull request, where it would wait for itself. action.yml has the same name. */
 export const GATE_JOB = 'gate';
 
 /** The checks of a commit. The narrow key of the user's computer may not read them; then the jobs of GitHub Actions take their place. */

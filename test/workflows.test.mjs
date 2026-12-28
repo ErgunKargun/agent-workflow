@@ -22,7 +22,7 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.match(gate, /uses: ErgunKargun\/agent-workflow@[0-9a-f]{40}\n/);
   // With one of these names wrong it would wait for ever, or merge and leave the default branch untested.
   const [, awaited] = /^ {4}workflows: \[(.+)\]$/m.exec(gate);
-  assert.equal(/^name: (.+)$/m.exec(ci)[1], awaited);
+  assert.ok(awaited.split(', ').includes(/^name: (.+)$/m.exec(ci)[1]));
   const [, job] = /^ {10}required-check: (.+)$/m.exec(gate);
   assert.match(ci, new RegExp(`^  ${job}:$`, 'm'));
   // The standard of the fixed commit is still five rounds, and the work items count with this one.
@@ -30,19 +30,23 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.match(gate, /^ {10}after-merge: ci\.yml$/m);
   assert.match(ci, /^ {2}workflow_dispatch:$/m);
   // A pull request must not bring its own gate, so none of these events runs the file from its branch.
-  assert.doesNotMatch(gate, /^ {2}(pull_request(?!_target:)\w*|push):/m);
+  assert.doesNotMatch(gate, /^ {2}(pull_request\w*|push):/m);
 });
 
-test('the gate looks again as soon as a label is taken off', () => {
+test('the gate hears that a label was taken off', () => {
   // Without "hold" it has to go on at once. GitHub starts the hourly run hours late, or never.
-  for (const file of ['.github/workflows/review-gate.yml', 'templates/review-gate.yml']) {
-    const gate = read(file);
-    assert.match(gate, /^ {2}pull_request_target:\n {4}types: \[unlabeled\]$/m, file);
-    // It may write to the repository, so nothing a pull request brings may run in it.
-    assert.deepEqual([...gate.matchAll(/^ +(?:- )?(uses|run):\s*([^\s@]+)/gm)].map(([, , what]) => what), ['ErgunKargun/agent-workflow'], file);
-    // On this event its job shows up among the checks of the pull request, and nobody may wait for it there.
-    assert.match(gate, new RegExp(`^jobs:\\n {2}${GATE_JOB}:$`, 'm'), file);
+  // GitHub blocks pull_request_target in public repositories, so a workflow without any rights passes it on.
+  const label = template('label.yml');
+  assert.match(label, /^ {2}pull_request:\n {4}types: \[unlabeled\]\n\npermissions: \{\}$/m);
+  assert.doesNotMatch(label, /uses:|\$\{\{/);
+  for (const folder of ['.github/workflows', 'templates']) {
+    assert.equal(read(`${folder}/label.yml`), label, folder);
+    const [, awaited] = /^ {2}workflow_run:\n {4}workflows: \[(.+)\]\n {4}types: \[completed\]$/m.exec(read(`${folder}/review-gate.yml`));
+    assert.ok(awaited.split(', ').includes(/^name: (.+)$/m.exec(label)[1]), folder);
+    assert.doesNotMatch(read(`${folder}/review-gate.yml`), /pull_request/, folder);
+    assert.match(read(`${folder}/review-gate.yml`), new RegExp(`^jobs:\\n {2}${GATE_JOB}:$`, 'm'), folder);
   }
+  // Older gates show their job among the checks of a pull request. Under this name it is left out.
   assert.equal(/^ {2}job:\n {4}description: .+\n {4}default: (.+)$/m.exec(read('action.yml'))[1], GATE_JOB);
 });
 
@@ -80,7 +84,7 @@ test('names what the active rules leave open', () => {
   assert.deepEqual(ruleProblems([...rules, { type: 'pull_request', parameters: { required_review_thread_resolution: false } }], defaults.checks), []);
 });
 
-const TEMPLATES = ['ci.yml', 'post-merge.yml', 'release.yml', 'review-gate.yml'];
+const TEMPLATES = ['ci.yml', 'label.yml', 'post-merge.yml', 'release.yml', 'review-gate.yml'];
 /** The workflows of a project that has written its own commands into the templates. `change` replaces text in one file or takes it away. */
 function workflows(change = {}) {
   const files = Object.fromEntries(TEMPLATES.map((name) => [name, template(name).replaceAll('The commands of the project are missing in this step.', 'x')]));
@@ -111,6 +115,12 @@ test('names what keeps the workflows of a project from working together', () => 
     [{ 'ci.yml': [['name: CI\n', '']] }, /: \.github\/workflows\/ci\.yml\./],
     // It has to hear of every workflow that holds one of the checks.
     [{ 'ci.yml': [['  check:\n', '  build:\n'], ['[check, security]', '[build, security]']], 'build.yml': `name: Build\non: pull_request\njobs:\n  check:\n${steps}` }, /^review-gate\.yml şu iş akışlarının bittiğini duymuyor[^:]*: Build\./],
+    // Then "hold" would keep a finished pull request for hours after it is gone.
+    [{ 'label.yml': null }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    [{ 'label.yml': [['types: [unlabeled]', 'types: [labeled]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    // The label of an issue is not the one of a pull request.
+    [{ 'label.yml': null, 'ci.yml': [['  pull_request:\n', '  issues:\n    types: [unlabeled]\n  pull_request:\n']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    [{ 'review-gate.yml': [['[CI, Label]', '[CI]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
     // The same job in the workflow after the merge is no check of a pull request.
     [{ 'ci.yml': [['  security:\n', '  scan:\n'], ['[check, security]', '[check, scan]']] }, /^PR'da çalışan şu işler yok: security\./],
     [{ 'ci.yml': [['  pull_request:\n', '  push:\n']] }, /^PR'da çalışan şu işler yok: check, security, acceptance\.[^|]*\| PR'da çalışan hiçbir iş test raporunu/],
@@ -136,8 +146,8 @@ test('reads a workflow however it is written', () => {
   assert.deepEqual(jobs('on: [push, pull_request]\njobs:\n  a:\n    steps: []\npermissions: {}\n'), [['.github/workflows/x.yml', 'a']]);
   for (const other of ['on: push\njobs:\n  a:\n    steps: []\n', 'on: pull_request_target\njobs:\n  a:\n    steps: []\n', '', 'no yaml']) assert.deepEqual(jobs(other), []);
   // The gate hears of a workflow by its name, in whatever form the list has.
-  for (const list of ['[CI, "Build, test"]', "['Build, test' ]", '\n      - CI\n      - Build, test', "\n    - 'Build, test'"]) {
-    const files = workflows({ 'ci.yml': [['name: CI', 'name: "Build, test"']], 'review-gate.yml': [['workflows: [CI]', `workflows: ${list}`]] });
+  for (const list of ['[Label, "Build, test"]', "['Build, test',Label ]", '\n      - Label\n      - Build, test', "\n    - 'Build, test'\n    - \"Label\""]) {
+    const files = workflows({ 'ci.yml': [['name: CI', 'name: "Build, test"']], 'review-gate.yml': [['workflows: [CI, Label]', `workflows: ${list}`]] });
     assert.deepEqual(workflowProblems(files, defaults), [], list);
   }
 });
