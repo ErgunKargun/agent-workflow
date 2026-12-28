@@ -270,6 +270,8 @@ Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değiş
 
 Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. `commit`, rolün başlarken gördüğü commit'tir; o sırada commit edilmemiş dosya varsa boş kalır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
 
+Bilgisayarındaki ve buluttaki iki oturum aynı kaydı değiştirirken birbirinin yazdığını silmez. GitHub bir Issue metnini "arada değişmediyse yaz" diye güncelletmediği için kaydı değiştiren önce Issue'ya 👀 koyar, kaydı yeniden okuyup yazar ve emojiyi kaldırır. GitHub aynı hesabın aynı emojisini bir kez tuttuğu için ikinci kopya sırasını bekler. Yarıda kalan bir oturumun bıraktığı 👀 bir dakika sonra sayılmaz. Bu yüzden kaydı yalnızca deponun sahibinin hesabı değiştirebilir.
+
 `aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve sonraki komutta eklenir. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
 | Belge | Başlıklar |
@@ -282,7 +284,7 @@ Her görev ilgili gereksinimi, dosyaları, sırasını, testini, riskini ve biti
 ### Onay nasıl kaydedilir
 
 1. `aw card` belgeyi denetler, Issue'ya yazar ve kartı hazırlar. Karttaki sayıları (gereksinim, kabul kriteri, varsayım, risk, açık soru) belgeden kendisi sayar.
-2. Orchestrator kartı açmak isteyince kanca Issue'yu yeniden okur. Metin aynıysa soruyu ve seçenekleri kendisi yazar; orchestrator'ın yazdığı soru veya önceden doldurduğu cevap sana ulaşmaz. Metin değişmişse veya hazırlanmış kart yoksa "Onayla" seçenekli soru açılmaz.
+2. Orchestrator kartı açmak isteyince kanca Issue'yu yeniden okur. Tasarım kartı, tasarımla birlikte cevapladığı gereksinimlerin metnine ve onayına da bağlıdır. Metin aynıysa soruyu ve seçenekleri kendisi yazar; orchestrator'ın yazdığı soru veya önceden doldurduğu cevap sana ulaşmaz. Metin değişmişse veya hazırlanmış kart yoksa "Onayla" seçenekli soru açılmaz.
 3. "Onayla" dersen ve metin o sırada da değişmemişse kanca onayı SHA-256 parmak iziyle Issue'ya yazar. Başka her cevap değişiklik isteği sayılır. Orchestrator'ın bu kaydı kendisinin yazması engellenir.
 4. Metin sonradan değişirse parmak izi tutmaz ve onay kendiliğinden düşer. Satır sonu farkları parmak izini etkilemez.
 

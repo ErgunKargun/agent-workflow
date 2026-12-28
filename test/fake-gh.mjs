@@ -6,6 +6,7 @@
  * As in reality the cloud refuses GraphQL and `gh pr` and has the addresses with "ccr" in their place, which exist nowhere else.
  */
 import { spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { readJson, withLock, writeJson } from '../scripts/store.mjs';
@@ -54,6 +55,21 @@ function answer(hub, method, path, data) {
   }
   if (does('PATCH', 'issues/\\d+')) return issue(Object.assign(one(hub.issues, number), data));
   if (does('POST', 'issues/\\d+/labels')) return one([...hub.issues, ...hub.pulls], number).labels = data.labels.map((name) => ({ name }));
+  // An account has each reaction on an issue only once. The code of the answer says whether this one is new.
+  if (does('POST', 'issues/\\d+/reactions')) {
+    const { reactions = [], login } = hub;
+    const known = reactions.find((r) => r.issue === number && r.content === data.content && r.user.login === login);
+    code = known ? 200 : 201;
+    const reaction = known ?? { id: randomInt(1e9), issue: number, content: data.content, user: { login }, created_at: new Date().toISOString() };
+    hub.reactions = [...reactions.filter((r) => r !== known), reaction];
+    return reaction;
+  }
+  if (does('DELETE', 'issues/\\d+/reactions/\\d+')) {
+    const left = (hub.reactions ?? []).filter(({ id }) => id !== Number(way[3]));
+    if (left.length === (hub.reactions ?? []).length) throw new Refusal(404);
+    hub.reactions = left;
+    return undefined;
+  }
   if (does('GET', 'issues/\\d+/comments')) return page(hub.comments ?? []);
   if (does('GET', 'pulls')) return page(hub.pulls.map(pull).filter((p) => (data.state === 'all' || p.state === data.state) && (!data.head || data.head === `${hub.repository.split('/')[0]}:${p.head.ref}`)));
   if (does('POST', 'pulls')) {
@@ -120,6 +136,7 @@ function request() {
 }
 
 const { method, path, data } = request();
+let code = 200;
 await withLock(dirname(file), 'hub', () => {
   const hub = readJson(file);
   hub.calls = (hub.calls ?? 0) + 1;
@@ -131,8 +148,10 @@ await withLock(dirname(file), 'hub', () => {
     }
     const place = repositoryOf(hub, path, data);
     const result = answer(place, method, path, data);
-    if (method !== 'GET' && path !== 'graphql') hub.writes.push({ method, path: path.replace(/^repos\/[^/]+\/[^/]+\//, ''), data, ...(place !== hub && { repository: place.repository }) });
-    console.log(JSON.stringify(result));
+    // A reaction changes nothing a test would want to see among the writes.
+    if (method !== 'GET' && path !== 'graphql' && !path.includes('/reactions')) hub.writes.push({ method, path: path.replace(/^repos\/[^/]+\/[^/]+\//, ''), data, ...(place !== hub && { repository: place.repository }) });
+    if (args.includes('--include')) console.log(`HTTP/2.0 ${code} OK\r\nDate: ${new Date().toUTCString()}\r\n\r`);
+    if (result !== undefined) console.log(JSON.stringify(result));
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     console.error(error.status ? `gh: ${error.message} (HTTP ${error.status})` : 'error connecting to api.github.com');

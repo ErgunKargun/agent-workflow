@@ -59,6 +59,29 @@ test('an answer counts only for the text it was given to', (t) => {
   assert.deepEqual(recorded().state.approvals, {});
 });
 
+test('the card of a design stands for the requirements it answers as well', (t) => {
+  const { hook, aw, github, prepare, recorded } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  const { requirements, design } = prepare({ approved: ['requirements'], branch: null });
+  const ready = () => { const { status, text } = aw('card 12 design'); assert.equal(status, 0, text); };
+  const change = (text, approved) => github.change({ issues: [item(12, { requirements: text, design, approved })] });
+  const newer = `${requirements}\nyeni satır`;
+  // The user approved newer requirements elsewhere, after this card was made for the old ones.
+  ready();
+  change(newer, ['requirements']);
+  assert.match(shows(hook, [own()]).permissionDecisionReason, /değişmiş.*aw card 12 design/);
+  change(requirements, ['requirements']);
+  const { question } = shows(hook, [own()]).updatedInput.questions[0];
+  for (const [text, approved] of [[newer, ['requirements']], [requirements, []]]) {
+    change(requirements, ['requirements']);
+    ready();
+    shows(hook, [own()]);
+    change(text, approved);
+    assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /kaydedilemedi: .*kart açıkken değişmiş/);
+    assert.equal(recorded().state.approvals.design, undefined);
+  }
+});
+
 test('an approval that GitHub did not take is not lost silently', (t) => {
   const { hook, github, session, recorded } = carded(t);
   const { question } = shows(hook, [own()]).updatedInput.questions[0];
