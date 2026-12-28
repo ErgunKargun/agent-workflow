@@ -18,6 +18,12 @@ export const CONFIG = '.agentic/config.json';
 /** On the Windows machines of GitHub the usual place is on a slow disk. */
 const PLACE = (process.platform === 'win32' && process.env.RUNNER_TEMP) || tmpdir();
 
+// The Git on the path of Windows only starts the real one. Taking that one saves a program with every call.
+if (process.platform === 'win32') {
+  const programs = join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', 'bin');
+  process.env.PATH = `${programs}${delimiter}${process.env.PATH}`;
+}
+
 /** A folder that is gone after the test. The space in its name is there on purpose. */
 export function folder(t) {
   const path = realpathSync.native(mkdtempSync(join(PLACE, 'aw test ')));
@@ -43,7 +49,7 @@ export function alive(pid) {
 }
 
 export function workcopy(root) {
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
   const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null);
   return { root, git, put, read, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
