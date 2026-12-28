@@ -7,9 +7,10 @@ import { KINDS, pathOf } from './documents.mjs';
 import { attempt, commitOf, currentBranch, fileAt, git, locate, ONLY_THIS } from './git.mjs';
 import { api, placeOf } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
+import { workingIn } from './policy.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
-import { readRun } from './runs.mjs';
+import { alone, readRun, readRuns } from './runs.mjs';
 import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
@@ -46,6 +47,16 @@ function openChanges(root) {
   const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   if (status === null) throw new Error('Çalışma kopyasının durumu okunamadı.');
   return status.split('\0').filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !path.startsWith('.agentic/work/'));
+}
+
+/**
+ * Stops when the copy would show something else while a role works there. The role would go on with the files of other work, and commit to its branch.
+ * @param name the branch it would show, or nothing when that is no branch
+ */
+function requireIdle({ root, folder }, name) {
+  if (name && currentBranch(locate(root)) === name) return;
+  const [found] = workingIn(readRuns(folder), root, Date.now());
+  if (found) throw new Error(`${found.role} bu kopyada hâlâ çalışıyor görünüyor (${found.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${found.id}`);
 }
 
 /**
@@ -128,6 +139,7 @@ async function assign(project, work, { name, isUsed, tip }, fixes) {
 
 /**
  * Opens the branch of an approved item and commits the approved documents there. Called again, it brings changed documents to the branch.
+ * Whoever calls it is `alone` in the working copy.
  * @param work the item as the caller has seen it
  * @param wanted a name for the branch, for sessions that may only push to a certain one
  * @param fixes for an item that is merged and gets another branch: the issue it is about, see `fix` in repair.mjs
@@ -144,6 +156,7 @@ export async function startOn(project, work, wanted, fixes) {
   if (other.length) throw new Error(`Bu kopyadaki ${list(other)} onaylanan metin değil. Değişiklik gerekiyorsa onaylat, gerekmiyorsa dosyayı sil.`);
 
   const branch = await look(project, known ?? wanted ?? branchName(work));
+  requireIdle(project, branch.name);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
   const { earlier } = known ? before : await assign(project, work, branch, fixes);
   await checkOut(project, work, branch, earlier);
@@ -155,14 +168,14 @@ export async function startOn(project, work, wanted, fixes) {
   return branch.name;
 }
 
-export const start = async (project, number, wanted) => startOn(project, await approvedWork(project, number), wanted);
+export const start = alone(async (project, number, wanted) => startOn(project, await approvedWork(project, number), wanted));
 
 /**
  * Takes an item over into this session: its branch and its documents.
  * @param session the id of this session, or undefined in a terminal
  * @returns {Promise<{ work: object, notes: string[] }>} `notes` say what was left as it is
  */
-export async function resume(project, session, number, { takeover = false } = {}) {
+export const resume = alone(async (project, session, number, { takeover = false } = {}) => {
   const { root, folder } = project;
   const work = await openWork(project, number);
   const mine = ({ id }) => session !== undefined && readRun(folder, id)?.session === session;
@@ -175,15 +188,20 @@ export async function resume(project, session, number, { takeover = false } = {}
   else if (name) {
     const [branch, pull] = [await look(project, name), await pullOf(project, work)];
     // What is left to do for a merged item is about the default branch. No branch is checked out there, so nothing can be added to it by mistake.
-    if (pull?.state === 'merged') await switchTo(root, work, project.defaultBranch, ['--detach', branch.main]);
-    else if (branch.exists) await checkOut(project, work, branch, earlier);
+    if (pull?.state === 'merged') {
+      requireIdle(project);
+      await switchTo(root, work, project.defaultBranch, ['--detach', branch.main]);
+    } else if (branch.exists) {
+      requireIdle(project, name);
+      await checkOut(project, work, branch, earlier);
+    }
   }
   for (const [document, state] of Object.entries(onDisk(root, work))) {
     if (state === 'missing') write(root, work, document);
     if (state === 'other') notes.push(`${pathOf(number, document)} kayıttaki metinden farklı, ona dokunulmadı. Yeni metin buysa onaylat: aw card ${number} ${document}. Kayıttaki geçerliyse dosyayı silip aw resume ${number} çalıştır.`);
   }
   return { work, notes };
-}
+});
 
 /** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
 export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
@@ -202,7 +220,7 @@ async function markReady(project, number) {
  * @param text the description; an open pull request keeps its own when this is empty
  * @param ready opens it for the review, once every role that is needed has done its work
  */
-export async function openPull(project, number, { title, text = '', ready = false }) {
+export const openPull = alone(async (project, number, { title, text = '', ready = false }) => {
   const { root } = project;
   const work = await approvedWork(project, number);
   const { branch, type, fixes } = work.record.state;
@@ -237,7 +255,7 @@ export async function openPull(project, number, { title, text = '', ready = fals
     throw error.status === 422 && /draft/i.test(error.message) ? new Error(`Bu depoda taslak PR açılamıyor; özel depolarda bu, GitHub planına bağlı. Dal gönderildi. PR'ı roller bitince aç: aw pr ${number} ready`) : error;
   });
   return { number: opened.number, url: opened.html_url, found: false };
-}
+});
 
 /** How many minutes a review may take to start. */
 const START = 15;

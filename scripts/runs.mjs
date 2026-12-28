@@ -2,6 +2,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { changedCopies, changedSince, snapshot } from './changes.mjs';
+import { currentBranch, locate } from './git.mjs';
 import { checkChanges, guardsOf, limitsOf } from './policy.mjs';
 import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
@@ -14,11 +15,12 @@ export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
  * A role that starts now, together with what the settings allow it.
  * @param work the number of the work item it belongs to
  * @param small whether that item is a small job
+ * @param branch what the working copy showed when the start was checked
  */
-export function begin({ id, role, session, root, work = null, small = false, config }) {
+export function begin({ id, role, session, root, work = null, small = false, branch, config }) {
   const startedAt = Date.now();
   return {
-    id, role, session, root, work, small, startedAt, endedAt: null, ...limitsOf(config, { role, small, startedAt }), guards: guardsOf(config),
+    id, role, session, root, work, small, branch, startedAt, endedAt: null, ...limitsOf(config, { role, small, startedAt }), guards: guardsOf(config),
     earlier: 0, model: null, effort: null, tokens: null, corrections: 0, problem: null, told: false,
   };
 }
@@ -29,17 +31,23 @@ export function begin({ id, role, session, root, work = null, small = false, con
  */
 export const goOn = ({ earlier, startedAt, endedAt, tokens }, now) => ({ ...now, earlier: earlier + endedAt - startedAt, tokens });
 
+/** Lets only one process at a time change the branch of a working copy or start a role there. */
+const inCopy = (root, action) => withLock(join(locate(root).gitDir, 'agentic'), 'copy', action);
+/** A step for a project that changes the branch of its working copy or needs it to stay as it is. */
+export const alone = (step) => (project, ...more) => inCopy(project.root, () => step(project, ...more));
+
 /**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
- * @returns the run with that time and with the files it finds
+ * @returns the run with that time and with the files it finds. It has ended with a problem when the branch is no longer the one its start was checked on
  */
 export async function claim(folder, run) {
-  const placed = await withLock(folder, 'runs', () => {
+  const placed = await inCopy(run.root, () => withLock(folder, 'runs', () => {
     const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
-    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt };
+    const moved = run.branch !== undefined && run.branch !== currentBranch(locate(run.root));
+    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
     saveRun(folder, it);
     return it;
-  });
+  }));
   // What somebody else wrote until now does not belong to this run.
   const ready = { ...placed, before: snapshot(run.root, run.guards) };
   saveRun(folder, ready);

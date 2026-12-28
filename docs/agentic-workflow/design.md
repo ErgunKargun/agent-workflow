@@ -272,6 +272,8 @@ Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı
 
 Bilgisayarındaki ve buluttaki iki oturum aynı kaydı değiştirirken birbirinin yazdığını silmez. GitHub bir Issue metnini "arada değişmediyse yaz" diye güncelletmediği için kaydı değiştiren önce Issue'ya 👀 koyar, kaydı yeniden okuyup yazar ve emojiyi kaldırır. GitHub aynı hesabın aynı emojisini bir kez tuttuğu için ikinci kopya sırasını bekler. Yarıda kalan bir oturumun bıraktığı 👀 bir dakika sonra sayılmaz. Dal açma ve işi kapatma gibi adımlar, kararını verdikleri bilgi o sırada başka bir kopyada değiştiyse durur ve durumu yeniden okumanı söyler. Böylece iki kopya aynı iş için iki dal açamaz. Bu yüzden kaydı yalnızca deponun sahibinin hesabı değiştirebilir.
 
+Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmişse rol başlamaz.
+
 `aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve sonraki komutta eklenir. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
 | Belge | Başlıklar |

@@ -9,7 +9,7 @@ import { find } from '../scripts/run.mjs';
 import { begin, claim, readRuns, saveRun } from '../scripts/runs.mjs';
 import { withLock } from '../scripts/store.mjs';
 import { rulesetFor } from '../scripts/workflows.mjs';
-import { alive, AW, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
+import { alive, AW, clone, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
 
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
 
@@ -293,6 +293,23 @@ test('a Codex role that changed foreign files has no usable result', (t) => {
   assert.match(runs()[0].problem, /src\/a\.js/);
 });
 
+test('a Codex role does not begin when the branch has changed since its start was checked', async (t) => {
+  const { folder: home, work, env, runs } = project(t, REVIEWER, { codex: { record: '../record.json' } });
+  const child = spawn(process.execPath, [AW, 'run', 'reviewer'], { cwd: work.root, env });
+  t.after(() => child.kill());
+  let text = '';
+  child.stderr.on('data', (part) => { text += part; });
+  const closed = new Promise((resolve) => child.on('close', resolve));
+  // A pipe does not hold that much. When it is through, the program reads its task, which it does after the check.
+  await new Promise((resolve) => child.stdin.write('x'.repeat(1 << 20), resolve));
+  work.git('switch', '-q', '-c', 'feature/y');
+  child.stdin.end();
+  assert.equal(await closed, 1);
+  assert.match(text, /başka bir dala geçildi/);
+  assert.ok(runs()[0].endedAt);
+  assert.equal(existsSync(join(home, 'record.json')), false);
+});
+
 test('a Codex role that is stopped leaves no open record', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {
   const { work, env, runs } = project(t, REVIEWER, { codex: { hang: 'pid' } });
   const child = spawn(process.execPath, [AW, 'run', 'reviewer'], { cwd: work.root, env });
@@ -357,8 +374,9 @@ test('a Codex role that is stopped while it looks at the files leaves no open re
 });
 
 test('runs that start at the same moment get their places one after the other', async (t) => {
-  const home = folder(t);
-  const run = (id) => ({ id, root: home, startedAt: 1, until: 11, endedAt: null });
+  const { root } = clone(t).work;
+  const home = join(root, '.git', 'agentic');
+  const run = (id) => ({ id, root, startedAt: 1, until: 11, endedAt: null });
   saveRun(home, { ...run('from a clock that was ahead'), startedAt: Date.now() + 60_000 });
   const places = [];
   for (const { startedAt, until } of await Promise.all(['a', 'b', 'c'].map((id) => claim(home, run(id))))) {

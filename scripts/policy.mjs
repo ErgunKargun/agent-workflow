@@ -37,10 +37,11 @@ export function guardsOf(config) {
   return [...new Set([...LOCAL, ...closed]), ...ROLES.map((role) => `!.claude/agents/${role}.md`)];
 }
 
-/** The writing role that works in a working copy. A run whose session died stops counting when its time is over. One whose record lacks its limits counts. */
-const writerIn = (runs, root, now) => runs
-  .filter((run) => run.root === root && !run.endedAt && run.write?.length !== 0 && !(run.until && now > run.until))
-  .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
+/** The roles that work in a working copy, in the order they started. A run whose session died stops counting when its time is over. One whose record lacks its limits counts. */
+export const workingIn = (runs, root, now) => runs
+  .filter((run) => run.root === root && !run.endedAt && !(run.until && now > run.until))
+  .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
+const writerIn = (runs, root, now) => workingIn(runs, root, now).find((run) => run.write?.length !== 0);
 
 /** Why the work item a session is on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
 function workProblem({ approval, retries, write }, role, work) {

@@ -82,7 +82,7 @@ const shows = (place, base, commit) => git(place.root, ['merge-base', '--is-ance
  * The work item of a session as far as the start of a role depends on it.
  * @returns null when none is selected, `{ problem }` when it cannot be read
  */
-async function selected(project, session, place) {
+async function selected(project, session, place, current) {
   const known = readSession(project, session);
   if (!known?.work) return null;
   const number = known.work;
@@ -96,7 +96,7 @@ async function selected(project, session, place) {
     const merged = pull?.state === 'merged';
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
-      number, open, blocked, branch, current: currentBranch(place), merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: KINDS.small.filter(differs),
+      number, open, blocked, branch, current, merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: KINDS.small.filter(differs),
       failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
     };
   } catch (error) {
@@ -111,5 +111,6 @@ async function selected(project, session, place) {
 export async function readStart(project, session, place, role) {
   const { config, errors, folder } = project;
   const possible = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) && config.agents[role].enabled;
-  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), work: possible ? await selected(project, session, place) : null };
+  const branch = currentBranch(place);
+  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), branch, work: possible ? await selected(project, session, place, branch) : null };
 }
