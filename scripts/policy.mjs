@@ -54,7 +54,7 @@ function workProblem({ approval, retries, write }, role, work) {
   // Nobody has approved a refactoring, so it stays on a branch of its own and never gets into the work of an item.
   if (role === 'refactor') {
     if (!work?.refactor) return 'refactor yalnızca kendi dalında çalışır. Önce: aw refactor start';
-    return work.current === work.refactor ? exhausted(role, retries, work) : `Refactor dalı ${work.refactor}, bu kopyada ${work.current ?? 'hiçbir dal'} açık: aw refactor start`;
+    return work.current === work.refactor ? exhausted(role, retries, work) : `Refactor dalı ${work.refactor}, bu kopyada ${work.current ?? 'hiçbir dal'} açık: aw refactor start ${work.refactor}`;
   }
   // The analyst writes the text that gets approved, so it needs an open item but no approval.
   if (approval.length === 0 && role !== 'analyst') return null;

@@ -45,7 +45,7 @@ Give them the link, and say when it runs next and that they can stop it on that 
 ## One refactoring
 
 1. `aw refactor` shows whether the role is on and whether its last pull request is still open. While one is open, no other is started beside it.
-2. `aw refactor start` opens the branch. If this session may only push to a certain branch, add its name.
+2. `aw refactor start` opens the branch, or goes back to the one where a refactoring was broken off. If this session may only push to a certain branch, add its name.
 3. Start the refactor role. Say what the user wants to have simpler, or that it should look over the whole project and choose. Name the earlier ones too, so that it does not offer again what the user closed without merging: `gh api "repos/OWNER/REPO/pulls?state=closed&per_page=100"`, the titles that start with `refactor:`.
 4. If it found nothing worth a change, tell the user why and stop. Otherwise `aw refactor pr <title>` with a description on standard input under the seven headings of every pull request. "Gereksinimler" says that behaviour stays as it is and how that was checked.
 5. `aw refactor wait` as a background command with a `timeout` of 7200000. Findings and failed checks go back to the role: `aw refactor start`, the role, `aw refactor pr`.

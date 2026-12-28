@@ -102,8 +102,8 @@ test('the role works only on that branch', (t) => {
   assert.equal(start('refactor').permissionDecision, 'ask');
   for (const role of ['analyst', 'coder', 'tester', 'documentation']) assert.match(start(role).permissionDecisionReason, role === 'documentation' ? /aw run documentation/ : /yalnızca refactor rolü çalışır.*aw resume <no>/, role);
   work.git('switch', '-q', 'master');
-  assert.match(start('refactor').permissionDecisionReason, new RegExp(`Refactor dalı ${own}, bu kopyada master açık: aw refactor start`));
-  ok('refactor start');
+  assert.match(start('refactor').permissionDecisionReason, new RegExp(`Refactor dalı ${own}, bu kopyada master açık: aw refactor start ${own}$`));
+  ok(`refactor start ${own}`);
 
   hook('SubagentStart', { ...ROLE, agent_id: 'r1' });
   assert.equal(refused('Write', { file_path: join(work.root, 'src/a.js'), content: 'x' }), undefined);
@@ -201,7 +201,7 @@ test('an open refactoring holds up the next one', (t) => {
 
   land(it, 13);
   fails('refactor pr', /PR #13 birleşmiş.*aw refactor start/, S2);
-  fails('refactor start', new RegExp(`${mine} dalında başka bir çalışmanın commit'leri var`), S2);
+  fails(`refactor start ${mine}`, new RegExp(`${mine} dalında başka bir çalışmanın commit'leri var`), S2);
   ok('refactor start refactor/next', S2);
   assert.equal(it.branch(), 'refactor/next');
 });
@@ -210,11 +210,11 @@ test('a branch name that is used again gets a pull request of its own', (t) => {
   const { ok, fails, opened, refactor, branch, pulls, origin, work, ...it } = project(t);
   const mine = opened();
   land({ origin, ...it }, 13);
-  // GitHub has deleted the merged branch, and this copy is a fresh one. The name is that of the day, so it comes a second time.
+  // GitHub has deleted the merged branch, and this copy is a fresh one. A second refactoring of the same day has the same name.
   origin.git('update-ref', '-d', `refs/heads/${mine}`);
   work.git('switch', '-q', 'master');
   work.git('branch', '-qD', mine);
-  ok('refactor start');
+  ok(`refactor start ${mine}`);
   assert.equal(branch(), mine);
   refactor('r2', { 'src/a.js': 'simpler\n' });
   // It is broken off before its pull request and goes on.
@@ -269,20 +269,34 @@ test('only a pull request of the owner from this repository counts as one of the
 });
 
 test('a refactoring that was broken off goes on where it was', (t) => {
-  const { ok, refactor, branch, work, session, pulls, fails, github } = project(t);
-  ok('refactor start');
+  const it = project(t);
+  const { ok, refactor, branch, work, session, pulls, fails, github } = it;
+  // One that has changed nothing left nothing to go on with.
+  ok('refactor start refactor/2019-01-01');
+  refactor('r0');
+  assert.match(ok('refactor start'), /^refactor\/\d{4}-\d\d-\d\d dalı hazır\./);
+  assert.notEqual(branch(), 'refactor/2019-01-01');
+  // It was begun on another day, so its branch does not have the name of today.
+  const own = 'refactor/2020-01-01';
+  ok(`refactor start ${own}`);
   refactor('r1', { 'src/a.js': 'simple\n' });
-  const own = branch();
+  // A name says which one is meant.
+  assert.match(ok('refactor start refactor/next'), /^refactor\/next dalı hazır\./);
+  assert.match(ok(`refactor start ${own}`), /^Yarıda kalan refactor sürüyor: /);
   // Another session of this computer finds the commits of the first one.
   session({}, 's2');
   work.git('switch', '-q', 'master');
   github.change({ refuse: [{ on: 'POST repos/o/r/pulls', status: 500 }] });
-  ok('refactor start', { CLAUDE_CODE_SESSION_ID: 's2' });
+  assert.match(ok('refactor start', { CLAUDE_CODE_SESSION_ID: 's2' }), new RegExp(`^Yarıda kalan refactor sürüyor: ${own}\n.*aw refactor pr <başlık>\n$`));
   assert.equal(branch(), own);
   fails('refactor pr Daha sade a', /HTTP 500/, { CLAUDE_CODE_SESSION_ID: 's2', input: DESCRIPTION });
   github.change({ refuse: [] });
   ok('refactor pr Daha sade a', { CLAUDE_CODE_SESSION_ID: 's2', input: DESCRIPTION });
   assert.equal(pulls().length, 1);
+  // Once it is merged there is nothing left of it, and the next one begins.
+  land(it, 13);
+  assert.match(ok('refactor start', { CLAUDE_CODE_SESSION_ID: 's2' }), /^refactor\/\d{4}-\d\d-\d\d dalı hazır\./);
+  assert.notEqual(branch(), own);
 });
 
 test('a role that keeps failing waits for the user, also without an item', (t) => {

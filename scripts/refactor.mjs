@@ -35,9 +35,10 @@ const isOn = (root, { tip, own }) => ({ state, head: { sha } }) => state === 'op
 
 /**
  * Opens a branch for the next refactoring. While the last one is still open there is no next one, and its branch is taken up instead.
+ * So is that of one that was broken off before its pull request, also on another day.
  * @param name for a session that may only push to a certain branch
  * @param scheduled whether a schedule started this. Then the settings have to know of one, and it leaves alone what waits for somebody else
- * @returns the branch, with what readRefactor says
+ * @returns the branch and whether something broken off goes on there, with what readRefactor says
  */
 export async function startRefactor(project, session, { name, scheduled = false } = {}) {
   const { root, config: { agents: { refactor: { enabled, mode } } }, environment, folder } = project;
@@ -49,13 +50,19 @@ export async function startRefactor(project, session, { name, scheduled = false 
   if (scheduled && pull && waitsFor !== 'orchestrator') throw new Error(`Son refactor PR'ı hâlâ açık, bitmeden yenisi başlamaz: ${pull.url}\n${why} ${next}`);
   requireClean(root);
 
-  const branch = await look(project, pull?.branch ?? name ?? `${environment === 'cloud' ? 'claude/refactor-' : 'refactor/'}${new Date().toISOString().slice(0, 10)}`);
-  // Commits that are not merged may belong to a feature. Only a refactoring that was broken off before its pull request goes on with them.
-  const isOwn = async () => lastRun(folder, (run) => run.refactor === branch.name) && !await findPull(project, branch.name, isOn(root, branch));
-  if (!pull && branch.isUsed && !await isOwn()) throw new Error(`${branch.name} dalında başka bir çalışmanın commit'leri var. Başka bir ad ver: aw refactor start <dal>`);
+  /** Whether a branch has commits of a refactoring that never got a pull request. Others that are not merged may belong to a feature. */
+  const wasBrokenOff = async (branch) => branch.isUsed && Boolean(lastRun(folder, (run) => run.refactor === branch.name)) && !await findPull(project, branch.name, isOn(root, branch));
+  const last = !pull && !name && lastRun(folder, (run) => run.refactor);
+  let branch = last && await look(project, last.refactor);
+  let goesOn = branch && await wasBrokenOff(branch);
+  if (!goesOn) {
+    branch = await look(project, pull?.branch ?? name ?? `${environment === 'cloud' ? 'claude/refactor-' : 'refactor/'}${new Date().toISOString().slice(0, 10)}`);
+    goesOn = !pull && await wasBrokenOff(branch);
+  }
+  if (!pull && branch.isUsed && !goesOn) throw new Error(`${branch.name} dalında başka bir çalışmanın commit'leri var. Başka bir ad ver: aw refactor start <dal>`);
   await checkOut(project, branch);
   focus(project, session, { refactor: branch.name });
-  return { branch: branch.name, ...state };
+  return { branch: branch.name, goesOn, ...state };
 }
 
 /**
