@@ -36,7 +36,7 @@ Durum tarihi: 27 Aralık 2026. Sistemin parçaları denendi, ama **hiçbir iş g
 
 - **Testler:** Linux'ta Node 22 ile hepsi geçiyor. Windows ve macOS'ta PR açılınca GitHub çalıştırır.
 - **Testlerin testi:** kuralları taşıyan dosyalarda her koşul tek tek bozuldu; hiçbir testin fark etmediği yerlere test eklendi.
-- **Roller:** yedi rol aynı küçük işte ölçüldü. Claude rolleri varsayılan ayarlarıyla bütün ölçütlerden geçti; reviewer ve documentation Codex yerine küçük bir Claude modeliyle denendi. Sonuçlar [Rolleri ölçmek](olcme.md) sayfasında.
+- **Roller:** yedi rol aynı küçük işte ölçüldü. Orchestrator, analyst, designer ve coder varsayılan ayarlarıyla bütün ölçütlerden geçti. Tester'ın ölçüsü sonradan düzeltildi, yeniden ölçülmesi gerekiyor. Reviewer ve documentation Codex yerine küçük bir Claude modeliyle denendi. Sonuçlar [Rolleri ölçmek](olcme.md) sayfasında.
 - **Kurulum:** eklenti `claude plugin validate` denetiminden geçiyor; altı üçüncü taraf beceri marketplace dosyasından ayrı bir klasöre kuruldu.
 
 ## Kalan adımlar

@@ -1,12 +1,13 @@
 /** The results that were measured so far, and how two settings compare. */
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { table } from '../scripts/cli.mjs';
 
-/** Keeps a result in a file of its own, so that two computers never write to the same one. */
+/** Keeps a result in a file of its own, also when several runs start at the same moment. The names sort by time. */
 export function save(folder, result) {
   mkdirSync(folder, { recursive: true });
-  const path = join(folder, `${result.at.replace(/\.\d+Z$/, 'Z').replaceAll(':', '-')}-${result.role}.json`);
+  const path = join(folder, `${result.at.replaceAll(':', '-')}-${result.role}-${randomBytes(4).toString('hex')}.json`);
   writeFileSync(path, `${JSON.stringify(result, null, 2)}\n`, { flag: 'wx' });
   return path;
 }

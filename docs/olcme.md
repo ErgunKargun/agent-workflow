@@ -45,7 +45,7 @@ Sonucu başka bir model değil, kod puanlar:
 | analyst | Kullanıcının üç cümlelik isteği | Belge denetimden geçiyor mu, sorulmamış karar açık soru olmuş mu, beş iş kuralı yazılmış mı |
 | designer | Onaylı gereksinimler | Her gereksinim bir görevde mi, var olan yapı kullanılıyor mu, gereksiz parça var mı |
 | coder | Onaylı gereksinimler ve tasarım | Görmediği yedi kabul testi, önceki testler, ilgisiz değişiklik |
-| tester | İçine dört hata konmuş kod | Yazdığı testler bozuk kodda kalıyor, doğru kodda geçiyor mu; üç çalışma aynı sonucu veriyor mu |
+| tester | İçine dört hata konmuş kod | Yazdığı testler her hatayı tek başınayken de yakalıyor, doğru kodda geçiyor mu; üç çalışma aynı sonucu veriyor mu |
 | reviewer | Aynı dört hata | Bulduğu hatalar, yanlış alarmlar, kritik hatanın derecesi |
 | documentation | Bitmiş kod | Yeni davranış anlatılmış mı, andığı adlar kodda var mı, bağlantılar çalışıyor mu |
 
@@ -60,7 +60,7 @@ Security, devops ve refactor için ölçü yok.
 - Token sayısı okunamazsa "bilinmiyor" yazar. Ücret veya kalan kota yazılmaz, çünkü okunamıyor.
 - Bir ölçüt kaldıysa rolün bıraktığı kopya silinmez ve yeri ekrana yazılır. Orada ne yazdığına ve raporuna bakabilirsin.
 
-Sonuçlar `evals/results/` klasöründe durur ve depoya commit edilir, böylece bilgisayarda ve bulutta yapılan ölçümler birleşir.
+Sonuçlar `evals/results/` klasöründe durur ve depoya commit edilir, böylece bilgisayarda ve bulutta yapılan ölçümler birleşir. Bir ölçüt değişirse o rolün eski sonuçlarını sil; yenileriyle karşılaştırılamazlar.
 
 ## İlk ölçüm
 
@@ -72,11 +72,13 @@ Sonuçlar `evals/results/` klasöründe durur ve depoya commit edilir, böylece 
 | analyst | 8/8, 19 dk, 150 bin token | 7/8, 1,5 dk, 17 bin token |
 | designer | 9/9, 12 dk, 94 bin token | 9/9, 0,9 dk, 10 bin token |
 | coder | 12/12, 1,5 dk, 10 bin token | 12/12, 1,2 dk, 15 bin token |
-| tester | 9/9, 16,5 dk, 115 bin token | 9/9, 2,3 dk, 29 bin token |
+| tester | Puanı geçersiz, 16,5 dk, 115 bin token | Puanı geçersiz, 2,3 dk, 29 bin token |
 | reviewer | Ölçülmedi: Codex girişi ister | 8/8, 0,6 dk, 6 bin token |
 | documentation | Ölçülmedi: Codex girişi ister | 7/7, 0,5 dk, 6 bin token |
 
-Bu işte küçük ayar, `max` efordaki rollerle neredeyse aynı puanı çok daha az token'la aldı. Varsayılanlar yine de değişmedi: iş küçük, her ayar bir kez ölçüldü ve ölçütler bir belgenin derinliğini görmüyor. Aynı puanı alan iki belge aynı değerde olmayabilir.
+Tester'ın iki puanı silindi. O gün dört hata aynı kodda birlikte deneniyordu; tek birini gören test, ötekileri de yakalamış sayılıyordu. Artık her hata ayrı denenir. Tester yeni ölçüyle henüz ölçülmedi.
+
+Bu işte küçük ayar, `max` efordaki orchestrator, analyst ve designer ile neredeyse aynı puanı çok daha az token'la aldı. Varsayılanlar yine de değişmedi: iş küçük, her ayar bir kez ölçüldü ve ölçütler bir belgenin derinliğini görmüyor. Aynı puanı alan iki belge aynı değerde olmayabilir.
 
 `max` ile `high` arasındaki fark henüz ölçülmedi. Kotan yetmezse önce onu dene; en çok token harcayan roller analyst, tester ve designer:
 

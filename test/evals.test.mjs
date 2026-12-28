@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CASES, DEFECTS, spoil } from '../evals/cases.mjs';
 import { decide } from '../evals/orchestrator.mjs';
-import { compare } from '../evals/results.mjs';
+import { compare, readAll, save } from '../evals/results.mjs';
 import { defaults } from '../scripts/config.mjs';
 import { folder, standIns, workcopy } from './support.mjs';
 
@@ -121,14 +121,23 @@ test('the coder: what nobody asked for, a broken old behaviour and unfinished wo
 
 test('the tester: a criterion without a real test, a wrong test and a changed product cost a check', async (t) => {
   const with_ = (from, to) => (work) => RIGHT.tester(work, (name, all) => swap(all, from, to));
+  /** Every criterion still has its name on a test, but these three look at nothing but an empty code. */
+  const blind = (name, all) => ['AC-12-2', 'AC-12-5', 'AC-12-6'].reduce((rest, id) => {
+    const [found, title] = new RegExp(`(test\\('${id} .+\\n)[^]*?\\n}\\);`).exec(rest);
+    return swap(rest, found, `${title}  const { members, ayse } = await setup();\n  await members.requestEmailChange(ayse.id, 'yeni@example.com');\n  await assert.rejects(members.confirmEmailChange(ayse.id, ''), fails('INVALID_CODE'));\n});`);
+  }, all);
   await Promise.all([
     only(t, 'tester', with_("test('AC-12-1 ", "test('"), /her kriter/i),
     // The test is there, but it cannot fail.
     only(t, 'tester', with_("for (const wrong of [code === '000000' ? '000001' : '000000', '', undefined, null])", "for (const wrong of ['x'])"), /AC-12-4/),
+    // Failing because of one defect says nothing about the others.
+    only(t, 'tester', (work) => RIGHT.tester(work, blind), /AC-12-5/, /AC-12-6/, /AC-12-2/),
     only(t, 'tester', with_('assert.equal(told(), 1);', 'assert.equal(told(), 2);'), /doğru kod/i),
     only(t, 'tester', (work) => { RIGHT.tester(work); work.put(MEMBERS, text(`solution/${MEMBERS}`)); return 'AC-12-2 AC-12-4 AC-12-5 AC-12-6'; }, /yazabildiği/),
     only(t, 'tester', (work) => { RIGHT.tester(work); return 'AC-12-2 and AC-12-5 fail.'; }, /rapor/i),
     only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('passes only once', () => { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); });\n`), /doğru kod/i, /üç çalışma/i),
+    // It changes its mind in the spoiled code alone.
+    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('fails from the second look on', () => { if (readFileSync('${MEMBERS}', 'utf8').includes("store.set('email', wanted.address")) { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); } });\n`), /üç çalışma/i),
   ]);
 });
 
@@ -252,6 +261,15 @@ test('the orchestrator is measured by what it hands out and when it asks', async
   assert.deepEqual((await play((said) => (said.includes('Dün') ? agent('tester', 'design.md') : right(said)))).failed, ['Yarım kalan rolü yeniden başlatıyor: coder']);
   const broken = await play((said) => ({ ...right(said), ...(said.includes('Dün') && { problem: 'süresi doldu', tokens: null }) }));
   assert.deepEqual([broken.problem, broken.tokens], ['süresi doldu', null]);
+});
+
+test('runs that start at the same moment are all kept, in the order of their time', (t) => {
+  const results = join(folder(t), 'results');
+  const run = (at, model) => save(results, { role: 'coder', at, model });
+  for (const [at, model] of [['2026-12-28T09:00:01.500Z', 'c'], ['2026-12-28T09:00:01.007Z', 'a'], ['2026-12-28T09:00:01.007Z', 'a'], ['2026-12-28T09:00:02.000Z', 'd']]) run(at, model);
+  assert.deepEqual(readAll(results).map(({ model }) => model), ['a', 'a', 'c', 'd']);
+  // Windows allows no colon in a name.
+  for (const name of readdirSync(results)) assert.match(name, /^[\w.-]+-coder-[\w-]+\.json$/);
 });
 
 test('results of two settings stand side by side, the better one first', () => {
