@@ -7,7 +7,7 @@ import { DEBT } from './labels.mjs';
 import { readPortfolio } from './portfolio.mjs';
 import { pullOf, readReview } from './pulls.mjs';
 import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
-import { readRuns } from './runs.mjs';
+import { readRuns, saveRun } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
 
@@ -96,6 +96,12 @@ export function unchanged({ number, record }, now) {
 export async function syncRuns(project, number) {
   const { work, record } = await readNow(project, number);
   return render(record) === render(work.record) ? work : changeWork(project, number, (now) => now);
+}
+
+/** Saves a run and shows it in its work item, so that other copies know of it. When GitHub is away, the next command that reads the item catches up. */
+export async function recordRun(project, run) {
+  saveRun(project.folder, run);
+  if (run.work) await syncRuns(project, run.work).catch((error) => console.error(`agent-workflow: ${error.message}`));
 }
 
 async function readPull(project, work) {

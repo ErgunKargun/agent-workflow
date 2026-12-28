@@ -36,13 +36,14 @@ const running = new Set();
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 let holds = 0;
 let stopping = false;
-/** Until everything is gone this program neither goes on with a result nor starts anything. */
-async function stop() {
+/** Ends this program with everything it runs. Until that is gone it neither goes on with a result nor starts anything. */
+export async function quit(code) {
   if (stopping) return;
   stopping = true;
   await Promise.all([...running].map(end));
-  process.exit(130);
+  process.exit(code);
 }
+const stop = () => quit(130);
 const hold = () => { if (!holds++) SIGNALS.forEach((signal) => process.on(signal, stop)); };
 const letGo = () => { if (!--holds) SIGNALS.forEach((signal) => process.off(signal, stop)); };
 function keep(child) {

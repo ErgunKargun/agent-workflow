@@ -21,7 +21,7 @@ import { publish } from './publish.mjs';
 import { unlessDone } from './run.mjs';
 import { begin, claim, inspect, readRun, readRuns, saveRun, writtenBy } from './runs.mjs';
 import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
-import { syncRuns } from './work.mjs';
+import { recordRun } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
 
 const USAGE = `Kullanım:
@@ -102,12 +102,7 @@ async function runRole(role) {
   let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on, config }), model, effort };
   const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
   run = await claim(folder, run);
-  /** Shows the run in the work item as well. When GitHub is away, the next command that reads the item catches up. */
-  const record = async (now) => {
-    saveRun(folder, now);
-    if (work) await syncRuns(project, work).catch((error) => console.error(error.message));
-  };
-  await record(run);
+  await recordRun(project, run);
   const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
   const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
   let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
@@ -126,7 +121,7 @@ async function runRole(role) {
   done();
   const endedAt = Date.now();
   const { tokens = null } = answer;
-  await record({ ...run, endedAt, problem, tokens, told: true });
+  await recordRun(project, { ...run, endedAt, problem, tokens, told: true });
   if (problem) refuse(`${role} rolünün sonucu kullanılamaz: ${problem}`);
   say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Denetimden geçti ve commit' : 'Commit'} edildi: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
 }
@@ -183,12 +178,13 @@ const commands = {
 
   run: ([role]) => (role ? runRole(role) : refuse(USAGE)),
 
-  runs([action, id]) {
-    const { folder } = current();
+  async runs([action, id]) {
+    const project = current();
+    const { folder } = project;
     if (action === 'end') {
       const run = (id && readRun(folder, id)) ?? refuse(`Böyle bir çalışma yok: ${id ?? 'kimlik yazılmadı'}`);
       if (run.endedAt) return say(`${run.role} (${id}) zaten bitmiş.`);
-      saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Kaydı elle kapatıldı.', told: true });
+      await recordRun(project, { ...run, endedAt: Date.now(), problem: 'Kaydı elle kapatıldı.', told: true });
       return say(`${run.role} (${id}) kaydı kapatıldı.`);
     }
     if (action) refuse(USAGE);
