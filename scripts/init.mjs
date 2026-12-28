@@ -1,11 +1,28 @@
 /** Adds the files of the workflow to a project and keeps everything that is already there. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { valueAt, values, withValue } from './config.mjs';
-import { SETTINGS } from './project.mjs';
+import { RELEASE, TESTS } from './after.mjs';
+import { parseSettings, resolve, valueAt, values, withValue } from './config.mjs';
+import { currentBranch, defaultBranch, locate } from './git.mjs';
+import { defaults, SETTINGS } from './project.mjs';
+import { FOLDER, readWorkflows, survey, template, workflowProblems } from './workflows.mjs';
 
 const CLAUDE = '.claude/settings.json';
-const template = (name) => readFileSync(new URL(`../templates/${name}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+/** The names Dependabot has for package managers, with the files in the root of a project that show one. */
+const MANAGERS = {
+  npm: ['package.json'], gradle: ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'], maven: ['pom.xml'], pip: ['requirements.txt', 'pyproject.toml'], gomod: ['go.mod'],
+  cargo: ['Cargo.toml'], bundler: ['Gemfile'], composer: ['composer.json'], pub: ['pubspec.yaml'], swift: ['Package.swift'], docker: ['Dockerfile'],
+};
+const updates = (manager) => `  - package-ecosystem: ${manager}
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      ${manager}:
+        update-types: [minor, patch]
+`;
 
 /**
  * Compares the project's settings for Claude Code with those the workflow needs.
@@ -23,18 +40,54 @@ export function compareClaude(root) {
   return { settings, missing: wanted.filter(([key]) => valueAt(settings, key) === undefined), other: wanted.filter(([key, value]) => ![undefined, value].includes(valueAt(settings, key))) };
 }
 
-/** @returns what was done, one sentence per file */
+/** @returns {{ done: string[], left: string[] }} what was done and what somebody still has to do, one sentence each */
 export function init(root) {
   const { settings, missing, other } = compareClaude(root);
-  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
-  const done = [];
-  if (existsSync(join(root, SETTINGS))) done.push(`${SETTINGS} zaten var, dokunulmadı.`);
-  else {
-    put(SETTINGS, template('config.json'));
-    done.push(`${SETTINGS} eklendi. Yalnızca varsayılandan farklı ayarlar buraya yazılır.`);
-  }
+  const [added, kept] = [[], []];
+  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); added.push(path); };
+  const add = (path, text) => (existsSync(join(root, path)) ? kept.push(path) : put(path, text));
+
+  add(SETTINGS, template('config.json'));
   if (missing.length) put(CLAUDE, `${JSON.stringify(missing.reduce((all, [key, value]) => withValue(all, key, value), settings), null, 2)}\n`);
-  done.push(missing.length ? `${CLAUDE} dosyasına eklendi: ${missing.map(([key]) => key).join(', ')}.` : `${CLAUDE} zaten tamam, dokunulmadı.`);
-  done.push(...other.map(([key, value]) => `Dikkat: ${CLAUDE} içinde ${key} = ${JSON.stringify(valueAt(settings, key))}. Sistem ${JSON.stringify(value)} bekliyor; değeri değiştirmedim.`));
-  return done;
+  else kept.push(CLAUDE);
+
+  const rules = template('AGENTS.review.md');
+  const agents = join(root, 'AGENTS.md');
+  if (!existsSync(agents)) put('AGENTS.md', rules);
+  else if (readFileSync(agents, 'utf8').includes(rules.split('\n')[0])) kept.push('AGENTS.md');
+  else {
+    appendFileSync(agents, `\n${rules}`);
+    added.push('AGENTS.md (inceleme kuralları sonuna eklendi)');
+  }
+  add('CLAUDE.md', '@AGENTS.md\n');
+
+  const branch = defaultBranch(root, { online: true })?.branch ?? currentBranch(locate(root)) ?? 'master';
+  const { config: wanted, errors } = resolve({ defaults, project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) });
+  const config = errors.length ? defaults : wanted;
+  // A project has one gate and one job that builds and tests it, whatever their files are called.
+  const { gate, forPulls } = survey(readWorkflows(root));
+  const ci = forPulls.find(({ jobs }) => jobs.includes('check'));
+  const workflow = (name) => add(`${FOLDER}/${name}`, template(name).replace('branches: [master]', () => `branches: [${branch}]`).replace('workflows: [CI]', () => `workflows: [${ci ? JSON.stringify(ci.name) : 'CI'}]`));
+  if (!ci) workflow('ci.yml');
+  if (!gate) workflow('review-gate.yml');
+  workflow(TESTS);
+  if (config.release.enabled) workflow(RELEASE);
+
+  const has = (folder, pattern) => existsSync(join(root, folder)) && readdirSync(join(root, folder)).some((name) => pattern.test(name));
+  if (!has('.github', /^dependabot\.ya?ml$/)) {
+    const managers = Object.keys(MANAGERS).filter((name) => MANAGERS[name].some((file) => existsSync(join(root, file))));
+    put('.github/dependabot.yml', template('dependabot.yml') + managers.map(updates).join(''));
+  }
+  // GitHub looks for it in these three places, in any case.
+  if (!['.github', '.', 'docs'].some((folder) => has(folder, /^pull_request_template(\.\w+)?$/i))) put('.github/pull_request_template.md', template('pull_request_template.md'));
+
+  return {
+    done: [...(added.length ? [`Eklendi: ${added.join(', ')}`] : []), ...(kept.length ? [`Zaten vardı, dokunulmadı: ${kept.join(', ')}`] : [])],
+    left: [
+      ...errors.map((error) => `${SETTINGS} geçersiz: ${error}`),
+      ...other.map(([key, value]) => `${CLAUDE} içinde ${key} = ${JSON.stringify(valueAt(settings, key))}. Sistem ${JSON.stringify(value)} bekliyor; değeri değiştirmedim.`),
+      ...workflowProblems(readWorkflows(root), config),
+      ...(readFileSync(agents, 'utf8').includes('.agentic/work/') ? [] : ['AGENTS.md onaylı belgelerden söz etmiyor, bu yüzden Codex PR\'ı onlara göre incelemez. Eksik satır şablonlardaki AGENTS.review.md dosyasında.']),
+    ],
+  };
 }

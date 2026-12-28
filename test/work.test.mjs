@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults, readProject } from '../scripts/project.mjs';
-import { begin, saveRun } from '../scripts/runs.mjs';
+import { begin, claim, saveRun } from '../scripts/runs.mjs';
 import { changeWork, createWork, listWork, readFacts, readWork, syncRuns } from '../scripts/work.mjs';
 import { clone, documents, folder, hub, item, standIns } from './support.mjs';
 
@@ -105,30 +105,31 @@ test('only the account of the owner changes a record', async (t) => {
 test('two roles that end together are both kept', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1, { record: { runs: [{ id: 'cloud-1', role: 'analyst', startedAt: 1, minutes: 3, failed: false }] } })] });
-  const child = (id, role) => new Promise((resolve) => {
-    const run = { ...begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults }), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
+  const child = async (id, role) => {
+    const run = { ...await claim(p.folder, begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults })), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
     const code = `import { saveRun } from ${JSON.stringify(new URL('../scripts/runs.mjs', import.meta.url))}; import { syncRuns } from ${JSON.stringify(new URL('../scripts/work.mjs', import.meta.url))};
       const { project, run } = JSON.parse(process.env.INPUT); saveRun(project.folder, run); await syncRuns(project, 1);`;
-    spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, INPUT: JSON.stringify({ project: p, run }) }, stdio: 'inherit' }).on('close', resolve);
-  });
+    return new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, INPUT: JSON.stringify({ project: p, run }) }, stdio: 'inherit' }).on('close', resolve));
+  };
   assert.deepEqual(await Promise.all([child('a', 'coder'), child('b', 'security')]), [0, 0]);
   const { runs } = (await readWork(p, 1)).record.state;
   assert.deepEqual(runs.map((run) => run.id).sort(), ['a', 'b', 'cloud-1']);
-  assert.deepEqual({ ...runs.find((run) => run.id === 'a'), startedAt: 0 }, { id: 'a', role: 'coder', model: 'm', effort: 'high', startedAt: 0, minutes: 1, failed: false, tokens: null, env: 'local' });
+  assert.deepEqual({ ...runs.find((run) => run.id === 'a'), startedAt: 0 }, { id: 'a', role: 'coder', model: 'm', effort: 'high', version: null, startedAt: 0, commit: work.git('rev-parse', 'HEAD'), minutes: 1, failed: false, tokens: null, env: 'local' });
 });
 
 test('runs that could not be written follow later, without what went wrong', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', times: 1 }] });
-  const run = begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults });
-  saveRun(p.folder, run);
+  // A role that found changes nobody has committed did not look at a commit.
+  work.put('src/draft.js', 'x');
+  const run = await claim(p.folder, begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults }));
   saveRun(p.folder, begin({ id: 'b', role: 'coder', session: 's1', root: work.root, work: 2, config: defaults }));
   await failsWith(syncRuns(p, 1), /PATCH/);
   assert.equal((await syncRuns(p, 1)).record.state.runs[0].minutes, null);
   saveRun(p.folder, { ...run, endedAt: Date.now(), problem: 'src/secret.js', tokens: { in: 5, cached: 2, out: 1 } });
   const { runs } = (await syncRuns(p, 1)).record.state;
   assert.equal(runs.length, 1);
-  assert.deepEqual([runs[0].failed, runs[0].tokens], [true, { in: 5, cached: 2, out: 1 }]);
+  assert.deepEqual([runs[0].failed, runs[0].commit, runs[0].tokens], [true, null, { in: 5, cached: 2, out: 1 }]);
   assert.doesNotMatch(github.read().issues[0].body, /secret/);
 });
 
@@ -149,7 +150,8 @@ test('reading goes on when GitHub is away for a moment, writing is never repeate
 
 test('the facts hold what the stage needs', async (t) => {
   const { github, origin, work, project: p } = project(t);
-  github.change({ issues: [item(1, { ...documents(1, { risk: 'high' }), approved: ['requirements', 'design'], record: { branch: 'feature/x', runs: [{ id: 'a', role: 'coder', startedAt: 1, minutes: 3, failed: false }] } })] });
+  const works = (earlier) => github.change({ issues: [item(1, { ...documents(1, { risk: 'high' }), approved: ['requirements', 'design'], record: { branch: 'feature/x', earlier, runs: [{ id: 'a', role: 'coder', startedAt: 1, minutes: 3, failed: false }] } })] });
+  works({ pull: 7 });
   const facts = async () => readFacts(p, await readWork(p, 1));
   const first = await facts();
   assert.deepEqual([first.branch, first.pull, first.approved, first.missing], [false, null, { requirements: true, design: true }, ['tester', 'security', 'reviewer']]);
@@ -161,15 +163,38 @@ test('the facts hold what the stage needs', async (t) => {
 
   const head = origin.git('rev-parse', 'feature/x');
   const pull = (number, more) => ({ number, state: 'closed', draft: false, title: 't', head: 'feature/x', base: 'master', ...more });
-  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], statuses: [{ context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
+  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], statuses: [...Array.from({ length: 35 }, (_, i) => ({ context: `ci/${i}`, state: 'success' })), { context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
   const { pull: open } = await facts();
   assert.deepEqual([open.number, open.state, open.head, open.unresolvedThreads, open.changesRequested, open.files], [8, 'open', head, 1, true, ['a', 'b']]);
-  assert.deepEqual(open.checks.map((c) => [c.name, c.status]), [['check', 'completed'], ['ci/x', 'in_progress']]);
-  github.change({ pulls: [pull(9, {}), pull(7, { merged_at: 'then' })] });
+  assert.deepEqual([open.checks.length, open.checks[0].name, open.checks.filter((c) => c.status !== 'completed')], [37, 'check', [{ name: 'ci/x', status: 'in_progress', conclusion: 'failure' }]]);
+  works();
   assert.deepEqual((({ number, state }) => [number, state])((await facts()).pull), [7, 'merged']);
   github.change({ pulls: [pull(9, {})] });
   assert.equal((await facts()).pull.state, 'closed');
   assert.equal(work.git('status', '--porcelain'), '');
+});
+
+test('the facts say what the gate asks of the work item', async (t) => {
+  const { github, origin, project: p } = project(t);
+  const texts = documents(1, { docs: 'yes' });
+  const debt = { number: 5, state: 'open', user: { login: 'o' }, title: 'x', labels: [{ name: 'docs-debt' }], body: 'Work item: #1\r\n' };
+  const works = [item(1, { ...texts, approved: ['requirements', 'design'], record: { branch: 'feature/x' } }), item(2)];
+  const pull = { number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master', body: 'Work item: #1\n\nÖzet' };
+  origin.git('switch', '-q', '-c', 'feature/x');
+  origin.put('.agentic/work/1/design.md', texts.design);
+  origin.commit('design');
+  const facts = async (issues = [], change = {}) => {
+    github.change({ issues: [...works, ...issues], pulls: [{ ...pull, ...change }] });
+    return readFacts(p, await readWork(p, 1));
+  };
+  const first = await facts();
+  assert.deepEqual([first.pull.linked, first.pull.documents, first.debt], [true, { requirements: null, design: texts.design }, false]);
+  assert.ok(first.missing.includes('documentation'));
+  // What is written down as missing no longer holds the pull request up.
+  const owed = await facts([debt]);
+  assert.deepEqual([owed.debt, owed.missing], [true, ['coder', 'tester']]);
+  for (const other of [{ ...debt, body: 'Work item: #2' }, { ...debt, state: 'closed' }, { ...debt, labels: [{ name: 'defect' }] }, { ...debt, user: { login: 'stranger' } }]) assert.equal((await facts([other])).debt, false);
+  for (const body of ['Work item: #10', 'see Work item: #1', null]) assert.equal((await facts([], { body })).pull.linked, false, body);
 });
 
 test('a role whose tries are used up is named', async (t) => {

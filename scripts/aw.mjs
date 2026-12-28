@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** The command of the workflow. The orchestrator runs it for the user, who can run it as well. */
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
@@ -16,10 +17,12 @@ import { publish } from './publish.mjs';
 import { unlessDone } from './run.mjs';
 import { begin, claim, inspect, readRun, readRuns, saveRun } from './runs.mjs';
 import { recordRun } from './work.mjs';
+import { rulesetFor } from './workflows.mjs';
 
 const USAGE = `Kullanım:
-  aw init                        sistemi bu projeye kurar
-  aw doctor                      kurulumu ve modelleri denetler
+  aw init                        sistemin eksik dosyalarını bu projeye ekler, var olana dokunmaz
+  aw doctor                      kurulumu, GitHub ayarlarını ve modelleri denetler
+  aw ruleset                     varsayılan dalı koruyan kural dosyasını yazar; GitHub'da kullanıcı içe aktarır
   aw agents                      rolleri, modellerini ve eforlarını gösterir
   aw config                      geçerli ayarı gösterir
   aw config set <yol> <değer>    ayarı bu oturum için değiştirir, örneğin agents.coder.effort max
@@ -66,6 +69,8 @@ async function set(args) {
   // The files belong where the session looks for them. This command may run in another worktree.
   const { errors } = writeRoles(next, known.root);
   say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'Kullanıcının bir sonraki mesajından itibaren geçerli, bu oturumla birlikte biter. Kalıcı yapmak için: aw config publish');
+  const shared = args.filter((path, i) => i % 2 === 0 && !path.startsWith('agents.'));
+  if (shared.length) say(`GitHub'daki kapı ve denetimler oturumun ayarını bilmez. ${shared.join(', ')} orada ancak bu PR birleşince değişir.`);
   const { model, effort } = next.config.agents.orchestrator;
   if (changed.includes('orchestrator')) say(`Ana oturumun modelini kullanıcı değiştirir: /model ${model} ve /effort ${effort}`);
 }
@@ -103,13 +108,20 @@ const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.ro
 const commands = {
   init() {
     const { root } = locate(process.cwd()) ?? refuse('Bu klasör bir Git deposu değil.');
-    say(init(root), 'Dosyalar varsayılan dala birleşince sistem yeni oturumlarda açılır.');
+    const { done, left } = init(root);
+    say(done, ...(left.length ? ['', `Tamamlanması gereken:\n${bullets(left)}`, `İşlerin örnekleri: ${fileURLToPath(new URL('../templates', import.meta.url))}`] : []), '', 'Dosyalar varsayılan dala birleşince sistem yeni oturumlarda açılır. GitHub tarafında eksik kalanı aw doctor gösterir.');
+  },
+
+  ruleset() {
+    const { rules, errors } = current();
+    if (errors.length) refuse(`Ayar geçersiz:\n${bullets(errors)}`);
+    say(JSON.stringify(rulesetFor(rules.checks), null, 2));
   },
 
   async doctor() {
     const found = readProject({ dir: process.cwd(), session, online: true });
     const results = await examine({ root: locate(process.cwd())?.root, found });
-    for (const { name, problems } of results) say(problems.length ? `✗ ${name}\n${bullets(problems).replace(/^/gm, '  ')}` : `✓ ${name}`);
+    for (const { name, problems, note } of results) say(problems.length ? `✗ ${name}\n${bullets(problems).replace(/^/gm, '  ')}` : note ? `– ${name}: ${note}` : `✓ ${name}`);
     if (results.some(({ problems }) => problems.length)) process.exitCode = 1;
   },
 

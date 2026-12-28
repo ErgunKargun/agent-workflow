@@ -8,13 +8,13 @@ inputs:
     description: Login of the reviewing agent.
     default: chatgpt-codex-connector[bot]
   required-check:
-    description: Name of the CI job that must pass.
+    description: Names of the CI jobs that must pass, separated by commas. In a project with .agentic/config.json its "checks" count instead.
     default: check
   max-rounds:
     description: Reviews without a clean result before a person is asked.
     default: '10'
   after-merge:
-    description: Workflow file to start on the default branch after a merge, for example ci.yml.
+    description: Workflow files to start on the default branch after a merge, separated by commas, for example post-merge.yml.
     default: ''
   job:
     description: Name of the job that runs this action, so it does not wait for itself.

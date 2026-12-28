@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeAgents } from './agents.mjs';
-import { resolve } from './config.mjs';
+import { parseSettings, resolve } from './config.mjs';
 import { defaultBranch, fileAt, locate } from './git.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
@@ -10,14 +10,6 @@ export const SETTINGS = '.agentic/config.json';
 export const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const stateFile = ({ common }) => join(common, 'agentic', 'state.json');
 const environmentOf = (env) => (env.CLAUDE_CODE_REMOTE === 'true' ? 'cloud' : 'local');
-
-function parse(text) {
-  try {
-    return JSON.parse(text.replace(/^\uFEFF/, ''));
-  } catch {
-    return null; // Reported as "not a JSON object", which it is not.
-  }
-}
 
 /**
  * Reads the settings that count: those on the default branch, so that nobody loosens a rule in a working copy.
@@ -27,10 +19,10 @@ function parse(text) {
 function readSettings({ root }, { online, old }) {
   const onDisk = existsSync(join(root, SETTINGS));
   const main = defaultBranch(root, { online, known: old?.branch ?? undefined }) ?? (old?.branch ? { branch: old.branch, commit: null } : null);
-  if (!main) return onDisk ? { source: 'çalışma kopyası', project: parse(readFileSync(join(root, SETTINGS), 'utf8')) } : {};
+  if (!main) return onDisk ? { source: 'çalışma kopyası', project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) } : {};
   const text = main.commit ? fileAt(root, main.commit, SETTINGS) : null;
   const name = `origin/${main.branch ?? '?'}`;
-  if (typeof text === 'string') return { branch: main.branch, commit: main.commit, source: `${name} (${main.commit.slice(0, 7)})`, project: parse(text) };
+  if (typeof text === 'string') return { branch: main.branch, commit: main.commit, source: `${name} (${main.commit.slice(0, 7)})`, project: parseSettings(text) };
   if (text === null ? !onDisk && !old?.source : !onDisk) return {};
   if (text === undefined) return { notice: `Bu depodaki ${SETTINGS} henüz ${name} dalında değil. Ajan sistemi, onu ekleyen PR birleşince açılır.` };
   return { branch: main.branch, source: name, project: null, problem: 'GitHub\'daki varsayılan dal okunamadı, bu yüzden geçerli ayar bilinmiyor. `git fetch origin` çalışıyor mu?' };
@@ -45,10 +37,14 @@ export const changeSession = (place, id, values) => saveSession(place, { ...read
 /** The temporary settings of the session that was started last in this working copy. */
 export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agentic', 'sessions')).filter((s) => s.root === root).sort((a, b) => b.startedAt - a.startedAt)[0]?.overrides ?? {};
 
-/** The project as it would be with other temporary settings. */
+/**
+ * The project as it would be with other temporary settings.
+ * `rules` are its settings without them: what the workflows on GitHub go by, which know nothing of a session.
+ */
 export function withOverrides(project, overrides) {
-  const { config, errors } = resolve({ defaults, project: project.project, environment: project.environment, overrides });
-  return { ...project, overrides, config, errors: project.unreadable ? [project.unreadable] : errors };
+  const settings = { defaults, project: project.project, environment: project.environment };
+  const { config, errors } = resolve({ ...settings, overrides });
+  return { ...project, overrides, config, rules: resolve(settings).config, errors: project.unreadable ? [project.unreadable] : errors };
 }
 
 function assemble(place, { source, branch = null, commit = null, project, problem = null }, { env, session }) {

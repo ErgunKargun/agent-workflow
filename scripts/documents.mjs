@@ -1,6 +1,7 @@
 /** Reads and checks the two documents of a work item, and writes the card that asks for their approval. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { versionOf } from './record.mjs';
 
 /** The headings a document of a normal job has. The role texts name the same ones. */
 export const HEADINGS = {
@@ -60,7 +61,7 @@ function missingHeadings(lines, wanted) {
 /**
  * @param number the number of the work item, which every entry carries
  * @param options.small a small job may leave out headings
- * @returns {{ problems: string[], ids: string[], counts: Record<string, number> }}
+ * @returns {{ problems: string[], ids: string[], criteria: { id: string, requirements: string[], marks: string[], text: string }[], counts: Record<string, number> }}
  */
 export function readRequirements(text, number, { small = false } = {}) {
   const lines = linesOf(text);
@@ -73,16 +74,19 @@ export function readRequirements(text, number, { small = false } = {}) {
   for (const id of new Set(entries.map((entry) => entry.id).filter((id, i, all) => all.indexOf(id) !== i))) problems.push(`${id} iki kez yazılmış`);
   for (const { id, kind } of entriesIn(lines)) if (!entries.some((entry) => entry.id === id)) problems.push(`${id} "${HOMES[kind]}" başlığı altında yazılmamış`);
   const covered = new Set();
-  for (const { id, rest } of of('AC')) {
-    const named = rest.match(/REQ-\d+-\d+/g) ?? [];
+  const criteria = of('AC').map(({ id, rest }) => ({
+    id, requirements: rest.match(/REQ-\d+-\d+/g) ?? [], marks: [...rest.matchAll(/\[(test|post-merge|elle)\]/g)].map(([, mark]) => mark),
+    text: rest.replace(/\([^()]*REQ-\d+-\d+[^()]*\)|REQ-\d+-\d+|\[(test|post-merge|elle)\]/g, '').replace(/^[\s*:.,-]+/, '').trim(),
+  }));
+  for (const { id, requirements: named, marks } of criteria) {
     named.forEach((name) => covered.add(name));
     if (named.length === 0) problems.push(`${id} bir gereksinim göstermiyor, örneğin (REQ-${number}-1)`);
     for (const name of named.filter((wanted) => !ids.includes(wanted))) problems.push(`${id}, olmayan ${name} gereksinimini gösteriyor`);
-    if (!/\[(test|post-merge|elle)\]/.test(rest)) problems.push(`${id} nasıl doğrulanacağını söylemiyor: [test], [post-merge] veya [elle]`);
+    if (marks.length === 0) problems.push(`${id} nasıl doğrulanacağını söylemiyor: [test], [post-merge] veya [elle]`);
   }
   for (const id of ids.filter((name) => !covered.has(name))) problems.push(`${id} için kabul kriteri yok`);
   const points = (name) => count(section(lines, name));
-  return { problems, ids, counts: { requirements: ids.length, criteria: of('AC').length, rules: of('BR').length, assumptions: points('Varsayımlar'), risks: points('Riskler'), questions: points('Açık sorular') } };
+  return { problems, ids, criteria, counts: { requirements: ids.length, criteria: criteria.length, rules: of('BR').length, assumptions: points('Varsayımlar'), risks: points('Riskler'), questions: points('Açık sorular') } };
 }
 
 /**
@@ -109,6 +113,9 @@ export function readDesign(text, ids, { small = false } = {}) {
   const titles = tasks.filter((line) => heading(line) || /^\*\*[^*]+\*\*:?\s*$/.test(line)).length;
   return { problems, ...values, tasks: (small ? 0 : titles) || count(tasks.filter((line) => !heading(line))) };
 }
+
+/** What the design says about the job, and which version of the documents says so. */
+export const planOf = ({ requirements, design }, number) => ({ ...readDesign(design ?? '', readRequirements(requirements ?? '', number).ids), version: versionOf({ requirements, design }) });
 
 /** The shortest documents that pass as a small job. */
 export const example = (number) => ({

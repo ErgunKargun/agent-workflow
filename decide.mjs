@@ -1,5 +1,18 @@
-/** Paths that define the rules themselves. An agent must not loosen its own gate, so a person merges these. */
-const PROTECTED = [/^\.github\//, /(^|\/)AGENTS(\.override)?\.md$/, /(^|\/)CLAUDE\.md$/, /^LICENSE/];
+import { planOf, readDesign } from './scripts/documents.mjs';
+import { allowed } from './scripts/globs.mjs';
+import { DEBT } from './scripts/labels.mjs';
+import { approvals, fingerprint } from './scripts/record.mjs';
+
+/**
+ * Paths that define the rules themselves, with the exceptions of the scanners. An agent must not loosen its own gate, so a person merges these.
+ * Letter case makes no difference, because it makes none on Windows and macOS.
+ */
+const PROTECTED = [
+  /^\.github\//i, /(^|\/)AGENTS(\.override)?\.md$/i, /(^|\/)CLAUDE\.md$/i, /^LICENSE/i, /(^|\/)\.claude\//i, /^\.agentic\/config\.json$/i,
+  /(^|\/)\.gitleaks(\.toml|ignore)$/i, /(^|\/)osv-scanner\.toml$/i,
+];
+/** GitHub lists no more files of a pull request than this. */
+const LISTED = 3_000;
 const GREEN = new Set(['success', 'skipped', 'neutral']);
 const CLEAN = /didn['’]t find any major issues/i;
 
@@ -23,13 +36,13 @@ function summaryOf(body) {
 export function describe({ pull, repository, checks, statuses, comments, reviews, files, unresolvedThreads }) {
   const latest = new Map(reviews.filter((r) => r.state !== 'COMMENTED' && r.user).map((r) => [r.user.login, r.state]));
   return {
-    head: pull.head.sha, draft: pull.draft, sameRepository: pull.head.repo?.full_name.toLowerCase() === repository.toLowerCase(), labels: pull.labels.map((l) => l.name),
+    head: pull.head.sha, branch: pull.head.ref, draft: pull.draft, sameRepository: pull.head.repo?.full_name.toLowerCase() === repository.toLowerCase(), labels: pull.labels.map((l) => l.name),
     checks: [...checks, ...statuses.map((s) => ({ name: s.context, status: s.state === 'pending' ? 'in_progress' : 'completed', conclusion: s.state === 'success' ? 'success' : 'failure' }))],
     notes: [
       ...comments.map((c) => ({ author: c.user?.login, commit: null, body: c.body })),
       ...reviews.map((r) => ({ author: r.user?.login, commit: r.commit_id, body: r.body })),
     ],
-    files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)),
+    files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)), isCut: files.length >= LISTED,
     unresolvedThreads, changesRequested: [...latest.values()].includes('CHANGES_REQUESTED'),
   };
 }
@@ -62,17 +75,83 @@ export function openCheck(checks, required) {
 export const ruleFile = (files) => files.find((f) => PROTECTED.some((p) => p.test(f)));
 
 /**
+ * Why no approved work item stands behind a pull request, or null.
+ * @param item null when the pull request names none, else its number, whether that is `known` as a work item, `open`, its `record` and
+ *   `documents` as they are on the branch
+ * @returns {{ code: string, reason: string } | null}
+ */
+export function itemProblem({ item, branch }) {
+  const no = (code, reason) => ({ code, reason });
+  if (!item) return no('none', 'it belongs to no work item');
+  const { number, known, open, record, documents } = item;
+  if (!known) return no('other', `#${number} is not a work item`);
+  if (!record) return no('unreadable', `the record of #${number} cannot be read`);
+  const { blocked, branch: own } = record.state;
+  if (!open) return no('closed', `#${number} is closed`);
+  if (blocked) return no('blocked', `#${number} is blocked`);
+  if (own !== branch) return no('branch', own ? `#${number} is worked on in the branch ${own}` : `#${number} has no branch`);
+  const given = approvals(record);
+  if (!given.requirements || !given.design) return no('unapproved', `the documents of #${number} are not approved`);
+  const other = ['requirements', 'design'].find((name) => fingerprint(documents[name] ?? '') !== fingerprint(record[name]));
+  return other ? no('documents', `${other}.md on the branch is not the approved text`) : null;
+}
+
+/**
+ * Says that the documentation an approved item asks for is missing in its pull request, or null.
+ * @param item with `debt` when somebody has written down that it follows later
+ * @param documentation the paths that count as documentation
+ */
+export function docsProblem({ item: { record, debt }, files }, documentation) {
+  const { fixes } = record.state;
+  // A correction after the merge follows a pull request that has settled this already, unless it is there to pay the debt.
+  const wanted = fixes ? fixes.label === DEBT.name : readDesign(record.design, []).docs !== 'no' && !debt;
+  return wanted && !files.some((file) => allowed(documentation, file)) ? { code: 'docs', reason: 'documentation is asked for, but none was changed' } : null;
+}
+
+/** The runs that count for an item. A correction after the merge is a new round: what the roles did before it says nothing about it. */
+export const roundOf = ({ runs, fixes }) => (fixes ? runs.filter(({ startedAt }) => startedAt >= fixes.since) : runs);
+
+/**
+ * The roles whose last run has to be a success before the pull request may be reviewed. A run that worked with an earlier version of the documents says nothing about the work now.
+ * @param plan as `planOf` returns it. What cannot be read there asks for more roles, not for fewer
+ * @param fixes the issue a merged item is corrected for, or undefined. A debt of documentation needs nobody else, a defect no new documentation
+ */
+export function neededRoles({ size, risk, docs, version }, runs, fixes) {
+  const documentation = fixes ? fixes.label === DEBT.name : docs !== 'no';
+  const code = fixes?.label === DEBT.name ? [] : ['coder', ...(size === 'small' ? [] : ['tester']), ...(risk === 'normal' ? [] : ['security', 'reviewer'])];
+  const wanted = [...code, ...(documentation ? ['documentation'] : [])];
+  const done = (role) => {
+    const last = runs.filter((run) => run.role === role).sort((a, b) => a.startedAt - b.startedAt).at(-1);
+    return last?.minutes != null && !last.failed && last.version === version;
+  };
+  return wanted.filter((role) => !done(role));
+}
+
+/** Those roles for an item. `debt` says that its documentation follows later. */
+export function missingRoles({ number, record, debt }) {
+  const plan = planOf(record, number);
+  return neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, roundOf(record.state), record.state.fixes);
+}
+
+/** Says that an approved item still needs work of a role, or null. The user can have approved something else since the pull request was opened for review. */
+export function rolesProblem({ item }) {
+  const missing = missingRoles(item);
+  return missing.length ? { code: 'roles', reason: `these roles have not finished with the approved documents of #${item.number}: ${missing.join(', ')}` } : null;
+}
+
+/**
  * Decides whether a pull request may be merged. Anything unknown means "wait".
+ * @param pr as `describe` returns it; `item` is only looked at when it is there
  * @returns {{ action: 'merge' | 'wait' | 'ask', reason: string }}
  */
-export function decide(pr, { reviewer, requiredCheck, maxRounds }) {
+export function decide(pr, { reviewer, checks, maxRounds, documentation }) {
   const wait = (reason) => ({ action: 'wait', reason });
   const ask = (reason) => ({ action: 'ask', reason });
   if (pr.draft) return wait('draft');
   if (!pr.sameRepository) return wait('the branch is in a fork');
   if (pr.labels.includes('hold')) return wait('the "hold" label is set');
 
-  const check = openCheck(pr.checks, [requiredCheck]);
+  const check = openCheck(pr.checks, checks);
   if (check) return wait(`the check "${check.name}" ${check.reason}`);
   const { clean, rounds } = reviewOf(pr.notes, pr.head, reviewer);
   if (!clean) {
@@ -81,7 +160,11 @@ export function decide(pr, { reviewer, requiredCheck, maxRounds }) {
   }
   if (pr.unresolvedThreads > 0) return wait(`${pr.unresolvedThreads} review threads are open`);
   if (pr.changesRequested) return wait('a reviewer asked for changes');
+  const problem = pr.item === undefined ? null : itemProblem(pr) ?? docsProblem(pr, documentation) ?? rolesProblem(pr);
+  if (problem && !['none', 'other'].includes(problem.code)) return wait(problem.reason);
   const file = ruleFile(pr.files);
   if (file) return ask(`${file} sets the rules of this workflow`);
+  if (pr.isCut) return ask('GitHub does not list every file it changes, and one of the others may set the rules');
+  if (problem) return ask(problem.reason);
   return { action: 'merge', reason: 'clean review and green checks' };
 }

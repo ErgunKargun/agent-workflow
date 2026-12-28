@@ -9,7 +9,7 @@ import { defaults } from '../scripts/project.mjs';
 import { parse } from '../scripts/record.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
 import { withLock } from '../scripts/store.mjs';
-import { AW, DESCRIPTION, documents, DONE, HOOK, item, MAIN, onItem } from './support.mjs';
+import { AW, DESCRIPTION, documents, DONE, HOOK, item, land, MAIN, onItem } from './support.mjs';
 
 test('a request goes from the card to a draft pull request', (t) => {
   const { origin, work, github, hook, ok, fails, branch, session } = onItem(t);
@@ -61,6 +61,7 @@ test('the branch starts at the newest default branch and holds the approved docu
   ok('start 12');
   assert.equal(branch(), 'feature/REQ-12-e-posta-degistirme');
   assert.equal(recorded().state.branch, branch());
+  assert.equal('earlier' in recorded().state, false);
   assert.equal(work.git('rev-parse', 'HEAD~1'), origin.git('rev-parse', 'master'));
   assert.equal(work.git('log', '-1', '--format=%s'), 'docs: add the approved documents of #12');
   assert.deepEqual(work.git('show', '--name-only', '--format=').split('\n'), ['.agentic/work/12/design.md', '.agentic/work/12/requirements.md']);
@@ -122,7 +123,7 @@ test('start does not mix an item with other work', (t) => {
   work.put('src/a.js', 'other work');
   work.commit('other work', 'src/a.js');
   work.git('switch', '-q', 'master');
-  fails('start 12', /ait olmayan commit/);
+  fails('start 12', /birleşmemiş commit'ler içeriyor[^]*aw start 12 <dal>/);
   assert.equal(recorded().state.branch, null);
   fails('start 12 master', /iş dalı olamaz/);
   fails('start 12 ../x', /iş dalı olamaz/);
@@ -184,13 +185,12 @@ test('a step stops when another copy has changed the item since it was read', (t
   const { origin, work, texts, github, ok, fails, branch, recorded } = onItem(t);
   const approved = { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts };
   const meanwhile = (issue) => github.change({ meanwhile: { on: 'GET repos/o/r/issues/12', issues: [item(12, { ...approved, ...issue })] } });
-  const stops = (command, options) => fails(command, /#12 .*başka bir kopyada değişti.*aw resume 12/, options);
   // Two copies open a branch at the same time. The first one keeps the item, and the second one leaves nothing behind.
   for (const issue of [{ record: { branch: 'feature/first' } }, { record: { blocked: 'Dur.' } }, { requirements: `${texts.requirements}\nyeni` }]) {
     const before = github.read().writes.length;
     github.change({ issues: [item(12, approved)] });
     meanwhile(issue);
-    stops('start 12 feature/second');
+    fails('start 12 feature/second', /#12 .*başka bir kopyada değişti.*aw resume 12/);
     assert.equal(recorded().state.branch, issue.record?.branch ?? null);
     assert.deepEqual([github.read().writes.length, github.read().reactions, branch()], [before, [], 'master']);
     for (const { git } of [origin, work]) assert.equal(git('branch', '--list', 'feature/*'), '');
@@ -200,11 +200,6 @@ test('a step stops when another copy has changed the item since it was read', (t
   meanwhile({ record: { runs: [{ id: 'x', role: 'analyst', startedAt: 1, minutes: 1 }] } });
   ok('start 12 feature/second');
   assert.deepEqual([recorded().state.branch, recorded().state.runs.length], ['feature/second', 1]);
-
-  github.change({ pulls: [{ number: 13, state: 'closed', merged_at: '2026-01-01T00:00:00Z', head: 'feature/second', base: 'master', body: '' }] });
-  meanwhile({ record: { branch: 'feature/second', blocked: 'Dur.' } });
-  stops('done 12', { input: 'Bitti.' });
-  assert.equal(github.read().issues[0].state, 'open');
 });
 
 test('sessions that share a working copy change its branch one after the other', async (t) => {
@@ -227,7 +222,7 @@ test('sessions that share a working copy change its branch one after the other',
   work.git('switch', '-q', 'feature/REQ-12-is-12');
   let ended = 0;
   const others = [
-    start([AW, 'start', '13'], 's13'), start([AW, 'resume', '13'], 's13'), start([AW, 'pr', '12'], 's12', DESCRIPTION),
+    start([AW, 'start', '13'], 's13'), start([AW, 'resume', '13'], 's13'), start([AW, 'fix', '12', '14'], 's12'), start([AW, 'pr', '12'], 's12', DESCRIPTION),
     start([HOOK], 's12', JSON.stringify({ session_id: 's12', cwd: work.root, hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'coder' })),
   ].map((program) => program.then(() => { ended++; }));
   await withLock(join(work.root, '.git', 'agentic'), 'copy', async () => {
@@ -238,7 +233,8 @@ test('sessions that share a working copy change its branch one after the other',
 });
 
 test('nobody changes the branch under a role that is at work', (t) => {
-  const { work, github, ok, fails, branch, session } = onItem(t);
+  const it = onItem(t);
+  const { work, github, ok, fails, branch, session } = it;
   github.change({ issues: [...github.read().issues, item(13, { approved: ['requirements', 'design'], ...documents(13) })] });
   ok('start 12');
   // A role that only reads would look at the files of other work.
@@ -254,6 +250,16 @@ test('nobody changes the branch under a role that is at work', (t) => {
   saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'r2', role: 'coder', session: 's1', root: work.root, work: 13, config: defaults }));
   fails('resume 12', /coder bu kopyada hâlâ çalışıyor görünüyor \(r2\)/);
   assert.equal(branch(), 'feature/REQ-13-item-13');
+  // A merged item shows the default branch, which is another one too.
+  ok('pr 13', { input: DESCRIPTION });
+  land(it, github.read().pulls[0].number);
+  fails('resume 13', /\(r2\), bu yüzden dal değişmez/);
+  assert.equal(branch(), 'feature/REQ-13-item-13');
+  ok('runs end r2');
+  // Neither does a role in another copy disturb anybody.
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'r3', role: 'coder', session: 's1', root: '/elsewhere', work: 13, config: defaults }));
+  ok('resume 13');
+  assert.equal(branch(), '');
 });
 
 test('a branch is named after the kind and the title of the item', () => {

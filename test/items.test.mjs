@@ -4,7 +4,7 @@ import { wait } from '../scripts/flow.mjs';
 import { afterWaiting } from '../scripts/items.mjs';
 import { readProject } from '../scripts/project.mjs';
 import { readStage, readWork } from '../scripts/work.mjs';
-import { DESCRIPTION, DONE, item, onItem } from './support.mjs';
+import { DESCRIPTION, DONE, item, land, onItem, tested } from './support.mjs';
 
 test('a pull request is opened for review only when everything is there', (t) => {
   const { work, github, texts, ok, fails, recorded } = onItem(t);
@@ -34,7 +34,13 @@ test('a pull request is opened for review only when everything is there', (t) =>
   assert.equal(work.git('rev-parse', 'HEAD'), work.git('rev-parse', `origin/${branch}`));
   assert.match(ok('status 12'), /REVIEWING[^]*Beklenen: GitHub/);
   // Once more changes nothing.
+  const { writes } = github.read();
   ok('pr 12 ready');
+  assert.equal(github.read().writes.length, writes.length);
+  // The gate finds the item by the first line, so a description that lost it gets it back.
+  github.change({ pulls: [{ ...pull, body: 'Özet\n' }] });
+  ok('pr 12');
+  assert.equal(github.read().pulls[0].body, 'Work item: #12\n\nÖzet\n\n');
 });
 
 test('in the cloud a pull request is opened for review through REST', (t) => {
@@ -163,7 +169,8 @@ test('what GitHub missed about a role counts here at once, and the next command 
 });
 
 test('an item is stopped, tried again, given up and finished', (t) => {
-  const { github, ok, fails, recorded } = onItem(t);
+  const it = onItem(t, { settings: { version: 1, release: { enabled: false } } });
+  const { github, ok, fails, recorded } = it;
   ok(['block', '12', 'API', 'anahtarı', 'yok']);
   assert.equal(recorded().state.blocked, 'API anahtarı yok.');
   assert.match(ok('status 12'), /BLOCKED[^]*API anahtarı yok\.[^]*Beklenen: sen/);
@@ -176,10 +183,9 @@ test('an item is stopped, tried again, given up and finished', (t) => {
 
   ok('start 12');
   ok('pr 12', { input: DESCRIPTION });
-  fails('done 12', /birleşmiş bir PR'ı yok/, { input: 'x' });
-  const [pull] = github.read().pulls;
-  github.change({ pulls: [{ ...pull, state: 'closed', merged_at: 'now' }] });
-  assert.match(ok('status 12'), /MERGED[^]*aw done 12/);
+  fails('done 12', /#12 kapatılmadı, aşaması PR_OPEN/, { input: 'x' });
+  tested(it, land(it, 13));
+  assert.match(ok('status 12'), /COMPLETED[^]*Beklenen: orchestrator[^]*aw done 12/);
   fails('done 12', /özet gerekli/);
   ok('done 12', { input: 'E-posta artık değişebiliyor.' });
   const [issue] = github.read().issues;
@@ -230,7 +236,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   ok('start 12');
   const { branch } = recorded().state;
   const sha = work.git('rev-parse', 'HEAD');
-  github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: '' }] });
+  github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: 'Work item: #12\n' }] });
   Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH });
   const place = readProject({ dir: work.root, session: 's1', env: {} });
   const read = async () => readStage(place, await readWork(place, 12));
@@ -240,10 +246,11 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.match(afterWaiting(12, still), /15 dakikadır[^]*@codex review[^]*aw block 12/);
   assert.match(afterWaiting(12, { stage: 'REVIEWING', waitsFor: 'github' }), /^(?!.*@codex).*yarım saattir[^]*aw block 12/);
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
+  assert.match(afterWaiting(12, { stage: 'MERGED', waitsFor: 'github' }), /aw test, sonra aw wait 12/);
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
-  const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: [{ name: 'check', status: 'completed', conclusion: 'success' }] })];
+  const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: ['check', 'security', 'acceptance'].map((name) => ({ name, status: 'completed', conclusion: 'success' })) })];
   const ready = await wait(read, { times: 2, pause: () => (sleeps.shift() ?? (() => {}))() });
   assert.deepEqual([ready.stage, ready.waitsFor, sleeps.length], ['READY_TO_MERGE', 'github', 0]);
 
@@ -257,4 +264,10 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.equal((await wait(read, { pause: () => assert.fail('it waited') })).stage, 'CHANGES_REQUESTED');
   github.change({ threads: [] });
   await assert.rejects(wait(read, { pause: () => github.change({ refuse: [{ on: 'issues/12', status: 404 }] }) }), /bulunamadı/);
+});
+
+test('a project that is not on GitHub is told so', (t) => {
+  const { work, fails } = onItem(t);
+  work.git('remote', 'set-url', 'origin', 'https://gitlab.com/o/r.git');
+  for (const command of ['status', 'status 12', 'release', 'release 1.0.0', 'test']) fails(command, /^[^\n]*origin adresi GitHub'da değil\.\n$/);
 });

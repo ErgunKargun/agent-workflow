@@ -1,0 +1,18 @@
+name: Post-merge report
+description: Writes what failed after a merge into an issue with the label "defect", once for each failure, and fails the job.
+inputs:
+  token:
+    description: Token that may read contents and pull requests and write issues.
+    default: ${{ github.token }}
+  reports:
+    description: Folder with the JUnit reports of the tests.
+    default: reports
+  needs:
+    description: The jobs this one waited for, as toJSON(needs).
+    required: true
+  reported:
+    description: Names of the jobs whose tests are in the reports, separated by commas.
+    default: test
+runs:
+  using: node24
+  main: main.mjs

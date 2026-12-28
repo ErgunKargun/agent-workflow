@@ -56,6 +56,31 @@ export function parse(body) {
   return record;
 }
 
+/** The work item a pull request or another issue names in its text, or null. */
+export const linkOf = (text) => Number(/^Work item: #([1-9]\d*)\s*$/m.exec(text ?? '')?.[1]) || null;
+
+/**
+ * The items whose documentation may follow later, from the open issues that are marked with this debt.
+ * Anybody can open an issue and change its text, so only what the owner of the repository opened counts, as with work items.
+ */
+export const owed = (issues, owner) => issues.filter(({ user, pull_request: pull }) => !pull && user?.login?.toLowerCase() === owner.toLowerCase()).map(({ body }) => linkOf(body));
+
+/** A work item, or null for any other issue. Only what the owner of the repository opened counts. `record` is null when it cannot be read. */
+export function toWork({ number, title, body, html_url: url, state, state_reason: reason, user, pull_request: pull }, owner) {
+  if (pull || user?.login?.toLowerCase() !== owner.toLowerCase() || !body?.includes('<!-- agent-workflow:')) return null;
+  return { number, title, url, open: state === 'open', done: reason === 'completed', record: parse(body) };
+}
+
+/**
+ * The pull request of an item: the merged one, else the open one, else the last that was closed. Undefined while there is none.
+ * A session that may only push to one branch uses it for one item after the other. So the branch may have older ones, and newer ones that came after the merge.
+ * @param pulls every pull request of its branch
+ */
+export function ownPull({ state: { earlier } }, pulls) {
+  const own = pulls.filter(({ number }) => number > (earlier?.pull ?? 0)).sort((a, b) => b.number - a.number);
+  return own.findLast((pull) => pull.merged_at) ?? own.find((pull) => pull.state === 'open') ?? own[0];
+}
+
 /** Which documents have an approval that was given for the text they hold now. */
 export function approvals({ state, requirements, design }) {
   const given = state.approvals;
@@ -63,6 +88,9 @@ export function approvals({ state, requirements, design }) {
   // A design answers certain requirements. When they change, it has to be looked at again.
   return { requirements: first, design: first && design !== null && given.design?.sha256 === fingerprint(design) && given.design.requirements === given.requirements.sha256 };
 }
+
+/** Whether the user has checked the criteria no test covers, in this commit and as the requirements say today. */
+export const confirmed = ({ state: { manual }, requirements }, commit) => Boolean(manual) && requirements !== null && manual.commit === commit && manual.sha256 === fingerprint(requirements);
 
 /** The record with the approval of its present documents. */
 export function approve(record, documents, at) {

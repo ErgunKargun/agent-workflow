@@ -1,0 +1,111 @@
+/** What went wrong after a merge, and the issue that keeps it. Everything here is pure. */
+import { createHash } from 'node:crypto';
+import { criterionOf, judge } from './criteria.mjs';
+import { code, oneLine } from './text.mjs';
+
+/** GitHub takes about 65,000 characters. One broken service can fail thousands of tests at once. */
+const SHOWN = 50;
+const KEPT = 2_000;
+
+/** A test with the headings it stands under. Some programs repeat them, and Node gives every test the class "test". */
+const nameOf = ({ name, suites }) => [...new Set([...suites.filter((suite) => suite !== 'test'), name])].join(' › ');
+
+const failedJob = (job) => `İş: ${job}`;
+const untested = (id) => `${id} için geçen test yok`;
+const damaged = (number) => `#${number} kaydı okunamadı, kriterleri bilinmiyor`;
+/** What a report is remembered by. What is said about a broken one changes with its content. */
+const reportOf = (file) => `Rapor: ${file ?? 'yok'}`;
+
+/** Whether the tests came to their end. If not, what is missing in the reports says nothing. */
+export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] === 'success');
+
+/**
+ * @param jobs the result of every job of the run, by its name
+ * @param reported the jobs whose tests are in the reports
+ * @param tests, problems as readReports returns them
+ * @param criteria those of all items whose merge is part of the commit
+ * @param unreadable the numbers of items whose record is damaged
+ * @returns {{ name: string, key?: string, criterion: string | null, item?: number }[]} `key` is what a failure is remembered by when that is not its name.
+ *   `item` is there when it is not the merge that has to be corrected, but this item that lacks a test
+ */
+export function failuresOf({ jobs, reported, tests, problems, criteria, unreadable = [] }) {
+  const broken = Object.keys(jobs).filter((job) => jobs[job] !== 'success');
+  const failed = tests.filter(({ result }) => result === 'failed');
+  const found = [
+    ...failed.map((test) => ({ name: nameOf(test), criterion: criterionOf(test) })),
+    ...broken.filter((job) => failed.length === 0 || !reported.includes(job)).map((job) => ({ name: failedJob(job), criterion: null })),
+  ];
+  if (ended({ jobs, reported })) {
+    const lacking = judge(criteria, tests, 'post-merge').filter(({ result }) => ['missing', 'skipped'].includes(result));
+    found.push(...problems.map(({ file, text }) => ({ name: text, key: reportOf(file), criterion: null })), ...lacking.map(({ id }) => ({ name: untested(id), criterion: id, item: Number(id.split('-')[1]) })));
+  }
+  found.push(...unreadable.map((number) => ({ name: damaged(number), criterion: null })));
+  return [...new Map(found.map((failure) => [failure.name, failure])).values()];
+}
+
+/**
+ * What a run has seen in order, in the words a failure is remembered by. A test that was skipped, renamed or taken out is not among it.
+ * @param files the reports that were read to their end
+ * @param readable the numbers of items whose record can be read
+ */
+export function provenBy({ jobs, tests, files, criteria, readable }) {
+  return new Set([
+    ...[...Map.groupBy(tests, nameOf)].filter(([, same]) => same.every(({ result }) => result === 'passed')).map(([name]) => name),
+    ...Object.keys(jobs).filter((job) => jobs[job] === 'success').map(failedJob),
+    ...judge(criteria, tests, 'post-merge').filter(({ result }) => result === 'passed').map(({ id }) => untested(id)),
+    ...(files.length ? [null, ...files] : []).map(reportOf), ...readable.map(damaged),
+  ]);
+}
+
+const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+const keyOf = ({ name, key = name }) => hash(key);
+
+/** The failures an issue is about, or null when it does not say. */
+function keptIn(body) {
+  try {
+    const { failures, more = false } = JSON.parse(/<!-- agent-workflow-defect:v1 (\{.*\}) -->/.exec(body ?? '')[1]);
+    return failures.length ? { failures: new Set(failures), more } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compares the failures of a run with what is on record.
+ * @param issues the open ones about defects
+ * @param proven what provenBy returned
+ * @returns {{ fresh: object[], known: number[], gone: number[], unproven: number[] }} the failures that are in no issue, the issues that hold one of the others,
+ *   those whose failures were all seen in order, and those where that is not known
+ */
+export function compare(failures, issues, proven) {
+  const records = issues.map(({ number, body }) => ({ number, kept: keptIn(body) })).filter(({ kept }) => kept);
+  const holds = ({ kept }, failure) => kept.more || kept.failures.has(keyOf(failure));
+  const good = new Set([...proven].map(hash));
+  const stateOf = (record) => (failures.some((failure) => holds(record, failure)) ? 'known' : !record.kept.more && [...record.kept.failures].every((key) => good.has(key)) ? 'gone' : 'unproven');
+  const [known, gone, unproven] = ['known', 'gone', 'unproven'].map((state) => records.filter((record) => stateOf(record) === state).map(({ number }) => number));
+  return { fresh: failures.filter((failure) => !records.some((record) => holds(record, failure))), known, gone, unproven };
+}
+
+/**
+ * The issue for failures nobody has on record. It names tests, never what they printed, because that may hold a secret.
+ * @param criteria the known ones, to say what was expected
+ */
+export function report(failures, { item, pull, commit, run, criteria = [] }) {
+  const about = ({ criterion }) => {
+    const { requirements, text } = criteria.find(({ id }) => id === criterion) ?? {};
+    return criterion ? ` (${criterion}${text ? `, ${requirements.join(', ')}: ${oneLine(text)}` : ''})` : '';
+  };
+  const rest = failures.length - SHOWN;
+  const kept = { failures: failures.slice(0, KEPT).map(keyOf), ...(failures.length > KEPT && { more: true }) };
+  return {
+    title: `Birleştirme sonrası hata: ${oneLine(failures[0].name, 180)}${failures.length > 1 ? ` ve ${failures.length - 1} hata daha` : ''}`,
+    body: [
+      ...(item ? [`Work item: #${item}`, ''] : []),
+      'Birleştirmeden sonra çalışan denetimler geçmedi.', '',
+      ...(pull ? [`- PR: #${pull}`] : []), `- Commit: ${commit}`, `- Çalışma: ${run}`, '',
+      'Geçmeyenler:', '', ...failures.slice(0, SHOWN).map((failure) => `- ${code(failure.name)}${about(failure)}`), ...(rest > 0 ? [`- ve ${rest} hata daha`] : []), '',
+      `Yeniden üretmek için \`git switch --detach ${commit}\` ile bu commit'e geç ve aynı testi çalıştır. Hata iletisi çalışmanın günlüğündedir.`, '',
+      `<!-- agent-workflow-defect:v1 ${JSON.stringify(kept)} -->`, '',
+    ].join('\n'),
+  };
+}

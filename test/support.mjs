@@ -1,7 +1,9 @@
 /** What several tests need: throwaway projects and stand-ins for the programs the workflow calls. */
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -15,6 +17,12 @@ export const CONFIG = '.agentic/config.json';
 
 /** On the Windows machines of GitHub the usual place is on a slow disk. */
 const PLACE = (process.platform === 'win32' && process.env.RUNNER_TEMP) || tmpdir();
+
+// The Git on the path of Windows only starts the real one. Taking that one saves a program with every call.
+if (process.platform === 'win32') {
+  const programs = join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', 'bin');
+  process.env.PATH = `${programs}${delimiter}${process.env.PATH}`;
+}
 
 /** A folder that is gone after the test. The space in its name is there on purpose. */
 export function folder(t) {
@@ -41,7 +49,7 @@ export function alive(pid) {
 }
 
 export function workcopy(root) {
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
   return { root, git, put, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
 }
@@ -87,6 +95,24 @@ export function hub({ folder: home, origin }) {
   const change = (values) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify({ ...(existsSync(file) && read()), ...values })); };
   change({ repository: 'o/r', login: 'o', private: false, origin: origin.root, issues: [], pulls: [], writes: [] });
   return { file, read, change };
+}
+
+/** Merges the branch of a pull request the way the gate does, as one commit on the default branch. Returns that commit. */
+export function land({ origin, github }, number) {
+  const { pulls } = github.read();
+  const pull = pulls.find((p) => p.number === number);
+  origin.git('merge', '--quiet', '--squash', pull.head);
+  origin.git('commit', '--quiet', '--allow-empty', '-m', pull.title);
+  const commit = origin.git('rev-parse', 'HEAD');
+  Object.assign(pull, { state: 'closed', draft: false, sha: origin.git('rev-parse', pull.head), merged_at: new Date().toISOString(), merge_commit_sha: commit });
+  github.change({ pulls });
+  return commit;
+}
+
+/** Adds a run of the tests after a merge. */
+export function tested({ github }, commit, { status = 'completed', conclusion = 'success', ...run } = {}) {
+  const runs = github.read().workflows?.['post-merge.yml'] ?? [];
+  github.change({ workflows: { ...github.read().workflows, 'post-merge.yml': [{ id: 700 + runs.length, status, conclusion, head_branch: 'master', head_sha: commit, created_at: new Date().toISOString(), ...run }, ...runs] } });
 }
 
 /**
@@ -185,4 +211,47 @@ export function onItem(t, { settings, ...issue } = {}) {
     ok: (args, options) => { const { status, text } = it.aw(args, options); assert.equal(status, 0, `${args}: ${text}`); return text; },
     fails: (args, expected, options) => { const { status, text } = it.aw(args, options); assert.equal(status, 1, `${args}: ${text}`); assert.match(text, expected); },
   };
+}
+
+/**
+ * Runs an action of this repository against a small stand-in for the GitHub API of the repository me/app.
+ * @param script its path from the root of this repository
+ * @param answer gets { method, path, query, body } and returns the answer: a text, an object, or undefined for "not found". Lists are cut into pages here, as on GitHub of 30 when no number is asked for.
+ * @param refuse requests that fail: { on, status, times }, where `on` is the method with the path. Without a status the connection breaks.
+ * @returns what it printed, its exit code, and what it wrote as [method, path, body]
+ */
+export async function runAction(script, { answer, inputs = {}, env = {}, refuse = [], cwd } = {}) {
+  const writes = [];
+  const server = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+    const query = Object.fromEntries(searchParams);
+    const path = decodeURIComponent(pathname).replace('/repos/me/app', '');
+    const body = text ? JSON.parse(text) : null;
+    if (request.method !== 'GET' && path !== '/graphql') writes.push([request.method, path, body]);
+    const refusal = refuse.find(({ on, times = Infinity }) => times > 0 && on === `${request.method} ${path}`);
+    if (refusal) {
+      refusal.times = (refusal.times ?? Infinity) - 1;
+      return refusal.status ? response.writeHead(refusal.status).end('{}') : request.socket.destroy();
+    }
+    const found = answer({ method: request.method, path, query, body });
+    const { page: at = 1, per_page: size = 30 } = query;
+    const page = (value) => (Array.isArray(value) ? value.slice((at - 1) * size, at * size) : value);
+    const cut = Array.isArray(found) ? page(found) : found && typeof found === 'object' ? Object.fromEntries(Object.entries(found).map(([key, value]) => [key, page(value)])) : found;
+    return response.writeHead(found === undefined ? 404 : 200).end(typeof cut === 'string' ? cut : JSON.stringify(cut ?? {}));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const child = spawn(process.execPath, [fileURLToPath(new URL(`../${script}`, import.meta.url))], {
+    cwd,
+    env: {
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GITHUB_REPOSITORY: 'me/app', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_SERVER_URL: 'https://github.com', INPUT_TOKEN: 'test',
+      ...Object.fromEntries(Object.entries(inputs).map(([name, value]) => [`INPUT_${name.toUpperCase()}`, value])), ...env,
+    },
+  });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+  const [code] = await once(child, 'close');
+  server.close();
+  return { code, writes, output };
 }

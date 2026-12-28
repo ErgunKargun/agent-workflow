@@ -29,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A project with .agentic/config.json names the required checks there.
       - uses: ErgunKargun/agent-workflow@v1
         with:
           required-check: check
-          after-merge: ci.yml
+          after-merge: post-merge.yml

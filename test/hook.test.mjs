@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readSession, saveSession } from '../scripts/project.mjs';
@@ -146,8 +146,8 @@ test('a path is judged by the file it reaches', (t) => {
   // The main session may use the usual places outside of the project, a role only those for drafts.
   const home = join(dirname(folder), '..', 'elsewhere', 'x.md');
   allows(null, home);
-  refuses('coder', join(process.cwd(), 'x.md'));
-  allows('coder', join(process.cwd(), 'drafts', 'x.md'), { scratchpad_dir: join(process.cwd(), 'drafts') });
+  refuses('coder', resolve('/x.md'));
+  allows('coder', resolve('/drafts/x.md'), { scratchpad_dir: resolve('/drafts') });
   refuses(null, at('src', 'a.js'));
   allows(null, at('.agentic', 'work', '12', 'design.md'));
   // An agent nobody registered, such as one a skill starts, only reads.
@@ -167,18 +167,27 @@ test('in a worktree the files there are judged, with the settings of the project
 });
 
 test('a session starts with the open work items', (t) => {
-  const { hook, github } = hooked(t);
-  github.change({ issues: [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...Array.from({ length: 11 }, (_, i) => item(20 + i, { title: 'x'.repeat(250) }))] });
+  const { hook, github } = hooked(t, { version: 1, agents: { refactor: { enabled: true, mode: 'scheduled', schedule: 'monthly' } } });
+  const many = (from, make) => Array.from({ length: 11 }, (_, i) => make(from + i, { title: 'x'.repeat(250) }));
+  const items = [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...many(1020, item)];
+  github.change({ issues: items });
   const text = contextOf(hook('SessionStart', { source: 'startup' }));
-  assert.match(text, /Depo herkese açık[^]*Açık işler[^]*#12 E-posta değişsin[^]*ve 2 iş daha/);
-  assert.doesNotMatch(text, /#13|Bu oturumun işi/);
-  assert.ok(text.length < 10_000);
+  assert.match(text, /Depo herkese açık[^]*Açık işler[^]*#12 E-posta değişsin[^]*ve 7 tane daha/);
+  assert.doesNotMatch(text, /#13|Bu oturumun işi|Sürümü durduran/);
+  // Claude Code cuts off what is longer.
+  github.change({ issues: [...items, ...many(2020, (number, more) => ({ number, state: 'open', user: { login: 'o' }, body: 'Work item: #1020', labels: [{ name: 'defect' }], ...more }))] });
+  const full = contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' }));
+  assert.match(full, /Sürümü durduran[^]*#2020 x[^]*ve 6 tane daha/);
+  assert.ok(full.length < 9_800, `${full.length} characters`);
   const { calls } = github.read();
   // After a summary the session goes on with what it knows.
   assert.match(contextOf(hook('SessionStart', { source: 'compact' })), /Bu oturumun işi: #12/);
   assert.equal(github.read().calls, calls);
-  github.change({ issues: [], private: true });
-  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Depo özel\.[^]*Açık iş yok/);
+  const record = (number, label) => ({ number, title: `Kayıt ${number}`, state: 'open', user: { login: 'github-actions[bot]' }, body: 'Work item: #12', labels: [{ name: label }] });
+  github.change({ issues: [record(40, 'defect'), record(41, 'docs-debt'), record(42, 'bug')], private: true });
+  const quiet = contextOf(hook('SessionStart', { source: 'resume' }));
+  assert.match(quiet, /Depo özel\.[^]*Açık iş yok[^]*Sürümü durduran açık kayıtlar[^]*#40 Kayıt 40[^]*#41 Kayıt 41/);
+  assert.doesNotMatch(quiet, /#42/);
   github.change({ refuse: [{ on: 'GET', status: 401 }] });
   assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /okunamadı.*HTTP 401/);
 });

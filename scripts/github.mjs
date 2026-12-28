@@ -10,6 +10,13 @@ export function repositoryOf(root) {
   return /^(?:[\w+]+:\/\/)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?:-[\w-]+)?(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address)?.[1] ?? null;
 }
 
+/** Where a project lives on GitHub, and how long a request for it may take. */
+export function placeOf({ root, within }) {
+  const repository = repositoryOf(root);
+  if (!repository) throw new Error('İş kaydı GitHub\'da durur, ama bu projenin origin adresi GitHub\'da değil.');
+  return { path: `repos/${repository}`, repository, owner: repository.split('/')[0], options: { within } };
+}
+
 const json = (text) => (text.trim() ? JSON.parse(text) : null);
 /** What `gh api --include` prints: the code, the headers, an empty line and the answer. */
 function withHead(text) {
@@ -73,6 +80,21 @@ export async function withClaim(issue, owner, { within = 60_000 } = {}, action) 
     if (date - Date.parse(since) > LEFT) await give(id);
     else if (Date.now() + 500 > end) throw Object.assign(new Error(`#${issue.split('/').at(-1)} kaydını şu anda başka bir kopya değiştiriyor. Bir dakika sonra yeniden dene`), { passing: true });
   }
+}
+
+/** Turns the answer that something does not exist into null. */
+export const unlessMissing = (request) => request.catch((error) => { if (error.status === 404) return null; throw error; });
+
+/** The repository of a project, for code that also runs in a workflow. There `hub` in actions/hub.mjs takes its place. Throws at once when the project is not on GitHub, so it is made before any request. */
+export function hubOf(project) {
+  const { path, owner, options } = placeOf(project);
+  return { owner, get: (way, query) => api('GET', `${path}${way}`, query, options), all: (way, query, pick) => all(`${path}${way}`, query, { ...(pick && { pick }), ...options }) };
+}
+
+/** The text of a file in a commit or a branch, or null when it is not there. */
+export async function fileOn(hub, path, ref) {
+  const found = await unlessMissing(hub.get(`/contents/${path}`, { ref }));
+  return found && Buffer.from(found.content, 'base64').toString('utf8');
 }
 
 /** Waits for several requests. Other than Promise.all it lets all of them end before it reports the first failure. */

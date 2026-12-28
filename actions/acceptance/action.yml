@@ -1,0 +1,18 @@
+name: Acceptance criteria
+description: Compares the acceptance criteria of the approved work item with the tests that ran, and writes verification.json.
+inputs:
+  token:
+    description: Token that may read contents, issues and pull requests.
+    default: ${{ github.token }}
+  reports:
+    description: Folder with the JUnit reports of the tests.
+    default: reports
+  needs:
+    description: The jobs this one waited for, as toJSON(needs). Their results are written down as well.
+    default: '{}'
+outputs:
+  result:
+    description: passed, failed or not-applicable
+runs:
+  using: node24
+  main: main.mjs

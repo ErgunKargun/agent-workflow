@@ -3,12 +3,14 @@ import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listRecords } from './after.mjs';
 import { instructions, overview } from './agents.mjs';
 import { ANSWERS, answers } from './answers.mjs';
-import { readStart, showCard, takeAnswer } from './approval.mjs';
+import { readStart } from './approval.mjs';
+import { showCard, takeAnswer } from './cards.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
-import { together } from './github.mjs';
+import { hubOf, together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { changeSession, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { quit } from './run.mjs';
@@ -91,11 +93,14 @@ function review(project, run, open = []) {
 async function onGitHub(project) {
   const quick = { ...project, within: 8_000 };
   try {
-    const [open, items] = await together([isPublic(quick), listWork(quick)]);
-    const first = items.slice(0, 10).map(({ number, title }) => `  - #${number} ${title.slice(0, 100)}`);
+    const hub = hubOf(quick);
+    const [open, items, records] = await together([isPublic(quick), listWork(quick), listRecords(hub)]);
+    // Claude Code takes at most 10,000 characters from a hook, and most of them belong to the instructions.
+    const list = (entries) => [...entries.slice(0, 5).map(({ number, title }) => `  - #${number} ${title.slice(0, 80)}`), ...(entries.length > 5 ? [`  - ve ${entries.length - 5} tane daha`] : [])];
     return [
       `- Depo ${open ? 'herkese açık, iş kayıtlarını ve belgeleri herkes okuyabilir' : 'özel'}.`,
-      ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...first, ...(items.length > 10 ? [`  - ve ${items.length - 10} iş daha`] : [])] : ['- Açık iş yok.']),
+      ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...list(items)] : ['- Açık iş yok.']),
+      ...(records.length ? ['- Sürümü durduran açık kayıtlar (`aw status` hangi işin beklediğini söyler):', ...list(records)] : []),
     ];
   } catch (error) {
     return [`- Açık işler okunamadı: ${error.message}`];
