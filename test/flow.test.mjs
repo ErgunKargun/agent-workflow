@@ -130,6 +130,27 @@ test('start does not mix an item with other work', (t) => {
   fails('start 12 feature/other', /dalı claude\/quiet-fox/);
 });
 
+test('a step stops when another copy has changed the item since it was read', (t) => {
+  const { origin, work, texts, github, ok, fails, branch, recorded } = onItem(t);
+  const approved = { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts };
+  const meanwhile = (issue) => github.change({ meanwhile: { on: 'GET repos/o/r/issues/12', issues: [item(12, { ...approved, ...issue })] } });
+  // Two copies open a branch at the same time. The first one keeps the item, and the second one leaves nothing behind.
+  for (const issue of [{ record: { branch: 'feature/first' } }, { record: { blocked: 'Dur.' } }, { requirements: `${texts.requirements}\nyeni` }]) {
+    const before = github.read().writes.length;
+    github.change({ issues: [item(12, approved)] });
+    meanwhile(issue);
+    fails('start 12 feature/second', /#12 .*başka bir kopyada değişti.*aw resume 12/);
+    assert.equal(recorded().state.branch, issue.record?.branch ?? null);
+    assert.deepEqual([github.read().writes.length, github.read().reactions, branch()], [before, [], 'master']);
+    for (const { git } of [origin, work]) assert.equal(git('branch', '--list', 'feature/*'), '');
+  }
+  // What a role is doing elsewhere changes nothing about the item.
+  github.change({ issues: [item(12, approved)] });
+  meanwhile({ record: { runs: [{ id: 'x', role: 'analyst', startedAt: 1, minutes: 1 }] } });
+  ok('start 12 feature/second');
+  assert.deepEqual([recorded().state.branch, recorded().state.runs.length], ['feature/second', 1]);
+});
+
 test('a branch is named after the kind and the title of the item', () => {
   const name = (type, title) => branchName({ number: 12, title, record: { state: { type } } });
   assert.equal(name('feature', 'Çok ğüşıöç İşlem!'), 'feature/REQ-12-cok-gusioc-islem');

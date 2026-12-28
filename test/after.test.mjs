@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { parse, render } from '../scripts/record.mjs';
 import { DESCRIPTION, documents, DONE, item, land, onItem, tested } from './support.mjs';
 
 const settings = { version: 1, release: { enabled: false } };
@@ -17,6 +18,12 @@ function merged(t, { env, ...options } = {}) {
 }
 const issue = (number, label, more = {}) => ({ number, title: `Kayıt ${number}`, state: 'open', user: { login: 'github-actions[bot]' }, body: 'Work item: #12\n\nx', labels: [{ name: label }], ...more });
 const add = ({ github }, ...issues) => github.change({ issues: [...github.read().issues, ...issues] });
+/** Item 12 as another copy writes it; any other issue stays as it is. */
+function rewritten(one, state) {
+  if (one.number !== 12) return one;
+  const record = parse(one.body);
+  return { ...one, body: render({ ...record, state: { ...record.state, ...state } }) };
+}
 
 test('the stage follows the tests after the merge', (t) => {
   const it = merged(t);
@@ -59,6 +66,12 @@ test('an item with an open step cannot be closed', (t) => {
   add(it, issue(16, 'docs-debt'), issue(17, 'defect', { body: 'Work item: #99' }));
   refused(/aşaması DOCUMENTING.*#16/);
   github.change({ issues: github.read().issues.filter(({ number }) => number !== 16) });
+  // Another copy finds something while this one closes the item.
+  const { issues } = github.read();
+  github.change({ meanwhile: { on: 'GET repos/o/r/issues/12', issues: issues.map((one) => rewritten(one, { blocked: 'Dur.' })) } });
+  fails('done 12', /#12 .*başka bir kopyada değişti/, { input: 'Bitti.' });
+  assert.equal(github.read().issues.find(({ number }) => number === 12).state, 'open');
+  github.change({ issues });
   ok('done 12', { input: 'Bitti.' });
   assert.equal(github.read().issues.find(({ number }) => number === 12).state, 'closed');
 });
@@ -228,6 +241,19 @@ test('a session with one branch uses it again after the merge', (t) => {
   ok('pr 12', { input: DESCRIPTION });
   assert.equal(github.read().pulls.length, 2);
   assert.match(ok('cancel 12'), /PR #\d+ kapatıldı/);
+});
+
+test('two copies do not correct an item on two branches', (t) => {
+  const it = merged(t, { record: { runs: roles('coder', 'tester') } });
+  const { github, origin, commit, fails, recorded } = it;
+  tested(it, commit, { conclusion: 'failure' });
+  add(it, issue(15, 'defect'), issue(17, 'defect'));
+  // The other copy begins with #15 while this one looks at #17.
+  const issues = github.read().issues.map((one) => rewritten(one, { branch: 'fix/15-x', fixes: { number: 15, label: 'defect', since: 1, pull: 13 } }));
+  github.change({ meanwhile: { on: 'GET repos/o/r/issues/12', issues } });
+  fails('fix 12 17', /#12 .*başka bir kopyada değişti/);
+  assert.deepEqual([recorded().state.branch, recorded().state.fixes.number], ['fix/15-x', 15]);
+  assert.equal(origin.git('branch', '--list', 'fix/*'), '');
 });
 
 test('status names the records that no open item will put right', (t) => {

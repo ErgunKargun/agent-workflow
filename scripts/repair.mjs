@@ -1,6 +1,6 @@
 /** What can be done about a work item after its merge, when something turned out to be wrong or missing. */
 import { runsOf, TESTS } from './after.mjs';
-import { approvedWork, openWork, slug, start } from './flow.mjs';
+import { approvedWork, openWork, slug, startOn } from './flow.mjs';
 import { all, api, hubOf, placeOf, unlessMissing } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { linkOf } from './record.mjs';
@@ -16,14 +16,14 @@ export async function fix(project, number, issue, wanted) {
   const { branch, fixes } = work.record.state;
   const pull = await pullOf(project, work);
   // An interrupted try left the branch in the record.
-  if (fixes?.number === issue && pull?.state !== 'merged') return start(project, number, wanted);
+  if (fixes?.number === issue && pull?.state !== 'merged') return startOn(project, work, wanted);
   if (pull?.state !== 'merged') throw new Error(`#${number} işinin PR'ı henüz birleşmedi. Hatayı ${branch ? `${branch} dalında` : 'o dalda'} düzelt.`);
   const { path, options } = placeOf(project);
   const found = await unlessMissing(api('GET', `${path}/issues/${issue}`, {}, options));
   const label = [DEFECT, DEBT].map(({ name }) => name).find((name) => found?.labels.some((other) => other.name === name));
   if (!label || found.state !== 'open' || linkOf(found.body) !== number) throw new Error(`#${issue}, #${number} işine ait açık bir hata veya doküman kaydı değil.`);
   const name = slug(work.title);
-  return start(project, number, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number });
+  return startOn(project, work, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number });
 }
 
 /**

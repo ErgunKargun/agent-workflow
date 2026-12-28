@@ -10,7 +10,7 @@ import { DEBT, DEFECT } from './labels.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
 import { readRun } from './runs.mjs';
-import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns } from './work.mjs';
+import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
@@ -116,25 +116,26 @@ export async function approvedWork(project, number) {
  * Gives an item its branch and writes that down.
  * @returns what is new in the record. `earlier` says how far an earlier use of the branch went: its last pull request and its last commit
  */
-async function assign(project, { number }, { name, isUsed, tip }, fixes) {
+async function assign(project, work, { name, isUsed, tip }, fixes) {
+  const { number } = work;
   const pulls = await pullsOf(project, name);
   // A session that may only push to one branch uses it again. Then nothing may be on it that is not merged. A merge that squashes leaves no trace of that in Git.
   if (isUsed && !pulls.some((pull) => pull.merged_at && pull.head.sha === tip)) throw new Error(`${name} dalı zaten var ve birleşmemiş commit'ler içeriyor. Başka bir ad ver: aw ${fixes ? `fix ${number} ${fixes.number}` : `start ${number}`} <dal>`);
   const given = { branch: name, earlier: pulls.length ? { pull: Math.max(...pulls.map((pull) => pull.number)), head: tip } : undefined, ...(fixes && { fixes }) };
-  await changeWork(project, number, (record) => ({ ...record, state: { ...record.state, ...given } }));
+  await changeWork(project, number, (now) => ({ ...unchanged(work, now), state: { ...now.state, ...given } }));
   return given;
 }
 
 /**
  * Opens the branch of an approved item and commits the approved documents there. Called again, it brings changed documents to the branch.
+ * @param work the item as the caller has seen it
  * @param wanted a name for the branch, for sessions that may only push to a certain one
  * @param fixes for an item that is merged and gets another branch: the issue it is about, see `fix` in repair.mjs
  * @returns the name of the branch
  */
-export async function start(project, number, wanted, fixes) {
+export async function startOn(project, work, wanted, fixes) {
   const { root } = project;
-  const work = await approvedWork(project, number);
-  const before = work.record.state;
+  const { number, record: { state: before } } = work;
   const known = fixes ? null : before.branch;
   if (known && wanted && wanted !== known) throw new Error(`#${number} işinin dalı ${known}. Bir işin tek dalı olur.`);
   const changed = openChanges(root);
@@ -153,6 +154,8 @@ export async function start(project, number, wanted, fixes) {
   await push(root, branch.name);
   return branch.name;
 }
+
+export const start = async (project, number, wanted) => startOn(project, await approvedWork(project, number), wanted);
 
 /**
  * Takes an item over into this session: its branch and its documents.
@@ -261,7 +264,7 @@ export async function finish(project, number, summary) {
   const { stage, why, next } = await readStage(project, work);
   if (stage !== 'COMPLETED') throw new Error(`#${number} kapatılmadı, aşaması ${stage}. ${why}${next ? ` Sıradaki adım: ${next}` : ''}\nVazgeçilen iş için: aw cancel ${number}`);
   if (!summary) throw new Error('Kısa bir özet gerekli. Onu standart girdiden ver.');
-  await changeWork(project, number, (now) => ({ ...now, summary }), { state: 'closed', state_reason: 'completed' });
+  await changeWork(project, number, (now) => ({ ...unchanged(work, now), summary }), { state: 'closed', state_reason: 'completed' });
 }
 
 /** Gives an item up. Its branch stays, so nothing is lost. */
