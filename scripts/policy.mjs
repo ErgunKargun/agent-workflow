@@ -262,18 +262,32 @@ function graphqlProblem(queries) {
   return called.length === 0 || called.some((name) => !MUTATIONS.has(name)) ? 'Bu GitHub değişikliği izinli değil.' : null;
 }
 
+/** A work item with its approvals is an issue. So a new one is opened only with a text that can be read from the command. */
+const UNSEEN = 'Yeni Issue\'nun başlığı ve metni komutta açık yazılmalı (--title, --body); dosyadan, girdiden veya değişkenden gelemez. Yeni iş için: aw new <başlık>';
+/** Options for a new issue, each with a value. Another one could bring a text from somewhere else. */
+const NEW_ISSUE = ['-t', '--title', '-b', '--body', '-l', '--label', '-a', '--assignee', '-m', '--milestone', '-p', '--project', '-R', '--repo'];
+
+function newIssueProblem(args) {
+  const { rest, flags } = split(args, NEW_ISSUE);
+  return rest.length > 2 || flags.some(([name, value]) => !NEW_ISSUE.includes(name) || value.includes('$')) ? UNSEEN : null;
+}
+
 /** What a call of `gh api` asks for: its method, its path and its fields. */
 function apiCall(args) {
   const { rest, has, values } = split(args, API_FLAGS);
   const fields = values('-f', '--raw-field', '-F', '--field');
   const method = (values('-X', '--method').at(-1) ?? (fields.length || has('--input') ? 'POST' : 'GET')).toUpperCase();
-  return { method, path: (rest[1] ?? '').replace(/^\//, '').replace(/\?.*$/, ''), fields, has };
+  return { method, path: (rest[1] ?? '').replace(/^\//, '').replace(/[?#].*$/, ''), fields, rest, has, values };
 }
 
 function ghApiProblem(args) {
-  const { method, path, fields, has } = apiCall(args);
+  const { method, path, fields, rest, has, values } = apiCall(args);
   if (path === 'graphql') return graphqlProblem(has('--input') ? [] : fields.flatMap((v) => (v.startsWith('query=') ? [v.slice(6)] : [])));
-  return ['GET', 'HEAD'].includes(method) || API_WRITES.some((rule) => rule.test(`${method} ${path}`)) ? null : `Bu GitHub değişikliği izinli değil: ${method} ${path || '?'}`;
+  if (['GET', 'HEAD'].includes(method)) return null;
+  if (!API_WRITES.some((rule) => rule.test(`${method} ${path}`))) return `Bu GitHub değişikliği izinli değil: ${method} ${path || '?'}`;
+  // With -F gh reads a value that starts with "@" from a file.
+  const hidden = has('--input') || values('-F', '--field').some((field) => /^[^=]*=@/.test(field)) || fields.some((field) => field.includes('$'));
+  return path.endsWith('/issues') && (rest.length > 2 || hidden) ? UNSEEN : null;
 }
 
 /** What `gh` may do in each of its areas; null leaves it open. An area that is missing here is closed, as are the user's own short names. */
@@ -282,12 +296,24 @@ const GH = {
   auth: ['status'], config: ['get', 'list'], run: ['list', 'view', 'watch', 'download', 'rerun', 'cancel'], ruleset: ['list', 'view', 'check'], cache: ['list'], label: ['list'], pr: null, issue: null, search: null, status: null, browse: null, help: null, version: null,
 };
 
+/** The first words of a gh command, as far as nothing but the repository stands in front of them. */
+function leadingWords(args) {
+  let end = 0;
+  while (end < args.length && (!args[end].startsWith('-') || /^(-R|--repo(=|$))/.test(args[end]))) end += ['-R', '--repo'].includes(args[end]) ? 2 : 1;
+  return split(args.slice(0, end), ['-R', '--repo']).rest;
+}
+
 function ghProblem(args) {
   const { rest, has } = split(args, ['-R', '--repo', '-b', '--body', '-F', '--body-file']);
   const [area, verb] = rest;
-  if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && has('-b', '--body', '-F', '--body-file'))) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
+  const leading = leadingWords(args);
+  // The text of an issue is looked for in every word, because the value of another option can look like an option too.
+  if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && args.some((arg) => /^(--body|-[bF])/.test(arg)))) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
+  // gh also takes an option in front of the command it belongs to, as in `gh pr --subject x merge`. Then nobody can tell which word is the command.
+  if (area !== leading[0] || (!['api', 'browse', 'status'].includes(area) && verb !== leading[1])) return 'Hangi gh komutunun çalışacağı kesin değil. Seçenekleri komutun adından sonra yaz.';
   if (area === 'api') return ghApiProblem(args);
   if ([area, verb].some((word) => /[$`]/.test(word ?? ''))) return 'Hangi gh komutunun çalışacağı kesin değil. Adını açık yaz.';
+  if (area === 'issue' && ['create', 'new'].includes(verb)) return newIssueProblem(args);
   if (area === 'pr' && verb === 'merge') return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
   if (area === 'pr' && verb === 'review' && has('--approve', '-a')) return 'Ajan bir PR\'ı onaylayamaz.';
   if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Etiketleri yalnızca kullanıcı kaldırır.';
@@ -358,7 +384,8 @@ function problem(argv, context) {
     if (made && context.role !== 'orchestrator') return deny('Yeni depoyu yalnızca orchestrator, kullanıcıya sorarak açar.');
     if (made?.unclear) return deny('Yeni deponun adı ve görünürlüğü komutta açık yazılmalı ve depo boş açılmalı: gh repo create <ad> --private --add-readme');
     if (made) return ask(`${made.name} adıyla ${made.isPublic ? 'HERKESE AÇIK' : 'özel'} bir GitHub deposu açılsın mı?`);
-    return args[0] === 'issue' && args[1] === 'close' ? ask(`Issue kapatılsın mı? ${args.slice(2).join(' ')}`) : null;
+    const [area, verb] = leadingWords(args);
+    return area === 'issue' && verb === 'close' ? ask(`Issue kapatılsın mı? gh ${args.join(' ')}`) : null;
   }
   if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
   if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Mintlify aracının yalnızca denetleyen ve önizleyen komutları serbest. Hesabı ve yayını kullanıcı yönetir.');
