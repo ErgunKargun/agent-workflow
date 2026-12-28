@@ -117,7 +117,7 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 - Cevap "Onayla" ise ve metin hâlâ aynıysa kanca onayı yazar. Başka her cevap değişiklik isteğidir.
 - Onay isteyen rol için: oturumda seçili iş, geçerli onay, çalışma kopyasında onaylanan metnin aynısı, `designer` dışındakiler için kayıttaki dal, dolmamış deneme sınırı.
 - Küçük işte coder kabul testlerini de yazabilir.
-- Kaydı `aw` dışında değiştirmek (`gh issue edit --body`, bağlantı araçları) ve kancayı elle çalıştırmak reddedilir. Issue kapatmak, deneme sınırını sıfırlamak, işi iptal etmek ve başka oturumun işini devralmak sana sorulur.
+- Kaydı `aw` dışında değiştirmek (`gh issue edit --body`, bağlantı araçları), metni komutta görünmeyen bir Issue açmak ve kancayı elle çalıştırmak reddedilir. Issue kapatmak, deneme sınırını sıfırlamak, işi iptal etmek ve başka oturumun işini devralmak sana sorulur.
 
 - [x] Testler: `the card shows what aw prepared, whatever the main session wrote`, `an answer counts only for the text it was given to`, `a card that only looks like one is refused, other questions pass`, `a role starts only on the approved text and the branch of the work item`, `a role that keeps failing is not started again`, `a role that goes on after its end is checked like one that starts`.
 - [x] Yazılır, testler geçer. Gerçek oturumda ucuz bir modelle: onay, değişiklik isteği, kapatılan kart. Commit edilir.
