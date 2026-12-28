@@ -25,7 +25,7 @@ Durum tarihi: 27 Aralık 2026. Sistemin parçaları denendi, ama **hiçbir iş g
 | 7 | Bozulan test kayıt açar | Test: rapordan tekrarlama adımlı kayıt açıldı, ikinci çalışma yenisini açmadı | Actions'ta gerçek çalışma |
 | 8 | Koşullar tamamsa PR birleşir | Gerçek proje: temiz incelemeden sonra kapı birleştirdi. Sonradan eklenen koşullar test | Yeni kapıyla birleşen PR |
 | 9 | Etkilenen doküman güncellenir | Gerçek araç (`mint`): bozuk sayfa ve kırık bağlantı commit edilmedi, düzelince edildi ve iş ilerledi | documentation rolünün Codex ile çalışması |
-| 10 | Sürüm portföyde görünür | Gerçek araç: sitenin kopyasında kendi derlemesi ve testleri geçti, PR ancak ondan sonra hazırlandı | Gerçek sitede PR; açmadan önce sana sorulur |
+| 10 | Sürüm portföyde görünür | Gerçek araç: sitenin kopyasında kendi derlemesi ve testleri geçti, PR hazırlandı. Artık bu denetimleri coder ve sitenin GitHub'daki iş akışı çalıştırır, gönderen komut kopyada hiçbir şey çalıştırmaz | Gerçek sitede PR; açmadan önce sana sorulur |
 | 11 | Kapalı refactor çalışmaz | Gerçek araç: hesapta görev yok; elle ve zamanlanmış başlatma reddedildi | — |
 | 12 | Açık refactor'ün zamanlaması kurulur | Gerçek araç: hesabında görev kuruldu, okundu, duraklatıldı ve silindi | Görevin kendiliğinden bir kez çalışması |
 | 13 | Olmayan model bildirilir | Gerçek oturum: uydurma modelle rol çalışmadı, farklı çıkan modelde rol durdu; ikisinde de başka model seçilmedi | Codex modelleri, giriş yapılmış bilgisayarda |
