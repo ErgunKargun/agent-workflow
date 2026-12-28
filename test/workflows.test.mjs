@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PULL_HEADINGS } from '../scripts/pulls.mjs';
+import { GATE_JOB, PULL_HEADINGS } from '../scripts/pulls.mjs';
 import { defaults } from '../scripts/config.mjs';
 import { GATE } from '../scripts/work.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
@@ -44,7 +44,10 @@ test('the gate hears that a label was taken off', () => {
     const [, awaited] = /^ {2}workflow_run:\n {4}workflows: \[(.+)\]\n {4}types: \[completed\]$/m.exec(read(`${folder}/review-gate.yml`));
     assert.ok(awaited.split(', ').includes(/^name: (.+)$/m.exec(label)[1]), folder);
     assert.doesNotMatch(read(`${folder}/review-gate.yml`), /pull_request/, folder);
+    assert.match(read(`${folder}/review-gate.yml`), new RegExp(`^jobs:\\n {2}${GATE_JOB}:$`, 'm'), folder);
   }
+  // Older gates show their job among the checks of a pull request. Under this name it is left out.
+  assert.equal(/^ {2}job:\n {4}description: .+\n {4}default: (.+)$/m.exec(read('action.yml'))[1], GATE_JOB);
 });
 
 test('the template of a pull request has the headings aw asks for', () => {
@@ -115,6 +118,8 @@ test('names what keeps the workflows of a project from working together', () => 
     // Then "hold" would keep a finished pull request for hours after it is gone.
     [{ 'label.yml': null }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
     [{ 'label.yml': [['types: [unlabeled]', 'types: [labeled]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    // The label of an issue is not the one of a pull request.
+    [{ 'label.yml': null, 'ci.yml': [['  pull_request:\n', '  issues:\n    types: [unlabeled]\n  pull_request:\n']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
     [{ 'review-gate.yml': [['[CI, Label]', '[CI]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
     // The same job in the workflow after the merge is no check of a pull request.
     [{ 'ci.yml': [['  security:\n', '  scan:\n'], ['[check, security]', '[check, scan]']] }, /^PR'da çalışan şu işler yok: security\./],

@@ -166,7 +166,7 @@ test('the facts hold what the stage needs', async (t) => {
 
   const head = origin.git('rev-parse', 'feature/x');
   const pull = (number, more) => ({ number, state: 'closed', draft: false, title: 't', head: 'feature/x', base: 'master', ...more });
-  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }], statuses: [...Array.from({ length: 35 }, (_, i) => ({ context: `ci/${i}`, state: 'success' })), { context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
+  github.change({ pulls: [pull(9, {}), pull(8, { state: 'open' }), pull(7, { merged_at: 'then' }), pull(6, { state: 'open', head: 'other' })], checks: [{ name: 'check', status: 'completed', conclusion: 'success' }, { name: 'gate', status: 'completed', conclusion: 'cancelled' }], statuses: [...Array.from({ length: 35 }, (_, i) => ({ context: `ci/${i}`, state: 'success' })), { context: 'ci/x', state: 'pending' }], threads: [true, false], files: [{ filename: 'a', previous_filename: 'b' }], reviews: [{ user: { login: 'u' }, state: 'CHANGES_REQUESTED', commit_id: 'c', body: 'r' }] });
   const { pull: open } = await facts();
   assert.deepEqual([open.number, open.state, open.head, open.unresolvedThreads, open.changesRequested, open.files], [8, 'open', head, 1, true, ['a', 'b']]);
   assert.deepEqual([open.checks.length, open.checks[0].name, open.checks.filter((c) => c.status !== 'completed')], [37, 'check', [{ name: 'ci/x', status: 'in_progress', conclusion: 'failure' }]]);
@@ -216,7 +216,8 @@ test('checks are read from Actions when the key may not read them', async (t) =>
     issues: [item(1, { record: { branch: 'feature/x' } })],
     pulls: [{ number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master' }], refuse: [{ on: 'check-runs', status: 403 }],
     runs: [{ id: 1, name: 'CI', status: 'completed', conclusion: 'success', jobs: [{ name: 'check', status: 'completed', conclusion: 'success' }] }, { id: 2, name: 'Scan', status: 'queued', conclusion: null, jobs: [] },
-      // A run that made room for a newer one before its first job is no check on GitHub either. One that could not start is a failure.
+      // The job of the gate counts for nobody, and a run that made room for a newer one before its first job is no check on GitHub either. One that could not start is a failure.
+      { id: 5, name: 'Review gate', status: 'in_progress', conclusion: null, jobs: [{ name: 'gate', status: 'in_progress', conclusion: null }] },
       { id: 3, name: 'CI', status: 'completed', conclusion: 'cancelled', jobs: [] }, { id: 4, name: 'Broken', status: 'completed', conclusion: 'startup_failure', jobs: [] }],
   });
   const { pull } = await readFacts(p, await readWork(p, 1));

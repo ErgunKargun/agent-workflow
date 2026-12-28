@@ -6,6 +6,9 @@ import { all, api, placeOf, together } from './github.mjs';
 import { ownPull } from './record.mjs';
 import { run } from './run.mjs';
 
+/** The job of the gate. In projects whose gate still has pull_request_target it shows among the checks of a pull request, where it would wait for itself. action.yml has the same name. */
+export const GATE_JOB = 'gate';
+
 /** The checks of a commit. The narrow key of the user's computer may not read them; then the jobs of GitHub Actions take their place. */
 async function checksOf({ path, options }, sha) {
   try {
@@ -68,7 +71,7 @@ export async function readReview(project, pull) {
     checksOf(place, sha), all(`${path}/commits/${sha}/status`, {}, { pick: (page) => page.statuses, ...options }), all(`${path}/issues/${number}/comments`, {}, options),
     all(`${path}/pulls/${number}/reviews`, {}, options), all(`${path}/pulls/${number}/files`, {}, options), openThreads(place, number, project.environment),
   ]);
-  return describe({ pull, repository, checks, statuses, comments, reviews, files, unresolvedThreads });
+  return describe({ pull, repository, checks: checks.filter(({ name }) => name !== GATE_JOB), statuses, comments, reviews, files, unresolvedThreads });
 }
 
 /** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
