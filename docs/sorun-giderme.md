@@ -113,3 +113,5 @@ Görev çalışıyor ama rol başlamıyorsa görevin modeli veya eforu ayardakin
 ## İş kaydı bozulduysa
 
 Kayıt, Issue'nun gövdesindedir ve elle değiştirilmez. Okunamıyorsa hiçbir rol başlamaz ve kapı bekler. GitHub'da Issue'nun düzenleme geçmişini aç ve son sağlam metni geri yükle.
+
+"Kaydını şu anda başka bir kopya değiştiriyor" uyarısı, başka bir oturumun aynı kaydı yazdığını veya yazarken kapandığını gösterir. Kapandıysa Issue'da kalan 👀 bir dakika sonra sayılmaz; komutu yeniden çalıştır.
