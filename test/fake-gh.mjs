@@ -2,6 +2,7 @@
  * Stands in for the GitHub command in tests: a small GitHub that keeps everything in the file FAKE_GH names, see hub() in support.mjs.
  * Branches are those of the folder that plays "origin". `refuse` lists { on, status, times }: part of a request, the code it gets, how often.
  * `slow` is how many milliseconds every answer takes.
+ * `meanwhile` holds { on, ...changes }: what another copy writes as soon as the first request with this part is answered.
  */
 import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
@@ -101,6 +102,11 @@ await withLock(dirname(file), 'hub', () => {
     if (method !== 'GET' && path !== 'graphql' && !path.includes('/reactions')) hub.writes.push({ method, path: path.replace(/^repos\/[^/]+\/[^/]+\//, ''), data });
     if (args.includes('--include')) console.log(`HTTP/2.0 ${code} OK\r\nDate: ${new Date().toUTCString()}\r\n\r`);
     if (result !== undefined) console.log(JSON.stringify(result));
+    if (hub.meanwhile && `${method} ${path}`.includes(hub.meanwhile.on)) {
+      const { on, ...changes } = hub.meanwhile;
+      delete hub.meanwhile;
+      Object.assign(hub, changes);
+    }
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     console.error(error.status ? `gh: ${error.message} (HTTP ${error.status})` : 'error connecting to api.github.com');

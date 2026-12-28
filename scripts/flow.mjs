@@ -9,7 +9,7 @@ import { api } from './github.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
 import { readRun } from './runs.mjs';
-import { changeWork, findPull, placeOf, readFacts, readWork, syncRuns } from './work.mjs';
+import { changeWork, findPull, placeOf, readFacts, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
@@ -114,7 +114,7 @@ export async function start(project, number, wanted) {
   const branch = await look(project, known ?? wanted ?? branchName(work));
   if (!known && branch.isUsed) throw new Error(`${branch.name} dalı zaten var ve bu işe ait olmayan commit'ler içeriyor. Başka bir ad ver: aw start ${number} <dal>`);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
-  if (!known) await changeWork(project, number, (record) => ({ ...record, state: { ...record.state, branch: branch.name } }));
+  if (!known) await changeWork(project, number, (now) => ({ ...unchanged(work, now), state: { ...now.state, branch: branch.name } }));
   await checkOut(project, work, branch);
   for (const [name, state] of Object.entries(onDisk(root, work))) if (state !== 'same') write(root, work, name);
   const paths = DOCUMENTS.map((name) => pathOf(number, name));
@@ -220,12 +220,12 @@ export async function wait(read, { pause = () => sleep(MINUTE), times = 30 } = {
 
 /** Closes an item whose pull request is merged, with a summary for the user. */
 export async function finish(project, number, summary) {
-  const { open, record } = await readWork(project, number);
-  if (!open) return;
-  const branch = record?.state.branch;
+  const work = await readWork(project, number);
+  if (!work.open) return;
+  const branch = work.record?.state.branch;
   if (!branch || (await findPull(project, branch))?.state !== 'merged') throw new Error(`#${number} kapatılmadı, çünkü birleşmiş bir PR'ı yok. Vazgeçilen iş için: aw cancel ${number}`);
   if (!summary) throw new Error('Kısa bir özet gerekli. Onu standart girdiden ver.');
-  await changeWork(project, number, (now) => ({ ...now, summary }), { state: 'closed', state_reason: 'completed' });
+  await changeWork(project, number, (now) => ({ ...unchanged(work, now), summary }), { state: 'closed', state_reason: 'completed' });
 }
 
 /** Gives an item up. Its branch stays, so nothing is lost. */
