@@ -6,9 +6,10 @@ import { readDocument } from './approval.mjs';
 import { KINDS, pathOf } from './documents.mjs';
 import { attempt, commitOf, currentBranch, fileAt, git, locate, ONLY_THIS } from './git.mjs';
 import { api } from './github.mjs';
+import { workingIn } from './policy.mjs';
 import { approvals, fingerprint } from './record.mjs';
 import { run } from './run.mjs';
-import { readRun } from './runs.mjs';
+import { alone, readRun, readRuns } from './runs.mjs';
 import { changeWork, findPull, placeOf, readFacts, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
@@ -45,6 +46,13 @@ function openChanges(root) {
   const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   if (status === null) throw new Error('Çalışma kopyasının durumu okunamadı.');
   return status.split('\0').filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !path.startsWith('.agentic/work/'));
+}
+
+/** Stops when the copy would show another branch while a role works there. The role would go on with the files of other work, and commit to its branch. */
+function requireIdle({ root, folder }, name) {
+  if (currentBranch(locate(root)) === name) return;
+  const [found] = workingIn(readRuns(folder), root, Date.now());
+  if (found) throw new Error(`${found.role} bu kopyada hâlâ çalışıyor görünüyor (${found.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${found.id}`);
 }
 
 /** What this copy and GitHub have of a branch, read just now, together with the newest default branch. */
@@ -101,7 +109,7 @@ async function approvedWork(project, number) {
  * @param wanted a name for the branch, for sessions that may only push to a certain one
  * @returns the name of the branch
  */
-export async function start(project, number, wanted) {
+export const start = alone(async (project, number, wanted) => {
   const { root } = project;
   const work = await approvedWork(project, number);
   const known = work.record.state.branch;
@@ -113,6 +121,7 @@ export async function start(project, number, wanted) {
 
   const branch = await look(project, known ?? wanted ?? branchName(work));
   if (!known && branch.isUsed) throw new Error(`${branch.name} dalı zaten var ve bu işe ait olmayan commit'ler içeriyor. Başka bir ad ver: aw start ${number} <dal>`);
+  requireIdle(project, branch.name);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
   if (!known) await changeWork(project, number, (now) => ({ ...unchanged(work, now), state: { ...now.state, branch: branch.name } }));
   await checkOut(project, work, branch);
@@ -122,14 +131,14 @@ export async function start(project, number, wanted) {
   if (git(root, ['diff', '--cached', '--quiet', '--', ...paths]) === null) await attempt(root, 'Belgeler commit edilemedi', ['commit', '--quiet', '-m', `docs: add the approved documents of #${number}`, '--', ...paths]);
   await push(root, branch.name);
   return branch.name;
-}
+});
 
 /**
  * Takes an item over into this session: its branch and its documents.
  * @param session the id of this session, or undefined in a terminal
  * @returns {Promise<{ work: object, notes: string[] }>} `notes` say what was left as it is
  */
-export async function resume(project, session, number, { takeover = false } = {}) {
+export const resume = alone(async (project, session, number, { takeover = false } = {}) => {
   const { root, folder } = project;
   const work = await openWork(project, number);
   const mine = ({ id }) => session !== undefined && readRun(folder, id)?.session === session;
@@ -141,14 +150,17 @@ export async function resume(project, session, number, { takeover = false } = {}
   if (changed.length) notes.push(`${name} dalı güncellenmedi, çünkü bu kopyada commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
   else if (name) {
     const branch = await look(project, name);
-    if (branch.exists) await checkOut(project, work, branch);
+    if (branch.exists) {
+      requireIdle(project, name);
+      await checkOut(project, work, branch);
+    }
   }
   for (const [document, state] of Object.entries(onDisk(root, work))) {
     if (state === 'missing') write(root, work, document);
     if (state === 'other') notes.push(`${pathOf(number, document)} kayıttaki metinden farklı, ona dokunulmadı. Yeni metin buysa onaylat: aw card ${number} ${document}. Kayıttaki geçerliyse dosyayı silip aw resume ${number} çalıştır.`);
   }
   return { work, notes };
-}
+});
 
 /** The headings the user wants in every pull request, in Turkish or in English. */
 const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
@@ -167,7 +179,7 @@ async function markReady(project, number) {
  * @param text the description; an open pull request keeps its own when this is empty
  * @param ready opens it for the review, once every role that is needed has done its work
  */
-export async function openPull(project, number, { title, text = '', ready = false }) {
+export const openPull = alone(async (project, number, { title, text = '', ready = false }) => {
   const { root } = project;
   const work = await approvedWork(project, number);
   const { branch, type } = work.record.state;
@@ -198,7 +210,7 @@ export async function openPull(project, number, { title, text = '', ready = fals
     throw error.status === 422 && /draft/i.test(error.message) ? new Error(`Bu depoda taslak PR açılamıyor; özel depolarda bu, GitHub planına bağlı. Dal gönderildi. PR'ı roller bitince aç: aw pr ${number} ready`) : error;
   });
   return { number: opened.number, url: opened.html_url, found: false };
-}
+});
 
 /** How many minutes a review may take to start. */
 const START = 15;

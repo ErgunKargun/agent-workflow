@@ -10,7 +10,7 @@ import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
 import { together } from './github.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
-import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
+import { changeSession, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { quit } from './run.mjs';
 import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
@@ -64,10 +64,13 @@ function workplace(project, input) {
   return place?.common === project.common ? place : project;
 }
 
-/** A role that starts now, for the work item its session is on. */
-function newRun(project, input) {
-  const { work, small } = readSession(project, input.session_id) ?? {};
-  return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small, config: project.config });
+/**
+ * A role that starts now, for the work item its session is on.
+ * @param branch the one its start was checked on, just now or when the main session called it
+ */
+function newRun(project, input, branch) {
+  const { work, small, branch: called } = readSession(project, input.session_id) ?? {};
+  return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small, branch: branch === undefined ? called : branch, config: project.config });
 }
 
 /**
@@ -178,12 +181,15 @@ const handlers = {
     const used = { model: input.model, effort: input.effort?.level };
 
     if (tool === 'Agent') {
-      const decision = checkSpawn({ ...await readStart(project, input.session_id, place, call.subagent_type), call, caller: { agent: agent && role, ...used } });
+      const start = await readStart(project, input.session_id, place, call.subagent_type);
+      const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used } });
       if (decision?.decision === 'deny') return decide(decision);
       if (isRole(call.subagent_type)) {
         const written = writeRoles(project);
         if (written.errors.length) return deny(written.errors.join('\n'));
         if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
+        // The role begins a moment later. Until then another session can change the branch, so claim in runs.mjs compares it with this one.
+        if (readSession(project, input.session_id)) changeSession(project, input.session_id, { branch: start.branch });
       }
       return decision && decide(decision);
     }
@@ -195,17 +201,20 @@ const handlers = {
     }
 
     let run = null;
+    let branch;
     if (agent && isRole(role)) {
       const last = readRun(folder, agent);
       if (last?.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
         if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
         if (last.work !== newRun(project, input).work) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
-        const refused = checkStart(await readStart(project, input.session_id, place, role));
+        const start = await readStart(project, input.session_id, place, role);
+        const refused = checkStart(start);
         if (refused?.decision === 'deny') return stop(refused.reason);
+        branch = start.branch;
       }
       const begins = !last || Boolean(last.endedAt);
-      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input)) : newRun(project, input)) : last;
+      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input, branch)) : newRun(project, input)) : last;
       run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
@@ -214,7 +223,7 @@ const handlers = {
         saveRun(folder, { ...run, corrections: run.corrections + (again ? 1 : 0), problem: problem ?? null });
         return again ? deny(again) : wrong ? stop(wrong) : null;
       }
-      const reason = checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
+      const reason = (begins ? known.problem : null) ?? checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
       if (reason) {
         await recordRun(project, { ...run, endedAt: Date.now(), problem: reason });
         return stop(reason);
