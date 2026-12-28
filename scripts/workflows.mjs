@@ -39,6 +39,8 @@ function readWorkflow([file, text]) {
   };
 }
 const forPulls = ({ on }) => /\bpull_request\b/.test(on);
+/** Whether a workflow starts when a label is taken off a pull request. */
+export const seesLabels = ({ on }) => /\bunlabeled\b/.test(on);
 
 /** The actions of this repository that a workflow uses, as "/path@version". The gate has no path. */
 export const actionsIn = (text = '') => [...text.matchAll(/^\s*(?:- )?uses:\s*['"]?ErgunKargun\/agent-workflow((?:\/[\w.-]+)*@[\w./-]+)/gim)].map(([, action]) => action);
@@ -63,10 +65,12 @@ export function workflowProblems(files, { checks, release }) {
   // Some projects bring out their versions in a workflow that is named here, so what stands there has to stay.
   const next = (/^\s*after-merge:\s*(.*?)\s*(?:#.*)?$/m.exec(gate?.text ?? '')?.[1] ?? '').replace(/['"]/g, '').split(',').map((file) => file.trim()).filter(Boolean);
   const unheard = ours.filter(({ name, jobs }) => checks.some((check) => jobs.includes(check)) && !heard.includes(name)).map(({ name }) => name);
+  const silent = gate && !ours.some((workflow) => seesLabels(workflow) && heard.includes(workflow.name));
   const open = Object.entries(files).filter(([file, text]) => text.includes(GAP) && (file !== RELEASE || release.production)).map(([file]) => file);
   return [
     ...(gate ? [] : ['Birleştirme kapısı yok (review-gate.yml), hiçbir PR kendiliğinden birleşmez.']),
     ...(gate && unheard.length ? [`${gate.file} şu iş akışlarının bittiğini duymuyor, bu yüzden kapı hazır bir PR'ı saatlerce bekletebilir: ${unheard.join(', ')}. Adlarını workflow_run altındaki listeye yaz.`] : []),
+    ...(silent ? [`${gate.file} bir etiketin kaldırıldığını duymuyor, bu yüzden "hold" kalkınca hazır bir PR saatlerce bekleyebilir. label.yml dosyasını aw init ekler; adını (Label) workflow_run altındaki listeye yaz.`] : []),
     ...(gate && !next.includes(TESTS) ? [`${gate.file} birleştirmeden sonra ${TESTS} iş akışını başlatmıyor. Gereken satır: after-merge: ${[...next, TESTS].join(', ')}`] : []),
     ...(missing.length ? [`PR'da çalışan şu işler yok: ${missing.join(', ')}. Ayardaki "checks" onları istediği için hiçbir PR birleşmez.`] : []),
     ...(checks.includes('acceptance') && !ours.some(({ text }) => /^\s*name:\s*['"]?junit/m.test(text)) ? ['PR\'da çalışan hiçbir iş test raporunu "junit" adıyla yüklemiyor, bu yüzden kriterlerin testi görülemez.'] : []),

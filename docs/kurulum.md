@@ -41,6 +41,7 @@ Rollerle kurulumda `aw init` şu dosyaları ekler. Var olanın üzerine yazmaz; 
 | `.claude/settings.json` | Başlangıç eforu ve başka modele geçişi kapatan iki ayar |
 | `.github/workflows/ci.yml` | Derleme ve testler, güvenlik taraması, kabul kriterlerinin denetimi |
 | `.github/workflows/review-gate.yml` | Birleştirme kapısı |
+| `.github/workflows/label.yml` | `hold` gibi bir etiket kalkınca kapıya haber verir |
 | `.github/workflows/post-merge.yml` | Birleştirmeden sonraki geniş testler |
 | `.github/workflows/release.yml` | Sürüm ve istenirse production |
 | `.github/dependabot.yml`, `.github/pull_request_template.md` | Bağımlılık güncellemeleri, PR başlıkları |

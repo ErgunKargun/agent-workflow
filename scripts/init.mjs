@@ -5,7 +5,7 @@ import { RELEASE, TESTS } from './after.mjs';
 import { defaults, parseSettings, resolve, valueAt, values, withValue } from './config.mjs';
 import { currentBranch, defaultBranch, locate } from './git.mjs';
 import { SETTINGS } from './project.mjs';
-import { FOLDER, readWorkflows, survey, template, workflowProblems } from './workflows.mjs';
+import { FOLDER, readWorkflows, seesLabels, survey, template, workflowProblems } from './workflows.mjs';
 
 const CLAUDE = '.claude/settings.json';
 /** The names Dependabot has for package managers, with the files in the root of a project that show one. */
@@ -67,9 +67,10 @@ export function init(root) {
   // A project has one gate and one job that builds and tests it, whatever their files are called.
   const { gate, forPulls } = survey(readWorkflows(root));
   const ci = forPulls.find(({ jobs }) => jobs.includes('check'));
-  const workflow = (name) => add(`${FOLDER}/${name}`, template(name).replace('branches: [master]', () => `branches: [${branch}]`).replace('workflows: [CI]', () => `workflows: [${ci ? JSON.stringify(ci.name) : 'CI'}]`));
+  const workflow = (name) => add(`${FOLDER}/${name}`, template(name).replace('branches: [master]', () => `branches: [${branch}]`).replace('workflows: [CI, Label]', () => `workflows: [${ci ? JSON.stringify(ci.name) : 'CI'}, Label]`));
   if (!ci) workflow('ci.yml');
   if (!gate) workflow('review-gate.yml');
+  if (!forPulls.some(seesLabels)) workflow('label.yml');
   workflow(TESTS);
   if (config.release.enabled) workflow(RELEASE);
 
