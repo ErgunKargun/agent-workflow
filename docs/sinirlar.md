@@ -40,7 +40,8 @@ Bunlar tamamlanana kadar rolleri küçük bir işle dene. Birleştirme kapısı 
 - `max` efor saklanamadığı için her yeni oturumda `/effort max` gerekir.
 - Bir oturum tek işte çalışır, aynı kopyada tek rol yazar. Bir rol çalışırken o kopyada dal değişmez. İki işi aynı anda yürütmek için ikinci bir kopya aç.
 - Token kaydına ana oturum ve GitHub'daki Codex incelemesi girmez. Aboneliğin kalan kotası okunamaz, tahmin de edilmez.
-- Codex'e geçirdiğin bir rol ağa erişemez: bağımlılık kuramaz ve PR'daki bir yorumu kendisi cevaplayamaz. Yazdıklarını iş akışı commit eder.
+- Codex'e geçirdiğin bir rol ağa erişemez: bağımlılık kuramaz ve PR'daki bir yorumu kendisi cevaplayamaz. Yazdıklarını iş akışı commit eder ve projenin yerel Git kancaları (husky gibi) bu commit'te çalışmaz; denetimi GitHub yapar.
+- Codex'in korumalı alanı yalnızca rol çalışırken geçerlidir. Yazdığı kodu sonra testlerle veya push kancasıyla çalıştıran komutlar bilgisayarında senin izinlerinle çalışır.
 - Codex rolü bitince arkada bıraktığı programlar da kapatılır. macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir.
 - Onay yalnızca karttan verilir. Claude Duet'in oturuma ilettiği mesajı Claude Code senin onayın saymaz.
 
@@ -58,7 +59,7 @@ Bunlar tamamlanana kadar rolleri küçük bir işle dene. Birleştirme kapısı 
 **Portföy**
 
 - Site `<hesabın>/<hesabın>.github.io` deposunda olmalı. Başka bir adresteki site desteklenmez.
-- Sitenin derlemesi ve testleri `npm` ile çalışır. `package.json` dosyası olmayan site denenmeden gönderilir ve bu yazılır.
+- Siteyi yalnızca o deponun GitHub'daki denetimleri derler ve dener. Denetimi olmayan sitede PR denenmemiş olur; sistem bunu sana yazar.
 - Projelerin ayrı sayfası olmayan bir sitede önce o sayfanın düzeni tasarlanır. O zamana kadar yalnızca projenin kaydı güncellenir.
 
 **Refactor**

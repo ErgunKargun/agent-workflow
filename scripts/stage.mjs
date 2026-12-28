@@ -107,7 +107,12 @@ function portfolioStep({ number, after: { release: { tag } }, portfolio }, optio
   if (state === 'unknown') return now('orchestrator', `${tag} çıktı, ama portföy okunamadı: ${problem}`, `Bulutta portföy deposu oturuma eklenmeli, bilgisayarda gh onu okuyabilmeli. ${skip}`);
   if (state === 'closed') return now('user', `Portföy PR'ı birleşmeden kapatılmış: ${pull.url}`, 'Kullanıcıya sor: yeniden mi hazırlansın (aw portfolio), bu sürüm portföyde görünmesin mi (aw portfolio skip <neden>)?');
   const open = openReview(number, pull, { ...options, checks: [] });
-  if (!open) return now('user', `Portföy PR'ı hazır, birleştirme sende: ${pull.url}`, 'Birleşince site yayımlanır.');
+  if (!open) {
+    const passed = [...new Set(pull.checks.filter(({ conclusion }) => conclusion === 'success').map(({ name }) => name))];
+    return passed.length
+      ? now('user', `Portföy PR'ı hazır, birleştirme sende: ${pull.url}. Orada geçen denetimler: ${passed.join(', ')}`, 'Birleşince site yayımlanır.')
+      : now('user', `Portföy PR'ının incelemesi temiz, ama orada hiçbir denetim geçmedi. Sitenin derlendiği bilinmiyor: ${pull.url}`, 'Bunu kullanıcıya söyle; birleştirme onda. Birleşince site yayımlanır.');
+  }
   return now(open.waitsFor, `Portföy PR'ı ${pull.url}: ${open.why}`, open.waitsFor === 'orchestrator' ? 'Kopyayı hazırla: aw portfolio. Düzeltmeyi coder yapar, sonra: aw portfolio send' : open.next, { noReview: open.noReview });
 }
 

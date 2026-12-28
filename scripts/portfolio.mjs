@@ -8,7 +8,7 @@ import { PORTFOLIO } from './labels.mjs';
 import { changeSession, focus, readSession } from './project.mjs';
 import { findPull, readReview, sendPull } from './pulls.mjs';
 import { settledRun, unfinished, whileSending } from './runs.mjs';
-import { checkCopy, commitCopy, conflictsOf, isSent, mentions, openCopy } from './site.mjs';
+import { commitCopy, conflictsOf, isSent, mentions, openCopy } from './site.mjs';
 import { withLock } from './store.mjs';
 
 /** The release a record or a pull request is about. Both name it in their first line. */
@@ -140,7 +140,7 @@ export async function preparePortfolio(project, session) {
 }
 
 /**
- * Sends what the role has made in the copy: commits it, builds and tests the site, pushes and opens or updates the pull request.
+ * Sends what the role has made in the copy: commits it, pushes and opens or updates the pull request. The site is built and tested there, by its own checks.
  * No role can begin in the copy meanwhile, because the copy is gone afterwards.
  * @param text the description; an open pull request keeps its own when this is empty
  */
@@ -159,16 +159,14 @@ export const sendPortfolio = (project, session, text) => whileSending(project.fo
 
   return trying(project, site, record, async () => {
     const title = `Show ${nameOf(project)} ${tag}`;
-    const { from, files } = await commitCopy(folder, title);
+    const files = await commitCopy(folder, title);
     // GitHub's "Update branch" button may have added to the branch since.
     if (pull && git(folder, ['merge-base', '--is-ancestor', pull.head.sha, 'HEAD']) === null) await attempt(folder, `${branch} dalı GitHub'da ilerlemiş ve birleştirilemedi`, ['pull', '--quiet', '--no-rebase', '--no-edit', 'origin', branch]);
-    const checked = await checkCopy(folder, from);
-
     const sent = await sendPull(site, { folder, branch, base: defaultBranch(folder).branch, pull, title, body: `Release: ${tag}\n${url}\n\n${words}\n` });
     if (record.failure) await change(project, site, record, { failure: null });
     changeSession(project, session, { portfolio: undefined, copy: undefined });
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-    return { ...sent, files, checked };
+    return { ...sent, files };
   });
 });
 

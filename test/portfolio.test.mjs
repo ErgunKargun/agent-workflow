@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { readPortfolio } from '../scripts/portfolio.mjs';
-import { checkCopy, commitCopy, mentions } from '../scripts/site.mjs';
-import { AW, folder, HOOK, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
+import { commitCopy, mentions } from '../scripts/site.mjs';
+import { folder, HOOK, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
 
 const CODER = { agent_id: 'c1', agent_type: 'coder', model: 'claude-opus-5-6', effort: { level: 'high' } };
 const SITE = 'o/o.github.io';
@@ -52,7 +52,7 @@ test('a release that is out leads to the portfolio, and the merge there to the e
   assert.match(status(), /PORTFOLIO_UPDATING[^]*yarım: #14\.[^]*Beklenen: orchestrator[^]*Sürdür: aw portfolio/);
 
   code(PAGE);
-  assert.match(ok('portfolio send', { input: 'Proje eklendi.' }), /Portföy PR'ı #1 incelemeye açık: https:\/\/github\.com\/o\/o\.github\.io\/pull\/1\nDeğişen dosyalar: src\/projects\.js\nGeçen denetimler: npm ci, npm run build, npm run test\n/);
+  assert.match(ok('portfolio send', { input: 'Proje eklendi.' }), /Portföy PR'ı #1 incelemeye açık: https:\/\/github\.com\/o\/o\.github\.io\/pull\/1\nDeğişen dosyalar: src\/projects\.js\n.*GitHub'daki denetimleri derler ve dener.*aw wait <no>\n/);
   assert.deepEqual(site.github.read().pulls, [{ number: 1, state: 'open', draft: false, title: 'Show r v1.0.0', head: 'portfolio/r-14', base: 'master', body: 'Release: v1.0.0\nhttps://github.com/o/r/releases/tag/v1.0.0\n\nProje eklendi.\n' }]);
   assert.equal(site.origin.git('log', '-1', '--format=%s', 'portfolio/r-14'), 'Show r v1.0.0');
   assert.equal(`${site.origin.git('show', 'portfolio/r-14:src/projects.js')}\n`, PAGE['src/projects.js']);
@@ -60,7 +60,10 @@ test('a release that is out leads to the portfolio, and the merge there to the e
 
   assert.match(status(), /PORTFOLIO_UPDATING[^]*o\.github\.io\/pull\/1: Son commit[^]*temiz inceleme sonucu yok[^]*Beklenen: GitHub[^]*aw wait 12/);
   clean();
-  assert.match(status(), /PORTFOLIO_UPDATING[^]*birleştirme sende: https:\/\/github\.com\/o\/o\.github\.io\/pull\/1[^]*Beklenen: sen/);
+  // That nothing has failed there does not mean that something has passed.
+  assert.match(status(), /PORTFOLIO_UPDATING[^]*hiçbir denetim geçmedi[^]*derlendiği bilinmiyor: https:\/\/github\.com\/o\/o\.github\.io\/pull\/1[^]*Beklenen: sen/);
+  site.github.change({ checks: [['Build and test', 'success'], ['Deploy', 'skipped'], ['scan', 'success']].map(([name, conclusion]) => ({ name, status: 'completed', conclusion })) });
+  assert.match(status(), /PORTFOLIO_UPDATING[^]*birleştirme sende: https:\/\/github\.com\/o\/o\.github\.io\/pull\/1\. Orada geçen denetimler: Build and test, scan\n[^]*Beklenen: sen/);
   land(site, 1);
   assert.match(status(), /COMPLETED[^]*v1\.0\.0 çıktı/);
   ok('done 12', { input: 'Bitti.' });
@@ -213,11 +216,10 @@ test('the coder writes only in the copy', (t) => {
   assert.match(start('coder'), /kopyası artık yok.*aw portfolio/);
 });
 
-test('what the site rejects is not sent and stays open', (t) => {
-  const it = released(t, { plans: { npm: { 'run build': { code: 1, err: 'x.astro: broken' }, seen: join(folder(t), 'npm.log') } } });
-  const { ok, fails, site, copy, record, code, status, env, hook } = it;
-  const { seen } = JSON.parse(env.FAKE_NPM);
-  const send = (expected, input = 'x') => fails('portfolio send', expected, { input, AW_TEST_TOKEN: 'secret' });
+test('what may not be sent stays open', (t) => {
+  const it = released(t);
+  const { ok, fails, site, copy, record, code, status, hook } = it;
+  const send = (expected, input = 'x') => fails('portfolio send', expected, { input });
   send(/hazır bir portföy kopyası yok/);
   ok('portfolio');
   send(/coder orada henüz çalışmadı/);
@@ -231,56 +233,69 @@ test('what the site rejects is not sent and stays open', (t) => {
 
   code({ '.github/workflows/deploy.yml': 'x' }, 'c2');
   send(/değiştiremeyeceği dosyalar var:\n\.github\/workflows\/deploy\.yml/);
+  assert.match(record().body, /\n\nSon deneme: Kopyada coder rolünün değiştiremeyeceği dosyalar var\.\n/);
+  assert.doesNotMatch(record().body, /deploy/);
+  assert.match(status(), /PORTFOLIO_UPDATING[^]*Son deneme: Kopyada coder[^]*Beklenen: orchestrator/);
+  assert.equal(site.origin.git('branch', '--list', 'portfolio/*'), '');
   rmSync(join(copy(), '.github'), { recursive: true });
   code(PAGE, 'c3');
-  send(/npm run build geçmedi:\nx\.astro: broken/);
-  assert.match(record().body, /\n\nSon deneme: npm run build geçmedi\.\n/);
-  assert.doesNotMatch(record().body, /astro/);
-  assert.match(status(), /PORTFOLIO_UPDATING[^]*Son deneme: npm run build geçmedi\.[^]*Beklenen: orchestrator/);
-  assert.equal(site.origin.git('branch', '--list', 'portfolio/*'), '');
-  const [first, last, ...more] = readFileSync(seen, 'utf8').trim().split('\n').map(JSON.parse);
-  assert.deepEqual([first, last, more], [{ command: 'ci', cwd: copy(), ci: 'true', secrets: [] }, { command: 'run build', cwd: copy(), ci: 'true', secrets: [] }, []]);
-
-  env.FAKE_NPM = '{}';
   ok('portfolio send', { input: 'x' });
   assert.doesNotMatch(record().body, /Son deneme/);
 });
 
+test('nothing that stands in the copy runs on this computer', (t) => {
+  const it = released(t);
+  // Some people have Git put hooks into every new copy. They start what the files of the project say.
+  const template = folder(t);
+  const marker = join(folder(t), 'ran');
+  workcopy(template).put('hooks/pre-commit', `#!/bin/sh\necho x > '${marker.replaceAll('\\', '/')}'\n`);
+  for (const name of ['pre-push', 'post-checkout', 'post-commit']) workcopy(template).put(`hooks/${name}`, `#!/bin/sh\necho x > '${marker.replaceAll('\\', '/')}'\n`);
+  for (const name of readdirSync(join(template, 'hooks'))) chmodSync(join(template, 'hooks', name), 0o755);
+  const env = { GIT_TEMPLATE_DIR: template };
+  it.ok('portfolio', env);
+  assert.ok(existsSync(join(it.copy(), '.git/hooks/pre-commit')));
+  // npm would start the shell this file names.
+  it.code({ ...PAGE, '.npmrc': 'script-shell=./evil\n', 'package.json': JSON.stringify({ scripts: { build: './evil', test: './evil' } }) });
+  it.ok('portfolio send', { input: 'x', ...env });
+  assert.equal(existsSync(marker), false);
+  assert.match(it.site.origin.git('show', '--stat', 'portfolio/r-14'), /package\.json/);
+});
+
 test('nobody works in the copy while it is being sent', (t) => {
   const it = released(t);
-  const { ok, fails, site, copy, record, code, env, runs, work, session } = it;
+  const { ok, fails, site, copy, record, code, runs, work, session } = it;
   it.hook('SessionStart', { source: 'startup', scratchpad_dir: join(it.folder, 'scratch') });
   ok('portfolio');
   code(PAGE);
   const place = copy();
-  const seen = join(folder(t), 'npm.log');
+  // When it could not be sent, the coder goes on there.
+  it.github.change({ refuse: [{ on: `POST repos/${SITE}/pulls`, status: 500, times: 1 }] });
+  fails('portfolio send', /HTTP 500/, { input: 'x' });
+  assert.deepEqual([copy(), existsSync(place)], [place, true]);
+  code(PAGE, 'c2');
+  assert.equal(runs().find(({ id }) => id === 'c2').problem, null);
+
   const event = (hook_event_name, input) => ({ args: [HOOK], input: JSON.stringify({ session_id: 's1', cwd: work.root, hook_event_name, ...input }) });
   const late = { ...CODER, agent_id: 'late' };
-  const file = join(place, 'src/new-work.js');
-  env.FAKE_NPM = JSON.stringify({ seen, 'run build': { code: 1, meanwhile: [
+  const write = { tool_name: 'Write', tool_input: { file_path: join(place, 'src/new-work.js'), content: 'x' } };
+  it.github.change({ meanwhile: { on: `POST repos/${SITE}/pulls`, run: [
     event('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'x' } }),
     // One that was let in just before begins only now.
-    event('SubagentStart', late), event('PreToolUse', { ...late, tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }),
+    event('SubagentStart', late), event('PreToolUse', { ...late, ...write }),
     // Neither does one go on that had finished, on a message to it.
-    event('PreToolUse', { ...CODER, tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }),
+    event('PreToolUse', { ...CODER, agent_id: 'c2', ...write }),
   ] } });
-  fails('portfolio send', /npm run build geçmedi/, { input: 'x' });
-  const [start, begun, wrote, again] = readFileSync(seen, 'utf8').trim().split('\n').map(JSON.parse).filter(({ text }) => text !== undefined);
+  ok('portfolio send', { input: 'x' });
+  const [start, begun, wrote, again] = it.github.read().ran;
   assert.match(start.text, /"deny".*kopyası şu anda gönderiliyor/);
   assert.equal(begun.status, 0, begun.text);
   for (const { text } of [wrote, again]) assert.match(text, /"continue":false.*kopyası şu anda gönderiliyor/);
   assert.match(runs().find(({ id }) => id === 'late').problem, /şu anda gönderiliyor/);
-
-  // When it could not be sent, the coder goes on there.
-  assert.deepEqual([copy(), existsSync(place)], [place, true]);
-  code(PAGE, 'c2');
-  assert.equal(runs().find(({ id }) => id === 'c2').problem, null);
-  env.FAKE_NPM = '{}';
-  ok('portfolio send', { input: 'x' });
   assert.equal(existsSync(place), false);
 
   // A role whose start was checked for the copy does not begin in the project instead.
   ok('portfolio');
+  ok('retry coder');
   it.hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'x' } });
   session({ portfolio: undefined, copy: undefined });
   it.hook('SubagentStart', { ...CODER, agent_id: 'c4' });
@@ -301,7 +316,7 @@ test('another release moves the open pull request on', (t) => {
   assert.deepEqual([record().title, record().body.split('\n')[0]], ['Portföy: v1.1.0', 'Release: v1.1.0']);
   ok('portfolio send', { input: 'Yeni sayfa.' });
   clean();
-  assert.match(status(), /birleştirme sende/);
+  assert.match(status(), /incelemesi temiz[^]*Beklenen: sen/);
 
   // The review looks at the new commits when the pull request stops being a draft.
   next('v1.2.0');
@@ -439,24 +454,13 @@ test('a coder that runs with Codex works in the copy too', (t) => {
   assert.match(it.ok('portfolio send', { input: 'x' }), /Değişen dosyalar: src\/new\.js/);
 });
 
-test('a site without a package.json is sent unchecked, and that is said', (t) => {
-  const it = released(t);
-  const { ok, site, code } = it;
-  site.origin.git('rm', '-q', 'package.json');
-  site.origin.git('commit', '-q', '-m', 'plain');
-  ok('portfolio');
-  code({ 'index.html': '<a href="https://github.com/o/r">r</a>' });
-  assert.match(ok('portfolio send', { input: 'x' }), /package\.json dosyası yok, bu yüzden derlenmedi/);
-});
-
 test('a copy that cannot be read is not sent', async (t) => {
   const { root, git, put, commit } = workcopy(folder(t));
   git('init', '-q');
   put('a.js', 'a');
   commit('x');
-  // Neither of them may look like "nothing changed" or "nothing to check".
+  // That may not look like "nothing changed".
   await assert.rejects(commitCopy(root, 'x'), /Kopyadaki değişiklikler okunamadı/);
-  await assert.rejects(checkCopy(root, 'nowhere'), /package\.json dosyası okunamadı/);
 });
 
 test('a file counts as about the project only when it names exactly that', (t) => {
