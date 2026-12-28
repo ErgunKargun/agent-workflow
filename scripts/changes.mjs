@@ -138,15 +138,17 @@ export function changedSince(root, before, defaultBranch, made) {
  * The same for the other copies of the project inside of this one, by their folders. Another session may work there, so commits that were made before count for nobody.
  * @returns {Record<string, ReturnType<typeof changedSince>> | null}
  */
-export function changedCopies(root, { copies, guards }, defaultBranch, made) {
+export function changedCopies(root, { copies, guards, hidden }, defaultBranch, made) {
   const now = copiesIn(root);
   if (!now) return null;
   const changes = (copy) => {
     // Claude Code brings ignored files of the user into a new copy, so those are nobody's change.
     if (!Object.hasOwn(copies ?? {}, copy)) return changedSince(copy, { head: null, dirty: {}, guards: [] }, defaultBranch, made);
     if (now.includes(copy)) return changedSince(copy, copies[copy], defaultBranch, made);
-    // Of one that is gone only the work is lost that no commit has.
-    return Object.fromEntries(Object.entries(copies[copy]?.dirty ?? {}).filter(([, print]) => print).map(([path]) => [path, 'deleted']));
+    if (!copies[copy]) return null;
+    // Of one that is gone only the work is lost that no commit has. An ignored file that is the same here was only a copy.
+    const left = { ...copies[copy].dirty, ...copies[copy].hidden };
+    return Object.fromEntries(Object.entries(left).filter(([path, print]) => print && hidden[path] !== print).map(([path]) => [path, 'deleted']));
   };
   return Object.fromEntries([...new Set([...Object.keys(copies ?? {}), ...now])].map((copy) => [copy, changes(copy)]));
 }
