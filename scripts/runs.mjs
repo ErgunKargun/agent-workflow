@@ -1,0 +1,111 @@
+/** The record of every role that worked in this repository, whichever program ran it. */
+import { rmSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { changedCopies, changedSince, snapshot } from './changes.mjs';
+import { checkChanges, guardsOf, limitsOf } from './policy.mjs';
+import { readFolder, readJson, withLock, writeJson } from './store.mjs';
+
+const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
+export const readRun = (folder, id) => readJson(file(folder, id));
+export const readRuns = (folder) => readFolder(join(folder, 'runs'));
+export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
+
+/** A role that starts now, together with what the settings allow it. */
+export function begin({ id, role, session, root, config }) {
+  const startedAt = Date.now();
+  return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), guards: guardsOf(config), model: null, effort: null, corrections: 0, problem: null, told: false };
+}
+
+/**
+ * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
+ * @returns the run with that time and with the files it finds; one that goes on keeps those it found at first
+ */
+export async function claim(folder, run) {
+  const placed = await withLock(folder, 'runs', () => {
+    const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
+    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt };
+    saveRun(folder, it);
+    return it;
+  });
+  if ('before' in run) return placed;
+  // What somebody else wrote until now does not belong to this run.
+  const ready = { ...placed, before: snapshot(run.root, run.guards) };
+  saveRun(folder, ready);
+  return ready;
+}
+
+/** Notes a command that a role has running in the background. Each has its own file, because a role can use several tools at once. */
+export const saveTask = (folder, { id, agent, task = null }) => writeJson(join(folder, 'tasks', `${id.replace(/[^\w-]/g, '_')}.json`), { id, agent, task });
+
+/**
+ * The commands of a role that may still run.
+ * @param tasks all running tasks of the session as Claude Code names them, if it does. A command that nobody can look up there counts as running
+ */
+export function openTasks(folder, agent, tasks) {
+  const listed = Array.isArray(tasks) ? tasks : null;
+  return readFolder(join(folder, 'tasks')).filter((own) => own.agent === agent).flatMap(({ task }) => {
+    const found = listed?.find(({ id }) => id === task);
+    return found ? [`\`${found.command ?? found.description}\` (${task})`] : listed && task ? [] : [task ?? 'adı bilinmiyor'];
+  });
+}
+
+const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
+
+/**
+ * Looks at the files that changed while a role or a command worked, also in other copies of the project inside of its own. Each copy is judged by who works there.
+ * @param made see changedSince
+ * @returns {{ problem: string | null, files?: string }} `files` lists those that nobody who worked then may change
+ */
+export function inspect(project, run, made) {
+  const own = changedSince(run.root, run.before, project.defaultBranch, made);
+  const copies = own && changedCopies(run.root, run.before, project.defaultBranch, run.startedAt);
+  const places = Object.entries(copies ? { [run.root]: own, ...copies } : {});
+  if (!places.length || places.some(([, changes]) => !changes)) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
+  const runs = readRuns(project.folder);
+  const foreign = places.flatMap(([root, changes]) => {
+    const folder = relative(run.root, root).split(sep).join('/');
+    return checkChanges({ config: project.config, run: { ...run, root }, runs, paths: Object.keys(changes) }).map((path) => `${folder && `${folder}/`}${path} (${KIND[changes[path]]})`);
+  });
+  if (foreign.length === 0) return { problem: null };
+  const files = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
+  return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+}
+
+const commandFile = (folder, id) => join(folder, 'commands', `${id.replace(/[^\w-]/g, '_')}.json`);
+export const saveCommand = (folder, command) => writeJson(commandFile(folder, command.id), command);
+
+/**
+ * Remembers the files a command finds that no role runs. Which files a program writes cannot be read from its command.
+ * @param agent the helper that runs it, or null for the main session
+ */
+export function watch(project, { id, session, agent, root, text }) {
+  const startedAt = Date.now();
+  saveCommand(project.folder, { id, session, agent, root, startedAt, text: text.replace(/\s+/g, ' ').slice(0, 80), before: snapshot(root, guardsOf(project.config)) });
+}
+
+/** Notes that a command goes on after its call. Without the name of its task nobody will hear when it ends. */
+export function keepWatching(project, id, task = null) {
+  const command = readJson(commandFile(project.folder, id));
+  if (command) saveCommand(project.folder, { ...command, open: true, task });
+}
+
+/**
+ * What the main session needs to know about the files that watched commands changed. Each change is told once.
+ * @param ended whether a command can change nothing more. Any other is looked at again from here on
+ */
+export function settle(project, wanted, ended = () => true) {
+  return readFolder(join(project.folder, 'commands')).filter(wanted).flatMap((command) => {
+    if (ended(command)) rmSync(commandFile(project.folder, command.id), { force: true });
+    else saveCommand(project.folder, { ...command, startedAt: Date.now(), before: snapshot(command.root, guardsOf(project.config)) });
+    if (command.problem) return [command.problem];
+    const { problem } = inspect(project, command, command.startedAt);
+    return problem ? [`\`${command.text}\` komutundan sonra: ${problem}`] : [];
+  }).join('\n');
+}
+
+/** Problems of finished roles that the main session has not heard of yet. */
+export function news(project, session) {
+  const open = readRuns(project.folder).filter((run) => run.session === session && run.endedAt && run.problem && !run.told);
+  for (const run of open) saveRun(project.folder, { ...run, told: true });
+  return open.map((run) => `${run.role} rolünün sonucu bu hâliyle kullanılamaz (${run.id}): ${run.problem}`).join('\n');
+}

@@ -1,0 +1,277 @@
+/** Connects the decisions of policy.mjs with the events of Claude Code. One process runs for each event. */
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { instructions, overview } from './agents.mjs';
+import { ANSWERS, answers } from './answers.mjs';
+import { ROLES, values } from './config.mjs';
+import { currentBranch, locate, pushSettings } from './git.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
+import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
+import { begin, claim, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, watch } from './runs.mjs';
+import { leavesRunning } from './shell.mjs';
+
+const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
+const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
+const SHELL_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+const isRole = (name) => name !== 'orchestrator' && ROLES.includes(name);
+
+const say = (event, text) => (text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : null);
+const decide = ({ decision, reason }) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
+const deny = (reason) => decide({ decision: 'deny', reason });
+/** Ends the turn of the subagent the hook runs in. The main session goes on. */
+const stop = (reason) => ({ continue: false, stopReason: reason, ...deny(reason) });
+
+/** The folder a path really leads to, also when the file or some folders do not exist yet. */
+function reach(path) {
+  const rest = [];
+  for (let at = path, links = 0; ; ) {
+    const entry = lstatSync(at, { throwIfNoEntry: false });
+    if (entry?.isSymbolicLink() && !existsSync(at) && links++ < 40) at = resolve(dirname(at), readlinkSync(at));
+    else if (entry || dirname(at) === at) {
+      const real = existsSync(at) ? realpathSync.native(at) : at;
+      return { folder: entry?.isDirectory() || rest.length ? real : dirname(real), path: join(real, ...rest) };
+    } else {
+      rest.unshift(basename(at));
+      at = dirname(at);
+    }
+  }
+}
+
+const within = (folder, path) => {
+  const way = relative(folder, path);
+  return !isAbsolute(way) && way !== '..' && !way.startsWith(`..${sep}`);
+};
+
+/** Why a role may not write this file, or null. The file is judged inside the working copy it is part of. */
+function checkFile(project, input, role, name) {
+  const { folder, path } = reach(resolve(input.cwd, name));
+  const place = locate(folder);
+  if (place?.common === project.common) return checkWrite({ config: project.config, role, path: relative(place.root, path).split(sep).join('/') });
+  // Outside of the project the usual permissions of Claude Code apply to the main session. A role only needs room for drafts.
+  if (role === 'orchestrator' || [input.scratchpad_dir, tmpdir()].some((free) => free && within(reach(free).path, path))) return null;
+  return `${role} rolü proje dışına yazamaz: ${name}. Geçici dosya için şu klasörü kullan: ${input.scratchpad_dir ?? tmpdir()}`;
+}
+
+/** The working copy a tool is used in. */
+function workplace(project, input) {
+  const place = locate(input.cwd);
+  return place?.common === project.common ? place : project;
+}
+
+const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, config: project.config });
+
+/**
+ * Sends a role back to put its files and commands in order, at most twice; after that its result is unusable.
+ * @param open its commands that still run and could change files after this look
+ */
+function review(project, run, open = []) {
+  const { problem, files } = inspect(project, run);
+  const again = [
+    ...(files ? [`Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.`] : []),
+    ...(open.length ? [`Arka planda başlattığın komut sürüyor: ${open.join(', ')}. Bitmesini bekle veya TaskStop ile durdur, sonra raporunu yeniden ver.`] : []),
+  ];
+  if (again.length && run.corrections < 2) return { again: again.join('\n') };
+  return { problem: [problem, ...(open.length ? [`Rol, arka plandaki komutu sürerken bitti: ${open.join(', ')}. Dosyalar kontrolden sonra değişmiş olabilir.`] : [])].filter(Boolean).join(' ') || null };
+}
+
+/** What the main session needs to know at its start. */
+function briefing({ config, errors, overrides, source, environment }, ended) {
+  const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
+  return [
+    instructions('orchestrator', config.agents.orchestrator),
+    '## Bu oturum\n',
+    `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
+    `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
+    ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
+    ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
+    ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
+  ].join('\n');
+}
+
+/** What was allowed for good since the last look. A program can have done that as well as the user, so the user hears of it. */
+function allowances(project, id) {
+  const [session, { allowed }] = [readSession(project, id), answers(project.root)];
+  if (!session || JSON.stringify(session.allowed) === JSON.stringify(allowed)) return '';
+  saveSession(project, { ...session, allowed });
+  const added = allowed.filter((rule) => !session.allowed?.includes(rule)).slice(0, 10).map((rule) => `\`${String(rule).slice(0, 80)}\``);
+  return session.allowed && added.length ? `${ANSWERS} dosyasına kalıcı izin eklendi: ${added.join(', ')}. Bir izin sorusunda "bir daha sorma" seçildiyse beklenen budur. Kullanıcıya bir cümleyle söyle; o seçmediyse izni kendisi silsin.` : '';
+}
+
+const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
+
+/** Reads the settings for a session and prepares the role files. */
+function prepare(input, online = false) {
+  const project = readProject({ ...home(input), online });
+  return project?.config ? { ...project, errors: [...project.errors, ...writeRoles(project).errors] } : project;
+}
+
+/** Introduces the workflow to a session. */
+function introduce(event, input, online) {
+  const { dir } = home(input);
+  const project = prepare(input, online);
+  if (project?.notice) return say(event, project.notice);
+  if (!project) {
+    // A cloud session with several repositories starts in the folder above them.
+    const managed = event === 'SessionStart' && !locate(dir) && existsSync(dir) && readdirSync(dir).filter((name) => existsSync(join(dir, name, SETTINGS)));
+    return managed && managed.length ? say(event, `Ajan sistemi bu oturumda kapalı: oturum bir deponun içinde değil, üst klasörde başladı (${managed.join(', ')}). Kullanıcı sistemi istiyorsa oturumu tek depoyla başlatmalı; bunu ona söyle.`) : null;
+  }
+  const known = readSession(project, input.session_id);
+  const ended = known ? {} : lastOverrides(project);
+  if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, allowed: answers(project.root).allowed });
+  return { ...say(event, briefing(project, ended)), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+}
+
+const handlers = {
+  SessionStart: (input) => introduce('SessionStart', input, ['startup', 'resume'].includes(input.source)),
+
+  UserPromptSubmit(input) {
+    const project = openProject(home(input));
+    // The plugin may have been loaded after the session had started; then this is the first chance.
+    if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
+    prepare(input);
+    // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on.
+    const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent);
+    return say('UserPromptSubmit', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
+  },
+
+  async PreToolUse(input) {
+    const project = openProject(home(input));
+    if (!project) return null;
+    const { tool_name: tool, tool_input: call = {}, agent_id: agent } = input;
+    const { config, errors, folder } = project;
+    const role = agent ? input.agent_type : 'orchestrator';
+    const place = workplace(project, input);
+    const used = { model: input.model, effort: input.effort?.level };
+
+    if (tool === 'Agent') {
+      // Approvals are part of the work record, which does not exist yet. Unknown means that no role that needs one starts.
+      const decision = checkSpawn({ config, errors, call, caller: { agent: agent && role, ...used }, runs: readRuns(folder), root: place.root, now: Date.now(), approvals: null });
+      if (decision?.decision === 'deny') return decide(decision);
+      if (isRole(call.subagent_type)) {
+        const written = writeRoles(project);
+        if (written.errors.length) return deny(written.errors.join('\n'));
+        if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
+      }
+      return decision && decide(decision);
+    }
+
+    if (agent && isRole(role)) {
+      const last = readRun(folder, agent);
+      // Another hook may keep a role going after its end was noted. Meanwhile somebody else may have started to write.
+      const known = !last ? await claim(folder, newRun(project, input)) : last.endedAt ? await claim(folder, { ...last, endedAt: null, problem: null, told: false }) : last;
+      const run = { ...known, ...used, ...limitsOf(config, known) };
+      saveRun(folder, run);
+      if (tool === 'SubagentHandback') {
+        const wrong = checkModel({ config, role, ...used });
+        const { again, problem } = wrong ? { problem: wrong } : review(project, run);
+        saveRun(folder, { ...run, corrections: run.corrections + (again ? 1 : 0), problem: problem ?? null });
+        return again ? deny(again) : wrong ? stop(wrong) : null;
+      }
+      const reason = checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
+      if (reason) {
+        saveRun(folder, { ...run, endedAt: Date.now(), problem: reason });
+        return stop(reason);
+      }
+    }
+
+    const files = FILE_TOOLS[tool] && call[FILE_TOOLS[tool]] ? [call[FILE_TOOLS[tool]]] : SHELL_TOOLS.includes(tool) ? writtenFiles(call.command ?? '') : [];
+    for (const file of files) {
+      const reason = checkFile(project, input, role, file);
+      if (reason) return deny(reason);
+    }
+    const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch });
+    if (decision?.decision === 'deny') return decide(decision);
+    const refused = checkTool(tool, call);
+    if (refused) return deny(refused);
+    // The files of a role are looked at when it ends. Everybody else is looked at command by command.
+    if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, agent, root: place.root, text });
+    if (decision) return decide(decision);
+    return agent ? null : say('PreToolUse', news(project, input.session_id));
+  },
+
+  async SubagentStart(input) {
+    const project = isRole(input.agent_type) ? openProject(home(input)) : null;
+    if (project) await claim(project.folder, newRun(project, input));
+    return null;
+  },
+
+  SubagentStop(input) {
+    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
+    const run = project && readRun(project.folder, input.agent_id);
+    if (!run) return null;
+    const used = { model: input.model ?? run.model, effort: input.effort?.level ?? run.effort };
+    const wrong = run.problem ?? checkModel({ config: project.config, role: run.role, ...used });
+    const { again, problem } = wrong ? { problem: wrong } : review(project, run, openTasks(project.folder, run.id, input.background_tasks));
+    if (again) {
+      saveRun(project.folder, { ...run, ...used, corrections: run.corrections + 1 });
+      return { decision: 'block', reason: again };
+    }
+    saveRun(project.folder, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null });
+    return null;
+  },
+
+  /** A role that ends with an API error, such as a model that does not exist, never reaches SubagentStop. */
+  StopFailure(input) {
+    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
+    const run = project && readRun(project.folder, input.agent_id);
+    if (run) saveRun(project.folder, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
+    return null;
+  },
+
+  PostToolUse(input) {
+    const project = openProject(home(input));
+    if (!project) return null;
+    const { status, agentId, backgroundTaskId, taskId = backgroundTaskId } = input.tool_response ?? {};
+    if (SHELL_TOOLS.includes(input.tool_name)) {
+      const { command = '', run_in_background: aside } = input.tool_input ?? {};
+      const listed = Boolean(taskId || aside || input.tool_name === 'Monitor');
+      if (input.agent_id && isRole(input.agent_type)) {
+        if (listed) saveTask(project.folder, { id: input.tool_use_id, agent: input.agent_id, task: taskId });
+        return null;
+      }
+      const open = listed || leavesRunning(command);
+      if (open) keepWatching(project, input.tool_use_id, taskId);
+      const files = settle(project, ({ id }) => id === input.tool_use_id, () => !open);
+      // A helper only reads. The main session has to know as well when it did not.
+      if (files && input.agent_id) saveCommand(project.folder, { id: `${input.tool_use_id}-told`, session: input.session_id, problem: files });
+      return say(input.hook_event_name, files);
+    }
+    const run = agentId && readRun(project.folder, agentId);
+    // A role that was stopped by a hook or by an error may never have reached its own end.
+    if (run && status === 'completed' && !run.endedAt) saveRun(project.folder, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
+    const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
+    return say('PostToolUse', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
+  },
+
+  /** A command that failed can have changed files before. */
+  PostToolUseFailure: (input) => handlers.PostToolUse(input),
+
+  /** The end of a turn of the main session. Only here Claude Code says which tasks still run. */
+  Stop(input) {
+    const tasks = input.background_tasks;
+    const project = Array.isArray(tasks) ? openProject(home(input)) : null;
+    if (!project) return null;
+    const ended = ({ open, task, agent }) => !(open && !task) && !tasks.some(({ id, type }) => id === task || (agent && type !== 'shell'));
+    return say('Stop', settle(project, (command) => command.session === input.session_id && ended(command)));
+  },
+};
+
+let text = '';
+for await (const chunk of process.stdin) text += chunk;
+const input = JSON.parse(text);
+let answer;
+try {
+  answer = await handlers[input.hook_event_name]?.(input);
+} catch (error) {
+  // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
+  const risky = input.hook_event_name === 'PreToolUse' && (input.tool_name === 'Agent' || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
+  if (risky) answer = deny(`agent-workflow kancası çalışamadı, bu yüzden işlem durduruldu: ${error.message}`);
+  else {
+    console.error(`agent-workflow: ${error.stack}`);
+    process.exitCode = 1;
+  }
+}
+if (answer) process.stdout.write(JSON.stringify(answer));

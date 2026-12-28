@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { resolve, sameModel, withValue } from '../scripts/config.mjs';
+
+const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
+const settings = (project = {}, environment = 'local', overrides) => resolve({ defaults, project: { version: 1, ...project }, environment, overrides });
+const errors = (project, ...rest) => settings(project, ...rest).errors;
+
+test('the defaults hold the ten roles with the models and efforts the owner asked for', () => {
+  const { config, errors } = settings();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(Object.entries(config.agents).map(([role, a]) => [role, a.provider, a.model, a.effort, a.enabled]), [
+    ['orchestrator', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['analyst', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['designer', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['coder', 'anthropic', 'claude-opus-5-6', 'high', true],
+    ['reviewer', 'openai', 'gpt-6.3-astra', 'max', true],
+    ['tester', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['security', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['documentation', 'openai', 'gpt-6.3-astra', 'high', true],
+    ['devops', 'anthropic', 'claude-opus-5-6', 'high', true],
+    ['refactor', 'anthropic', 'claude-opus-5-6', 'high', false],
+  ]);
+});
+
+test('later layers win and lists are replaced', () => {
+  const project = { agents: { coder: { effort: 'low', timeoutMinutes: 20, write: ['src/**'] } }, local: { agents: { coder: { effort: 'medium' } } } };
+  const { config, errors } = settings(project, 'local', { agents: { coder: { timeoutMinutes: 5 } } });
+  assert.deepEqual(errors, []);
+  const { effort, timeoutMinutes, write, model } = config.agents.coder;
+  assert.deepEqual({ effort, timeoutMinutes, write, model }, { effort: 'medium', timeoutMinutes: 5, write: ['src/**'], model: 'claude-opus-5-6' });
+});
+
+test('the environment section applies only there, but its mistakes show everywhere', () => {
+  const project = { cloud: { agents: { documentation: { timeoutMinutes: 40 } } } };
+  assert.equal(settings(project, 'cloud').config.agents.documentation.timeoutMinutes, 40);
+  assert.equal(settings(project, 'local').config.agents.documentation.timeoutMinutes, 30);
+  assert.equal(errors({ cloud: { agents: { coder: { effort: 'huge' } } } }, 'local').length, 1);
+});
+
+test('names every wrong field instead of guessing', () => {
+  const wrong = (project, ...expected) => {
+    const found = errors(project);
+    assert.equal(found.length, expected.length, found.join('\n'));
+    expected.forEach((text, i) => assert.ok(found[i].includes(text), `${found[i]} should mention ${text}`));
+  };
+  wrong({ version: 2 }, 'version');
+  wrong({ version: undefined }, 'version');
+  wrong({ agents: { coder: { efort: 'low' } } }, 'agents.coder.efort');
+  wrong({ agents: { sre: { model: 'claude-opus-5-6' } } }, 'agents.sre');
+  wrong({ colour: 'red' }, 'colour');
+  wrong(JSON.parse('{ "__proto__": { "checks": [] } }'), '__proto__');
+  // An alias moves to a newer model on its own, which would be a silent change.
+  wrong({ agents: { coder: { model: 'opus' } } }, 'agents.coder.model');
+  wrong({ agents: { coder: { model: 'gpt-6.3-astra' } } }, 'agents.coder.model');
+  wrong({ agents: { reviewer: { model: 'claude-opus-5-6' } } }, 'agents.reviewer.model');
+  wrong({ agents: { analyst: { approval: ['requirement'] } } }, 'agents.analyst.approval');
+  wrong({ agents: { coder: { effort: 'hgih' } } }, 'agents.coder.effort');
+  wrong({ agents: { coder: { provider: 'mistral' } } }, 'agents.coder.provider');
+  wrong({ agents: { coder: { timeoutMinutes: 0, retries: 1.5, enabled: 'yes' } } }, 'enabled', 'timeoutMinutes', 'retries');
+  // Without a list a role would get every tool, and no role may start another agent.
+  for (const tools of [[], ['Read', 'Agent'], ['Read\nmodel: opus'], 'Read']) wrong({ agents: { coder: { tools } } }, 'agents.coder.tools');
+  wrong({ agents: { coder: null } }, 'agents.coder');
+  wrong({ agents: [] }, 'agents');
+  wrong({ local: 'x' }, 'local');
+  wrong({ agents: { orchestrator: { enabled: false } } }, 'agents.orchestrator.enabled');
+  wrong({ agents: { orchestrator: { provider: 'openai', model: 'gpt-6.3-astra' } } }, 'agents.orchestrator.provider');
+  wrong({ agents: { orchestrator: { timeoutMinutes: 5 } } }, 'agents.orchestrator.timeoutMinutes');
+});
+
+test('a file that holds no object is an error, not an empty setting', () => {
+  for (const project of [null, [], 'x', 1]) assert.equal(resolve({ defaults, project, environment: 'local' }).errors.length, 1);
+});
+
+test('only the refactor role can be scheduled, and only with a schedule', () => {
+  assert.deepEqual(errors({ agents: { refactor: { enabled: true, mode: 'scheduled', schedule: 'weekly' } } }), []);
+  assert.match(errors({ agents: { refactor: { mode: 'scheduled' } } })[0], /agents\.refactor\.schedule/);
+  assert.match(errors({ agents: { coder: { mode: 'scheduled', schedule: 'weekly' } } })[0], /agents\.coder\.mode/);
+});
+
+test('approvals can be added but not removed', () => {
+  assert.deepEqual(errors({ agents: { security: { approval: [] }, refactor: { approval: ['design'] } } }), []);
+  for (const role of ['designer', 'coder', 'tester']) assert.match(errors({ agents: { [role]: { approval: [] } } })[0], new RegExp(`agents\\.${role}\\.approval`));
+});
+
+test('sets one value without touching the original', () => {
+  const before = { agents: { coder: { effort: 'high' } } };
+  assert.deepEqual(withValue(before, 'agents.coder.model', 'claude-opus-5-6'), { agents: { coder: { effort: 'high', model: 'claude-opus-5-6' } } });
+  assert.deepEqual(before, { agents: { coder: { effort: 'high' } } });
+  assert.deepEqual(withValue({}, 'agents.refactor.enabled', true), { agents: { refactor: { enabled: true } } });
+});
+
+test('compares models by version, not by spelling', () => {
+  assert.ok(sameModel('claude-opus-5-6[1m]', 'claude-opus-5-6'));
+  assert.ok(sameModel('claude-haiku-4-5-20251001', 'claude-haiku-4-5'));
+  assert.ok(!sameModel('claude-opus-5-5', 'claude-opus-5-6'));
+  assert.ok(!sameModel(undefined, 'claude-opus-5-6'));
+});

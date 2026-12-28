@@ -1,0 +1,228 @@
+/** Reads a shell text far enough to know which commands it runs. It is a guard against mistakes, not a full shell. */
+
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell']);
+/**
+ * Programs that start another one, each with the options that never take a value of their own.
+ * Behind any other option the next word may be its value or the program, so both readings count.
+ */
+const WRAPPERS = {
+  command: /^-p+$/, builtin: null, exec: /^-[cl]+$/, nohup: null, time: /^-[pvaql]+$/, timeout: /^(-[vfp]+|--(verbose|foreground|preserve-status))$/, nice: null, ionice: /^-t$/, stdbuf: null, setsid: /^-[cfw]+$/, busybox: null,
+  env: /^(-[iv0]*|--(ignore-environment|null|debug))$/, sudo: /^-[AbBEeHiKklNnPSsVv]+$/, doas: /^-[Lns]+$/, su: /^-[lmpf]*$/, runuser: /^-[lmpf]*$/, chroot: null, flock: /^-[eFnosux]+$/, chrt: /^-[abfimorRv]+$/, taskset: /^-[ac]+$/, watch: /^-[bcegptwx]+$/,
+  xargs: /^(-[0oprtx]+|--(null|no-run-if-empty|verbose|interactive|exit|open-tty))$/, parallel: null, script: /^-[aefqkr]+$/, cmd: /^\/+[a-z]$/i, npx: /^(-[yq]+|--(yes|no|no-install|quiet))$/, bunx: /^--bun$/, pnpx: null,
+};
+/** Words such as a time limit or a lock file that stand between these programs and the one they start. */
+const OPERANDS = { timeout: 1, flock: 1, chrt: 1, taskset: 1, chroot: 1, su: 1 };
+/** Behind these the other program works in the same folder and with the same settings. */
+const SAME_PLACE = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'timeout', 'nice', 'ionice', 'stdbuf', 'setsid', 'chrt', 'taskset', 'xargs', 'watch']);
+/** These hand arguments on that nobody can read from the command. */
+const MORE = new Set(['xargs', 'parallel', 'fd']);
+/** Programs that start another one only behind one of these words. */
+const RUNNERS = { find: /^-(exec|ok)(dir)?$/, fd: /^(-[xX]|--exec(-batch)?)$/, npm: /^(exec|x)$/, pnpm: /^(exec|dlx)$/, yarn: /^(exec|dlx)$/, bun: /^x$/ };
+/** What these start goes on after the command itself has ended. */
+const DETACHES = 'setsid|tmux|screen|daemonize|systemd-run|start-(?:process|(?:thread)?job)';
+const DETACHED = new RegExp(`^(${DETACHES})$`);
+const PERHAPS = new RegExp(`&|\\b(${DETACHES})\\b`, 'i');
+const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function']);
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+
+/** Where the program behind a wrapper can stand, given where the wrapper stands. */
+function behind(words, at, name) {
+  const found = [];
+  let open = false; // Whether the last option may still wait for its value.
+  let operands = OPERANDS[name] ?? 0;
+  for (let i = at + 1; i < words.length; i++) {
+    const word = words[i];
+    if (/^-/.test(word) || WRAPPERS[name]?.test(word)) {
+      // "--x=1", "-n1" and "-I{}" bring their value along.
+      open = !(word === '--' || WRAPPERS[name]?.test(word) || /^--[^=]+=/.test(word) || /^-[a-z].*[^a-z]/i.test(word));
+      continue;
+    }
+    const value = open;
+    open = false;
+    if (/^(\{\}$|\d)/.test(word)) {
+      if (!value) operands--;
+      continue;
+    }
+    found.push(i);
+    if (!value && operands-- <= 0) break;
+  }
+  return found;
+}
+
+/** Every way to read which program some words start, without assignments, keywords and wrappers in front of it. */
+function readings(words) {
+  const found = [];
+  const open = [{ at: 0, elsewhere: false, more: false, detached: false }];
+  for (const seen = new Set(); open.length; ) {
+    let { at, elsewhere, more, detached } = open.shift();
+    while (at < words.length && (ASSIGNMENT.test(words[at]) || KEYWORDS.has(words[at]))) at++;
+    if (at >= words.length || seen.has(at)) continue;
+    seen.add(at);
+    const name = program(words[at]);
+    detached ||= DETACHED.test(name);
+    const behindThis = (from) => behind(words, from, name).map((i) => ({ at: i, elsewhere: elsewhere || !SAME_PLACE.has(name), more: more || MORE.has(name), detached }));
+    // "command -v git" only asks where a program is.
+    if (Object.hasOwn(WRAPPERS, name) && !(name === 'command' && /^-p?[vV]/.test(words[at + 1] ?? ''))) {
+      open.push(...behindThis(at));
+      continue;
+    }
+    if (Object.hasOwn(RUNNERS, name)) words.forEach((word, i) => { if (RUNNERS[name].test(word)) open.push(...behindThis(i)); });
+    found.push({ argv: [name, ...words.slice(at + 1), ...(more ? ['$()'] : [])], elsewhere, detached, text: at > 0 && /\s/.test(words[at]) ? words.slice(at).join(' ') : null });
+  }
+  return found;
+}
+
+/** Reads a text for the two questions below. Gives null when it cannot be read, for example because of an open quote. */
+function read(text) {
+  const found = [];
+  let goesOn = false;
+  let at = 0;
+  let waiting = []; // Here-documents whose text starts after the next line break.
+  const fail = () => { throw new SyntaxError('unreadable shell text'); };
+  const nested = (inner, elsewhere = false) => {
+    const { found: more, goesOn: also } = read(inner) ?? fail();
+    goesOn ||= also;
+    found.push(...more.map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
+  };
+
+  function finish({ words, writes }) {
+    const ways = readings(words);
+    goesOn ||= ways.some(({ detached }) => detached);
+    if (ways.length === 0 && writes.length) found.push({ argv: [], writes, elsewhere: false });
+    ways.forEach(({ argv, elsewhere, text: inner }, i) => {
+      const [name, ...args] = argv;
+      const files = i === 0 ? writes : [];
+      // Some programs take the whole command as one text, as in `su -c "git push"`.
+      if (inner !== null) nested(inner, elsewhere);
+      const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
+      if (flag >= 0 && args[flag + 1] !== undefined) nested(args[flag + 1], elsewhere);
+      else if (name === 'eval') nested(args.join(' '), elsewhere);
+      else { found.push({ argv, writes: name === 'tee' ? [...files, ...args.filter((a) => !a.startsWith('-'))] : files, elsewhere }); return; }
+      if (files.length) found.push({ argv: [], writes: files, elsewhere });
+    });
+  }
+
+  /** Commands inside double quotes or an unquoted here-document. */
+  function substitutions(body) {
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] === '\\') i++;
+      else if (body.startsWith('$(', i) || body[i] === '`') {
+        const outer = [text, at, waiting];
+        [text, at, waiting] = [body, i, []];
+        substitution();
+        i = at - 1;
+        [text, at, waiting] = outer;
+      }
+    }
+  }
+
+  /** Starts at "$(" or a backtick and stops behind its end. */
+  function substitution() {
+    if (text[at] === '`') {
+      const end = text.indexOf('`', at + 1);
+      if (end < 0) fail();
+      nested(text.slice(at + 1, end));
+      at = end + 1;
+    } else {
+      at += 2;
+      list(')');
+    }
+    return '$()';
+  }
+
+  function quoted() {
+    let value = '';
+    for (at++; text[at] !== '"'; ) {
+      if (at >= text.length) fail();
+      if (text[at] === '\\' && '$`"\\\n'.includes(text[at + 1])) { value += text[at + 1] === '\n' ? '' : text[at + 1]; at += 2; }
+      else if (text.startsWith('$(', at) || text[at] === '`') value += substitution();
+      else value += text[at++];
+    }
+    at++;
+    return value;
+  }
+
+  function hereDocuments() {
+    for (const { end, literal, command } of waiting) {
+      const lines = [];
+      for (;;) {
+        if (at >= text.length) fail();
+        const stop = text.indexOf('\n', at);
+        const line = text.slice(at, stop < 0 ? text.length : stop).replace(/\r$/, '');
+        at = stop < 0 ? text.length : stop + 1;
+        if (line.replace(/^\t+/, '') === end) break;
+        lines.push(line);
+      }
+      const body = lines.join('\n');
+      const shell = readings(command.words).find(({ argv }) => SHELLS.has(argv[0]));
+      if (shell) nested(body, shell.elsewhere);
+      else if (!literal) substitutions(body);
+    }
+    waiting = [];
+  }
+
+  function list(end) {
+    let command = { words: [], writes: [] };
+    let word = null;
+    let role = 'word'; // What the next word is: an argument, a file that is written, one that is read, or a here-document's end.
+    let literal = false;
+    const endWord = () => {
+      if (word === null) return;
+      if (role === 'write') { if (!/^&?\d*-?$/.test(word)) command.writes.push(word); }
+      else if (role === 'here') waiting.push({ end: word, literal, command });
+      else if (role === 'word') command.words.push(word);
+      [word, role, literal] = [null, 'word', false];
+    };
+    const endCommand = () => { endWord(); finish(command); command = { words: [], writes: [] }; };
+    const add = (value) => { word = (word ?? '') + value; };
+    while (at < text.length) {
+      const c = text[at];
+      if (end && c === end) { endCommand(); at++; return; }
+      if (c === '\\') { if (text[at + 1] !== '\n') add(text[at + 1] ?? ''); at += 2; }
+      else if (c === "'") { const close = text.indexOf("'", at + 1); if (close < 0) fail(); add(text.slice(at + 1, close)); literal = true; at = close + 1; }
+      else if (c === '"') { add(quoted()); literal = true; }
+      else if (text.startsWith('$(', at) || c === '`') add(substitution());
+      else if (text.startsWith('${', at)) { const close = text.indexOf('}', at); if (close < 0) fail(); add(text.slice(at, close + 1)); at = close + 1; }
+      else if (c === '#' && word === null) { const stop = text.indexOf('\n', at); at = stop < 0 ? text.length : stop; }
+      else if (c === '<' || c === '>') {
+        if (/^\d+$/.test(word ?? '')) word = null; // The number of a stream, as in "2>".
+        endWord();
+        const [operator] = /^(<<<|<<-?|<&|<|>>|>&|>\||>)/.exec(text.slice(at, at + 3));
+        at += operator.length;
+        role = operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
+      } else if (c === '\n') { endCommand(); at++; hereDocuments(); }
+      else if (';&|()'.includes(c)) {
+        // Not "&&", "&>" or "|&", and not the "&" with which PowerShell starts a program.
+        if (c === '&' && !'&>'.includes(text[at + 1] ?? ' ') && /[^\s;&|<>({][ \t]*$/.test(text.slice(0, at))) goesOn = true;
+        endCommand();
+        at++;
+      }
+      else if (/\s/.test(c)) { endWord(); at++; }
+      else { add(c); at++; }
+    }
+    if (end) fail();
+    endCommand();
+    if (waiting.length) fail();
+  }
+
+  try {
+    list();
+    return { found, goesOn };
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
+ * A substitution leaves "$()" in the word it was part of.
+ * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
+ * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
+ *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings
+ */
+export const commands = (text) => read(text)?.found ?? null;
+
+/** Whether a program may go on after the command that started it. Claude Code knows nothing of such a program. In a text that cannot be read any sign of it counts. */
+export const leavesRunning = (text) => read(text)?.goesOn ?? PERHAPS.test(text);

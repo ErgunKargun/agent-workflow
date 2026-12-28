@@ -1,6 +1,6 @@
 {
   "name": "agent-workflow",
-  "description": "Pull request loop: one agent writes, another reviews, a GitHub Action merges.",
-  "version": "1.0.0",
+  "description": "Roles with fixed models, checked by hooks, and a pull request loop: one agent writes, another reviews, a GitHub Action merges.",
+  "version": "1.1.0",
   "license": "MIT"
 }

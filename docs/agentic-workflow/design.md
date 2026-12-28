@@ -145,13 +145,18 @@ proje/                              sistemin kurulduğu depo
 | Olay | Kontrol |
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
-| Rol başlatılır | Rol kayıtlı ve açık mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
+| Rol başlatılır | Rol kayıtlı ve açık mı, rol dosyası ayarla aynı mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
 | Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor |
-| Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir |
+| Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir. `sudo` veya `timeout` gibi başka bir programın arkasındaki komut da okunur; hangisinin çalışacağı anlaşılmıyorsa komut reddedilir. Rol, `&` veya `setsid` gibi bir yolla arkada program bırakamaz |
+| Ana oturumun komutu biter | Komut, orchestrator'ın yazamayacağı bir dosyayı değiştirdiyse bunu ona söyler. Değişikliği kendisi geri almaz, çünkü kullanıcı da yapmış olabilir. Arka planda süren komuta bittiği kesinleşene kadar her mesajda ve biterken bakılır |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
-| Rol biter | Yetkisi dışında bir dosya değiştiyse sonucu reddeder. Süre, model, efor ve varsa token sayısını kaydeder |
+| Rol biter | Yetkisi dışında bir dosya değiştiyse veya arka planda başlattığı komut sürüyorsa rolü en çok iki kez düzeltmeye gönderir, düzelmezse sonucu reddeder. API hatasıyla duran rolün hatasını olduğu gibi bildirir. Süre, model, efor ve varsa token sayısını kaydeder |
 
-Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar.
+Bitişte ve ana oturumun komutundan sonra Git'in gösterdiği her değişikliğe bakılır. Git'in yok saydığı dosyalardan yalnızca şunlar sayılır: `.env*`, `CLAUDE.local.md`, `.mcp.json` ve bir rolün `!` ile başlayan kuralla dışında tutulduğu yerler, örneğin `.claude/`. Paketlere ve derleme çıktısına bakılmaz, çünkü onları her test değiştirir. Bütünüyle yok sayılan bir klasörün içinde bu yüzden yalnızca orayı anan bir kural sayılır, örneğin `!secrets/key.json`; `!LICENSE*` gibi her klasörde geçerli bir kural orada sayılmaz. Projenin klasörü içindeki diğer çalışma kopyalarına da bakılır; orada o sırada başka bir oturumun rolü çalışıyorsa onun yazabildiği dosyalar sorun sayılmaz. Silinen bir kopyadan, başka yerde bulunmayan iş aranır: commit edilmemiş değişiklikler ve asıl klasörde aynısı olmayan `.env` gibi dosyalar. Bu klasörün dışında kalan kopyalara bakılmaz. Rol çalışırken açılan bir kopyadaki yok sayılan dosyalar da sayılmaz, çünkü onları oraya Claude Code koyar. Bir izin sorusuna "bir daha sorma" dediğinde `.claude/settings.local.json` dosyasına eklenen izin rolün sonucunu bozmaz; ana oturum bunu bir kez duyar ve sana söyler.
+
+Bu denetim yanlışlıkları ve talimat dışına çıkan bir rolü yakalar, korumalı alan değildir. İzini bilerek gizleyen bir programı görmez: Git'in kendi klasöründeki kancalara ve ayara bakılmaz (onları `npm install` ile kurulan araçlar da değiştirir), Git'e "bu dosyayı değişmemiş say" denirse Git onu göstermez. Böyle bir değişikliğin `master`'a gitmesini PR'daki inceleme ve denetimler engeller; bilgisayarındaki etkisine karşı koruma, komutlara verdiğin izinlerdir.
+
+Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Rol önce yerini ayırır, dosyaların hâline ondan sonra bakar; aynı anda başlayan iki yazan rolden yalnızca ilk yer ayıran çalışır. Codex bitince arkada bıraktığı programlar da kapatılır. Linux'ta kendini ayıran programı da Codex'in korumalı alanı kapatır (Codex 0.180.0 ile denendi). macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir; bunlar kapatılmaz.
 
 Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
 
@@ -178,6 +183,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 
 ```json
 {
+  "version": 1,
   "agents": {
     "coder": { "effort": "high", "timeoutMinutes": 60, "retries": 2, "maxTurns": 80 },
     "refactor": { "enabled": false, "schedule": "weekly" }
@@ -190,13 +196,14 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 }
 ```
 
-- Rol alanları: `provider`, `model`, `effort`, `enabled`, `tools`, `write`, `timeoutMinutes`, `retries`, `maxTurns`, `mode` (`auto`, `manual`, `scheduled`), `approval`.
-- Öncelik sırası: eklentinin varsayılanları, sonra proje ayarı, en son `local` veya `cloud` bölümü. Sonraki öncekini ezer.
+- Rol alanları: `provider` (`anthropic` veya `openai`), `model`, `effort`, `enabled`, `tools`, `write`, `timeoutMinutes`, `retries`, `maxTurns`, `mode` (`auto`, `manual`, `scheduled`), `approval`.
+- Öncelik sırası: eklentinin varsayılanları, proje ayarı, `local` veya `cloud` bölümü, en son oturumun geçici ayarı. Sonraki öncekini ezer.
 - Alt ajan dosyaları her oturum başında bu ayardan `.claude/agents/` altına üretilir ve commit edilmez. Böylece ayar ile çalışan ajan birbirinden ayrılamaz. Projede aynı adla elle yazılmış bir ajan varsa üzerine yazılmaz, hata verilir.
-- Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden kontrol edilir. Claude modelleri için `aw doctor`, ayar değiştiğinde model başına küçük bir gerçek çağrı yapar.
+- Bilinmeyen alan, model veya efor bulunursa hiçbir rol başlamaz ve hata tam olarak gösterilir. Codex modelleri kurulu CLI'ın listesinden, Claude modelleri küçük bir gerçek çağrıyla kontrol edilir. Bunu `aw doctor` ve modeli veya eforu değiştiren `aw config set` yapar.
 - `approvals.duet`, Duet üzerinden onayı açar (bölüm 6). Yalnızca birleştirdiğin bir PR ile açılabilir, oturum içinden açılamaz.
-- Roller ayar dosyasını değiştiremez. Orchestrator onu yalnızca sen isteyince, `aw config` ile değiştirir.
-- Kapı ve CI, ayarı `master`'dan okur. Bir PR kendi kuralını gevşetemez.
+- Roller ayar dosyasını değiştiremez. Orchestrator ayarı yalnızca sen isteyince `aw config set` ile değiştirir ve her seferinde izin sorusu çıkar. Değişiklik yalnızca o oturumda geçerlidir. Çalışmayan bir model veya efor kaydedilmez, eskisi kalır.
+- `aw config publish` oturumun ayarını kalıcı yapan PR'ı açar. Kapı bu PR'ı kendiliğinden birleştirmesin diye `hold` etiketi koyar.
+- Kancalar, `aw`, kapı ve CI, ayarı `master`'dan okur. Ne bir PR ne de çalışma kopyasındaki bir değişiklik kuralı gevşetebilir.
 
 ### Model sessizce değişmesin
 
@@ -220,6 +227,8 @@ Hepsinde iş durur, sorun açıkça yazılır ve senden karar istenir. İstersen
 | "Reviewer'ın modelini değiştir" | `aw config set agents.reviewer.model ...` |
 | "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
 | "Security ajanını kapat" | `aw config set agents.security.enabled false` |
+| "Bu ayar kalıcı olsun" | `aw config publish` |
+| "Hangi roller çalıştı?" | `aw runs` |
 | "İşler ne durumda?" | `aw status` |
 | "12 numaradan devam et" | `aw resume 12` |
 | "Bu iş ne kadar kullandı?" | `aw usage 12` |
@@ -445,7 +454,7 @@ Production onayı ve koruma ayarı yalnızca tarayıcıdan yapılır. Anahtarı 
 |---|---|---|
 | Eklenti | claude.ai hesabından eşitlenir | Aynı |
 | İzin soruları | `auto` kipinde her komutta sormaz; kancalar yine engeller | Aynı |
-| Proje ayarındaki model koruması | Her zaman okunur | Oturum tek depoyla başladıysa okunur. Okunmasa da kanca modeli karşılaştırır |
+| Depo sayısı | Oturum projenin klasöründe başlar | Oturum tek depoyla başlatılır. Birden çok depoyla başlarsa sistem kapalı kalır ve bunu söyler |
 | Codex | Bir kez giriş | Kurulum betiği ve her yeni oturumda kod onayı |
 | GitHub | Dar yetkili anahtar | Claude'un GitHub bağlantısı. Yalnızca REST; etiket gönderemez |
 | Dal adı | `feature/...` | `claude/...` olabilir. Kapı dal adına bakmaz |

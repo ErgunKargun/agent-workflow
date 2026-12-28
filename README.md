@@ -33,6 +33,38 @@ Varsayılan dalı korumak için `templates/ruleset.json` dosyasını GitHub'da S
 
 GitHub'dan bilgi okuyamazsa da birleştirmez.
 
-## Ayarlar
+Kapının ayarları `action.yml` içindedir: `reviewer`, `required-check`, `max-rounds`, `after-merge`, `job`.
 
-`action.yml` içinde: `reviewer`, `required-check`, `max-rounds`, `after-merge`, `job`.
+## Roller (yapım aşamasında)
+
+> Onay kartı henüz yok. Gereksinim ve tasarım onayı isteyen roller (designer, coder, tester, reviewer, security, documentation, devops) bu yüzden başlamaz. Kart gelene kadar `aw init` komutunu yalnızca deneme projesinde çalıştır. Bütün plan: [tasarım](docs/agentic-workflow/design.md).
+
+`.agentic/config.json` bulunan projede konuştuğun oturum orchestrator olur ve işi on role dağıtır. Her rolün modeli, eforu ve yazabildiği dosyalar ayardan gelir. Ayardan sapan bir rol durdurulur; sistem onun yerine başka model seçmez. Bu dosyanın olmadığı projelerde hiçbir şey değişmez.
+
+**Gerekenler:** Node 22, Git 2.29, Claude Code 2.1.345, `gh` ve Codex rolleri için `codex login` yapılmış Codex CLI. Daha yenileri de olur.
+
+Orchestrator `max` eforla çalışır, ama Claude Code bu değeri oturumlar arasında saklamaz. Her yeni oturumda bir kez `/effort max` yaz; yazmazsan rol başlamaz ve bunu sana hatırlatır. `xhigh` yeterliyse ayarda `agents.orchestrator.effort` değerini `xhigh` yap.
+
+Orchestrator'a söyleyebileceklerin:
+
+| Sen dersin | Çalışan komut |
+|---|---|
+| "Kurulumu kontrol et" | `aw doctor`: programları, girişleri, ayarı ve modelleri denetler. Her Claude modeline tek kelimelik gerçek bir soru sorar |
+| "Ajanları ve modellerini göster" | `aw agents` |
+| "Coder'ın eforunu max yap" | `aw config set agents.coder.effort max` |
+| "Security ajanını kapat" | `aw config set agents.security.enabled false` |
+| "Bu ayar kalıcı olsun" | `aw config publish`: PR açar, onu sen birleştirirsin |
+| "Hangi roller çalıştı?" | `aw runs` |
+
+- `aw config set` izin sorar, yalnızca o oturumda geçerlidir ve çalışmayan bir modeli kaydetmez.
+- Kalıcı ayar `.agentic/config.json` dosyasındadır ve varsayılan daldan okunur. Yalnızca [varsayılanlardan](defaults.json) farklı değerler yazılır. `local` ve `cloud` bölümleri bilgisayar ve bulut için ayrı değer verir:
+
+```json
+{
+  "version": 1,
+  "agents": { "coder": { "effort": "xhigh" } },
+  "cloud": { "agents": { "documentation": { "provider": "anthropic", "model": "claude-opus-5-6" } } }
+}
+```
+
+Sistemi kapatmak için bu dosyayı varsayılan daldan sil.
