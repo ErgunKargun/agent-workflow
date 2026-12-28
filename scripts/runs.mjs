@@ -2,8 +2,10 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { changedCopies, changedSince, snapshot } from './changes.mjs';
+import { readDocument } from './documents.mjs';
 import { currentBranch, locate } from './git.mjs';
 import { checkChanges, checkWrite, guardsOf, limitsOf, settingsFor } from './policy.mjs';
+import { versionOf } from './record.mjs';
 import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -46,13 +48,14 @@ export const alone = (step) => (project, ...more) => inCopy(project.root, () => 
 
 /**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
- * @returns the run with that time and with the files it finds. It has ended with a problem when the branch is no longer the one its start was checked on
+ * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when the branch is no longer the one its start was checked on
  */
 export async function claim(folder, run) {
   const placed = await inCopy(run.root, () => withLock(folder, 'runs', () => {
     const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
     const moved = run.branch !== undefined && run.branch !== currentBranch(locate(run.root));
-    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
+    const version = run.work ? versionOf(Object.fromEntries(['requirements', 'design'].map((name) => [name, readDocument(run.root, run.work, name)]))) : null;
+    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
     saveRun(folder, it);
     return it;
   }));

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/config.mjs';
@@ -63,6 +63,14 @@ test('a refactoring gets a branch of its own', (t) => {
   work.put('src/half.js', 'x');
   fails('refactor start', /commit edilmemiş değişiklikler var: src\/half\.js/);
   rmSync(join(work.root, 'src/half.js'));
+  // The default branch has got a file that Git ignores here.
+  appendFileSync(join(work.root, '.git/info/exclude'), '.env\n');
+  work.put('.env', 'KEY=only here');
+  origin.put('.env', 'x');
+  origin.commit('env');
+  fails('refactor start', /dalına geçilemedi[^]*\.env/);
+  assert.equal(readFileSync(join(work.root, '.env'), 'utf8'), 'KEY=only here');
+  origin.git('reset', '-q', '--hard', 'HEAD~1');
   // Somebody else's role is at work in this copy.
   saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's2', root: work.root, config: defaults }));
   fails('refactor start', /coder bu kopyada hâlâ çalışıyor.*aw runs end a1/);
@@ -114,9 +122,9 @@ test('the role works only on that branch', (t) => {
   hook('SubagentStop', { ...ROLE, agent_id: 'r1', last_assistant_message: 'x' });
   assert.deepEqual([runs()[0].refactor, runs()[0].work, runs()[0].problem], [own, null, null]);
 
-  // One that ended may be asked again, but only while the session is still on this.
-  assert.equal(uses('Read', { file_path: 'x' }), null);
-  hook('SubagentStop', { ...ROLE, agent_id: 'r1', last_assistant_message: 'x' });
+  // It runs on request, so one that ended does not go on by a message. The user is asked about its next start.
+  assert.match(uses('Read', { file_path: 'x' }).stopReason, /yalnızca kullanıcı isteyince/);
+  assert.equal(start('refactor').permissionDecision, 'ask');
   ok('refactor start refactor/other');
   assert.match(uses('Read', { file_path: 'x' }).stopReason, /başka bir iş üzerinde/);
   ok('resume 12');

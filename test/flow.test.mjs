@@ -134,6 +134,53 @@ test('start does not mix an item with other work', (t) => {
   fails('start 12 feature/other', /dalı claude\/quiet-fox/);
 });
 
+test('a file that Git ignores is never replaced', (t) => {
+  const { origin, work, ok, fails, branch } = onItem(t);
+  const name = 'feature/REQ-12-e-posta-degistirme';
+  const own = 'KEY=only here';
+  const kept = () => assert.equal(readFileSync(join(work.root, '.env'), 'utf8'), own);
+  const commits = (text) => { origin.put('.env', text); origin.git('add', '-f', '.env'); origin.commit('env'); };
+  origin.put('.gitignore', '.env\n');
+  origin.commit('ignore');
+  work.git('pull', '-q');
+  work.put('.env', own);
+
+  // A new branch would start at a default branch that has such a file.
+  commits('one');
+  fails('start 12', /dalına geçilemedi[^]*\.env/);
+  kept();
+  assert.equal(branch(), 'master');
+  origin.git('rm', '-q', '.env');
+  origin.commit('without');
+  ok('start 12');
+
+  // The branch gets one on GitHub while it is open here.
+  origin.git('switch', '-q', name);
+  commits('two');
+  origin.git('switch', '-q', 'master');
+  fails('resume 12', /\.env/);
+  kept();
+  // It is on the branch here, and another branch is open.
+  rmSync(join(work.root, '.env'));
+  ok('resume 12');
+  work.git('switch', '-q', 'master');
+  work.put('.env', own);
+  fails('resume 12', /dalına geçilemedi[^]*\.env/);
+  kept();
+  // It is only on GitHub.
+  work.git('branch', '-q', '-D', name);
+  fails('resume 12', /dalına geçilemedi[^]*\.env/);
+  kept();
+
+  // A branch without work of its own follows the default branch.
+  origin.git('branch', '-q', '-D', name);
+  work.git('update-ref', '-d', `refs/remotes/origin/${name}`);
+  work.git('switch', '-q', '-c', name);
+  commits('three');
+  fails('start 12', /\.env/);
+  kept();
+});
+
 test('a step stops when another copy has changed the item since it was read', (t) => {
   const { origin, work, texts, github, ok, fails, branch, recorded } = onItem(t);
   const approved = { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts };
@@ -292,7 +339,7 @@ test('a branch takes what GitHub has of it, and the newest default branch only w
   origin.put('src/there.js', 'other\n');
   origin.commit('at the same time');
   origin.git('switch', '-q', 'master');
-  fails('resume 12', /claude\/session-1 bu kopyada ve GitHub'da farklı ilerlemiş/);
+  fails('resume 12', /claude\/session-1 GitHub'daki hâline getirilemedi/);
   assert.equal(head(), here);
 });
 
