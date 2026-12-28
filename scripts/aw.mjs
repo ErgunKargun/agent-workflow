@@ -91,7 +91,8 @@ async function runRole(role) {
   const { config, errors, folder, root } = project;
   if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`${role} rolü Claude ile çalışır; onu Agent aracı başlatır.`);
   // Whether the user wants a role that only runs on request was asked by the hook.
-  const refused = checkStart(await readStart(project, session, project, role));
+  const ready = await readStart(project, session, project, role);
+  const refused = checkStart(ready);
   if (refused?.decision === 'deny') refuse(refused.reason);
   const task = await input() || refuse('Görev boş. Onu standart girdiden ver.');
 
@@ -99,11 +100,11 @@ async function runRole(role) {
   const { model, effort } = settings;
   const on = focusOf(project, session);
   const { work, portfolio } = on;
-  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on, config }), model, effort };
+  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...on, branch: ready.branch, config }), model, effort };
   const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
   run = await claim(folder, run);
   await recordRun(project, run);
-  const late = checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
+  const late = run.problem ?? checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
   const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
   let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
   /** Its sandbox keeps the role from committing. Pages that are not in order would only come back from the review. */

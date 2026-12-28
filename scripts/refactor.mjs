@@ -4,7 +4,7 @@ import { commitOf, currentBranch, git, locate } from './git.mjs';
 import { all, placeOf } from './github.mjs';
 import { focus, readSession } from './project.mjs';
 import { checkHeadings, findPull, readReview, sendPull } from './pulls.mjs';
-import { lastRun, unfinished } from './runs.mjs';
+import { alone, lastRun, unfinished } from './runs.mjs';
 import { refactorStep } from './stage.mjs';
 import { GATE } from './work.mjs';
 
@@ -40,7 +40,7 @@ const isOn = (root, { tip, own }) => ({ state, head: { sha } }) => state === 'op
  * @param scheduled whether a schedule started this. Then the settings have to know of one, and it leaves alone what waits for somebody else
  * @returns the branch and whether something broken off goes on there, with what readRefactor says
  */
-export async function startRefactor(project, session, { name, scheduled = false } = {}) {
+export const startRefactor = alone(async (project, session, { name, scheduled = false } = {}) => {
   const { root, config: { agents: { refactor: { enabled, mode } } }, environment, folder } = project;
   if (!enabled) throw new Error('refactor rolü kapalı, bu yüzden hiçbir şey başlamaz. Kullanıcı isterse açılır: aw config set agents.refactor.enabled true');
   if (scheduled && mode !== 'scheduled') throw new Error('Ayarda refactor için bir zamanlama yok, bu yüzden zamanlanmış çalışma hiçbir şey yapmaz. Görevi kullanıcı claude.ai/code/routines sayfasında durdurur.');
@@ -63,13 +63,13 @@ export async function startRefactor(project, session, { name, scheduled = false 
   await checkOut(project, branch);
   focus(project, session, { refactor: branch.name });
   return { branch: branch.name, goesOn, ...state };
-}
+});
 
 /**
  * Sends the finished refactoring to the review.
  * @param text the description; an open pull request keeps its own when this is empty
  */
-export async function sendRefactor(project, session, { title, text }) {
+export const sendRefactor = alone(async (project, session, { title, text }) => {
   const { root, folder, defaultBranch: base } = project;
   const name = readSession(project, session)?.refactor;
   if (!name || currentBranch(locate(root)) !== name) throw new Error('Bu kopyada refactor dalı açık değil. Önce: aw refactor start');
@@ -86,4 +86,4 @@ export async function sendRefactor(project, session, { title, text }) {
   if (!words) throw new Error('PR açıklaması boş. Onu standart girdiden ver.');
   if (!pull && !title) throw new Error('Başlık gerekli: aw refactor pr <başlık>');
   return sendPull(project, { folder: root, branch: name, base, pull, title: title && `refactor: ${title.replace(/^refactor: */i, '')}`, body: `${MARK}\n\n${words}\n` });
-}
+});
