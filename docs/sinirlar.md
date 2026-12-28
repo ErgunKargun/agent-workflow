@@ -22,7 +22,7 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 
 - Ajanlar GitHub'da senin adınla çalışır. Kancalar yanlışlıkla veya kandırılarak sıra atlamayı durdurur, ama bilerek dolanan bir ajanı GitHub senden ayırt edemez. Kesin sınır, ajanın anahtarında olmayan yetkilerdir: production onayı ve dal koruması.
 - Kanca bir komutu okur, çalıştırılan programın içine bakmaz. Rolün değiştirdiği dosyalar bu yüzden bitişte ayrıca denetlenir.
-- Bu denetim projenin klasörünü ve onun içindeki diğer çalışma kopyalarını kapsar. Klasörün dışına bakılmaz.
+- Bu denetim projenin klasörünü ve onun içindeki diğer çalışma kopyalarını kapsar. Klasörün dışına ve Git'in kendi klasörüne (`.git`) bakılmaz. İzini bilerek gizleyen bir programı yakalamaz; ona karşı koruma, komutlara verdiğin izinler ve PR'daki denetimlerdir.
 - Git'in yok saydığı dosyalardan yalnızca `.env*`, `CLAUDE.local.md`, `.mcp.json` ve bir rolün `!` kuralıyla kapatılan yerler denetlenir. Paketler ve derleme çıktısı denetlenmez. Bütünüyle yok sayılan bir klasördeki dosyayı korumak için kural onu yoluyla anmalıdır, örneğin `!secrets/key.json`.
 - GitHub'daki otomatik Codex incelemesinin modeli ve eforu dışarıdan görülemez. Codex ayarlarından bakabilirsin.
 
