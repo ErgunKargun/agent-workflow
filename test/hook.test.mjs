@@ -334,6 +334,8 @@ test('the hooks are connected so that a failed start check blocks', () => {
   assert.equal(agent.matcher, 'Agent');
   assert.equal(agent.hooks[0].onFailure, 'block');
   for (const [tool, expected] of [['Bash', true], ['AskUserQuestion', true], ['mcp__x__y', true], ['Agent', false]]) assert.equal(new RegExp(others.matcher).test(tool), expected, tool);
+  // The hook has to say no before Claude Code stops waiting for it and lets the call through.
+  for (const { hooks: [{ args, timeout }] } of hooks.PreToolUse) assert.ok(Number(args[1]) > 0 && Number(args[1]) + 8 <= timeout);
   const after = (event) => hooks[event][0].matcher.split('|').sort();
   assert.deepEqual(after('PostToolUse'), ['Agent', 'AskUserQuestion', 'Bash', 'Monitor', 'PowerShell']);
   assert.deepEqual(after('PostToolUseFailure'), ['Bash', 'Monitor', 'PowerShell']);
