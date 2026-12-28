@@ -38,7 +38,7 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 **Oturumlar ve kota**
 
 - `max` efor saklanamadığı için her yeni oturumda `/effort max` gerekir.
-- Bir oturum tek işte çalışır, aynı kopyada tek rol yazar.
+- Bir oturum tek işte çalışır, aynı kopyada tek rol yazar. Bir rol çalışırken o kopyada dal değişmez. İki işi aynı anda yürütmek için ikinci bir kopya aç.
 - Token kaydına ana oturum ve GitHub'daki Codex incelemesi girmez. Aboneliğin kalan kotası okunamaz, tahmin de edilmez.
 - Codex'e geçirdiğin bir rol ağa erişemez: bağımlılık kuramaz ve PR'daki bir yorumu kendisi cevaplayamaz. Yazdıklarını iş akışı commit eder.
 - Codex rolü bitince arkada bıraktığı programlar da kapatılır. macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir.
