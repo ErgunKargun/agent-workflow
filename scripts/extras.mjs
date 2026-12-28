@@ -15,7 +15,6 @@ export const USAGE = `  aw portfolio                   çıkan sürüm için por
   aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
   aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır`;
 
-/** Where the refactoring stands, for the user. */
 /** What to do when waiting for the pull request of a refactoring brought nothing. */
 export const afterWaiting = ({ waitsFor, noReview }) => {
   if (waitsFor !== 'github') return null;
@@ -24,6 +23,7 @@ export const afterWaiting = ({ waitsFor, noReview }) => {
     : 'Yarım saattir sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur ve kullanıcıya söyle.';
 };
 
+/** Where the refactoring stands, for the user. */
 const describe = ({ pull, waitsFor, why, next }) => [...(pull ? [`Refactor PR'ı #${pull.number} ${pull.title}: ${pull.url}`] : []), why, ...(waitsFor ? [`Beklenen: ${WAITS[waitsFor]}`] : []), `Sıradaki adım: ${next}`];
 
 export const commands = {
