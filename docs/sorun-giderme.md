@@ -15,6 +15,8 @@ description: Bir şey durduğunda ne yazar, ne demektir, ne yapılır.
 | ... için geçerli ... onayı yok | Belge değişmiş veya onaylanmamış. Yeni kart iste |
 | Bu kopyadaki ... onaylanan metin değil | Onaylanan metni almak için `aw resume 12`, değişikliği onaylatmak için yeni kart |
 | ... hâlâ çalışıyor görünüyor | Bitmesini bekle. Oturum kapandığı için yarıda kaldıysa `aw runs end <kimlik>` |
+| Rol başlarken bu kopyada başka bir dala geçildi | Aynı klasörde başka bir oturum dal değiştirmiş. `aw resume 12`, sonra rol yeniden başlatılır |
+| Başka bir aw işlemi bir dakikadır bitmedi | Aynı klasördeki diğer oturumun komutu sürüyor. Biraz sonra yeniden dene |
 | ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>`; portföy ve refactor çalışmasında numara yazılmaz |
 | ... rolünün dosyası ayarla aynı değildi ve yeniden yazıldı | Bir mesaj daha yaz; Claude Code yeni dosyayı o zaman okur |
 | Ayar geçersiz | Satırda hangi alanın neden yanlış olduğu yazar. Düzeltme PR ile gelir |
