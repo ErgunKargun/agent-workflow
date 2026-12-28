@@ -20,8 +20,10 @@ export function readDocument(root, number, name) {
   }
 }
 
-const printsOf = (record, names) => Object.fromEntries(names.map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** The texts a card stands for. A design answers certain requirements, so its card stands for those as well. */
+const printsOf = (record, kind) => Object.fromEntries(KINDS[kind === 'design' ? 'small' : kind].map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));
+/** Whether an answer to the card still means the texts in the record. */
+const stands = (record, { kind, prints }) => JSON.stringify(printsOf(record, kind)) === JSON.stringify(prints) && (kind !== 'design' || approvals(record).requirements);
 
 /** The card for the texts that are in the record now. */
 function cardOf({ number, title, url, record }, kind) {
@@ -54,7 +56,7 @@ export async function prepareCard(project, session, number, kind) {
   });
   const given = approvals(work.record);
   if (names.every((name) => given[name])) return null;
-  changeSession(project, session, { card: { number, kind, prints: printsOf(work.record, names) } });
+  changeSession(project, session, { card: { number, kind, prints: printsOf(work.record, kind) } });
   return cardOf(work, kind);
 }
 
@@ -72,7 +74,7 @@ export async function showCard(project, session, id, questions) {
   if (!ready) return { refused: 'Onay kartını aw hazırlar: aw card <no> <requirements | design | small>. Bu soru bir onay kartı değilse seçeneğin adında "onayla" geçmesin.' };
   if (questions.length > 1 || !new RegExp(`#${ready.number}\\b`).test(questions[0].question)) return { refused: `Hazırlanan kart #${ready.number} için. Onu tek soru olarak, aw card çıktısındaki gibi göster.` };
   const work = await readWork(project, ready.number);
-  if (!work.record || !same(printsOf(work.record, KINDS[ready.kind]), ready.prints)) return { refused: `#${ready.number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${ready.number} ${ready.kind}` };
+  if (!work.record || !stands(work.record, ready)) return { refused: `#${ready.number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${ready.number} ${ready.kind}` };
   const question = cardOf(work, ready.kind);
   changeSession(project, session, { shown: { ...ready, id, question: question.question } });
   return { questions: [question] };
@@ -85,7 +87,7 @@ export async function showCard(project, session, id, questions) {
 export async function takeAnswer(project, session, id, { answers, annotations } = {}) {
   const { shown } = readSession(project, session) ?? {};
   if (shown?.id !== id) return null;
-  const { number, kind, prints, question } = shown;
+  const { number, kind, question } = shown;
   if (answers?.[question] !== APPROVE || annotations?.[question]?.notes?.trim()) {
     changeSession(project, session, { shown: undefined, card: undefined });
     return `#${number} için onay verilmedi. Kullanıcının yazdığını belgeye işle, sonra yeni kart hazırla. Onay gelmeden hiçbir şey başlamaz.`;
@@ -93,7 +95,7 @@ export async function takeAnswer(project, session, id, { answers, annotations } 
   changeSession(project, session, { shown: undefined });
   try {
     await changeWork(project, number, (record) => {
-      if (!same(printsOf(record, KINDS[kind]), prints)) throw new Error('metin, kart açıkken değişmiş');
+      if (!stands(record, shown)) throw new Error('metin, kart açıkken değişmiş');
       return approve(record, KINDS[kind], new Date().toISOString());
     });
   } catch (error) {
@@ -118,7 +120,7 @@ async function selected(project, session, place) {
     if (small !== Boolean(known.small)) changeSession(project, session, { small });
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
-      number, open, blocked, branch, current: currentBranch(place), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
+      number, open, blocked, branch, current: currentBranch(place), approvals: approvals(record), differs: KINDS.small.filter(differs),
       failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
     };
   } catch (error) {
