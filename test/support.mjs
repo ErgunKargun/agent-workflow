@@ -154,8 +154,8 @@ export function installed(t, settings, plans = {}) {
     const { status, stdout, stderr } = spawnSync(process.execPath, [AW, ...(Array.isArray(args) ? args : args.split(' '))], { cwd, input, encoding: 'utf8', env: { ...env, ...more } });
     return { status, text: stdout + stderr };
   };
-  const hook = (event, input = {}, { env: more = {}, session: id = 's1' } = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [HOOK], {
+  const hook = (event, input = {}, { env: more = {}, session: id = 's1', seconds } = {}) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [HOOK, ...(seconds ? [String(seconds)] : [])], {
       input: JSON.stringify({ session_id: id, cwd: work.root, hook_event_name: event, ...input }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: work.root, ...more },
     });
     assert.equal(status, 0, stderr);
@@ -182,7 +182,7 @@ export function hooked(t, settings) {
     const texts = documents(12, plan);
     github.change({ issues: [item(12, { ...texts, approved, record: { branch } })] });
     for (const [name, text] of Object.entries(texts)) work.put(`.agentic/work/12/${name}.md`, text);
-    if (branch) work.git('switch', '-q', '-c', branch);
+    if (branch && work.git('branch', '--show-current') !== branch) work.git('switch', '-q', '-c', branch);
     return texts;
   };
   return { ...project, hook, role, start, uses, prepare, recorded: () => parse(github.read().issues[0].body), agentFile: (name) => join(work.root, '.claude', 'agents', `${name}.md`) };

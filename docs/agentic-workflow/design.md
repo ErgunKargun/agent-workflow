@@ -146,7 +146,7 @@ proje/                              sistemin kurulduğu depo
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
 | Rol başlatılır | Rol kayıtlı ve açık mı, rol dosyası ayarla aynı mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
-| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor |
+| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor. Bitmiş bir rol sürdürülüyorsa başlangıç kontrolleri yeniden yapılır, yetkisi işin bugünkü hâline göre belirlenir ve kayıtta yeniden çalışıyor görünür. Oturum başka bir işe geçtiyse rol sürdürülemez |
 | Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir. `sudo` veya `timeout` gibi başka bir programın arkasındaki komut da okunur; hangisinin çalışacağı anlaşılmıyorsa komut reddedilir. Rol, `&` veya `setsid` gibi bir yolla arkada program bırakamaz |
 | Ana oturumun komutu biter | Komut, orchestrator'ın yazamayacağı bir dosyayı değiştirdiyse bunu ona söyler. Değişikliği kendisi geri almaz, çünkü kullanıcı da yapmış olabilir. Arka planda süren komuta bittiği kesinleşene kadar her mesajda ve biterken bakılır |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
@@ -158,7 +158,7 @@ Bu denetim yanlışlıkları ve talimat dışına çıkan bir rolü yakalar, kor
 
 Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Rol önce yerini ayırır, dosyaların hâline ondan sonra bakar; aynı anda başlayan iki yazan rolden yalnızca ilk yer ayıran çalışır. Codex bitince arkada bıraktığı programlar da kapatılır. Linux'ta kendini ayıran programı da Codex'in korumalı alanı kapatır (Codex 0.180.0 ile denendi). macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir; bunlar kapatılmaz.
 
-Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
+Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Claude Code, süresi dolan bir kancanın çağrısını engellemez. Bu yüzden kanca bir dakikalık süresinden önce kendisi durur ve rol başlatmayı, dosya yazmayı, komutu ve onay kartını reddeder. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
 
 ## 5. Roller, modeller ve ayar
 
