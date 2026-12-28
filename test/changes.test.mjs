@@ -286,18 +286,24 @@ test('of a copy that is gone the ignored files that count are missed as well', (
   const { root, git, put, commit } = repository(folder(t));
   put('.gitignore', '.env*\npackages/\n');
   commit('ignored');
+  // As on Windows, where Git also names a file that differs from its commit only in the ends of its lines.
+  git('config', 'core.autocrlf', 'true');
   const [other, broken] = ['copies/other', 'copies/broken'].map((path) => join(root, path));
   for (const path of [other, broken]) git('worktree', 'add', '-q', '-b', basename(path), path);
   // Claude Code gives a new copy the ignored files of the user and removes it again. Nothing is lost with those.
   for (const path of ['.env', 'copies/other/.env', 'copies/other/packages/x.js']) put(path, 'KEY=1\n');
   put('copies/other/.env.local', 'KEY=2\n');
+  put('copies/other/a.txt', 'one\n');
   writeFileSync(join(root, '.git', 'worktrees', 'broken', 'index'), 'broken');
   const before = snapshot(root, ['.env*']);
+  assert.deepEqual(Object.keys(before.copies[other].dirty), ['a.txt']);
   const copies = () => changedCopies(root, before, 'master', Date.now() + 60_000);
   assert.deepEqual(copies(), { [other]: {}, [broken]: null });
   for (const path of [other, broken]) rmSync(path, { recursive: true });
   // Nobody knows what was in one that could not be read before.
   assert.deepEqual(copies(), { [other]: { '.env.local': 'deleted' }, [broken]: null });
+  before.copies[other].head = '1'.repeat(40);
+  assert.equal(copies()[other], null);
 });
 
 test('whether a file can be run and odd names are part of a change', { skip: process.platform === 'win32' && 'Windows knows neither' }, (t) => {
