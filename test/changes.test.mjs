@@ -218,6 +218,29 @@ test('ignored files count where a rule guards them, and what programs leave behi
   assert.deepEqual(changedSince(root, before, 'master'), { '.claude/hooks/new.mjs': 'deleted', '.claude/settings.json': 'deleted', '.claude/skills/x/SKILL.md': 'deleted', '.env': 'deleted' });
 });
 
+test('in a folder that is ignored as a whole those rules count that name a place there', (t) => {
+  const { root, put, commit } = repository(folder(t));
+  put('.gitignore', 'secrets/\nout/\nnode_modules/\ndeep/in/\nacceptance/\n');
+  commit('ignored');
+  for (const path of ['secrets/key.json', 'secrets/sub/key.json', 'secrets/LICENSE', 'out/a/b/key.json', 'node_modules/key.json', 'node_modules/p/LICENSE', 'deep/in/key.json', 'acceptance/a.js']) put(path, 'one\n');
+  const key = 'secrets/key.json';
+  for (const [guards, found] of [
+    [[key], [key]],
+    [['/Secrets/KEY.json'], [key]],
+    [['secrets/k*'], [key]],
+    [['secrets/*/key.json'], ['secrets/sub/key.json']],
+    [['*/key.json'], ['node_modules/key.json', key]],
+    [['out/**/key.json'], ['out/a/b/key.json']],
+    [['out/a**'], ['out/a/b/key.json']],
+    [['deep/in/key.json', 'out/a/key.json', 'deep/key.json', 'deep/other/key.json'], ['deep/in/key.json']],
+    [['secrets/**', '!secrets/sub/**'], ['secrets/LICENSE', key]],
+    [['**/acceptance/**'], ['acceptance/a.js']],
+    // A rule for every folder does not mean what programs leave behind, also beside one that names a place.
+    [['key.json', '**/key.json', 'LICENSE*'], []],
+    [[key, 'LICENSE*'], [key]],
+  ]) assert.deepEqual(Object.keys(snapshot(root, guards).hidden).sort(), found.sort(), guards.join(' '));
+});
+
 test('what the user allowed for good is no change of the settings, everything else there is one', (t) => {
   const { root, put, commit } = repository(folder(t));
   const save = (settings) => put(ANSWERS, typeof settings === 'string' ? settings : JSON.stringify(settings));

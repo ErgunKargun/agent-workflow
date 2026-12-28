@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { ANSWERS, answers } from './answers.mjs';
 import { git, locate } from './git.mjs';
-import { allowed } from './globs.mjs';
+import { allowed, reaches } from './globs.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -68,11 +68,20 @@ function copiesIn(root) {
   return list && [...list.matchAll(/^worktree (.+)$/gm)].map(([, path]) => locate(path)?.root).filter((copy) => copy?.startsWith(root + sep));
 }
 
-/** The ignored files that the rules are about. Git names a folder that is ignored as a whole only by itself; what is in it is asked for when the rules are about that folder. */
+/**
+ * The ignored files that the rules are about. Git names a folder that is ignored as a whole only by itself.
+ * In there is mostly what programs leave behind, so a rule for every folder does not count, only one that covers that folder or names a place in it.
+ */
 function guarded(root, ignored, guards) {
-  const folders = ignored.filter((path) => path.endsWith('/') && allowed(guards, `${path}x`));
-  const inside = folders.length ? git(root, ['--literal-pathspecs', 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', ...folders]) : '';
-  return inside === null ? null : [...ignored.filter((path) => !path.endsWith('/')), ...inside.split('\0').filter(Boolean)].filter((path) => allowed(guards, path));
+  const files = ignored.filter((path) => !path.endsWith('/') && allowed(guards, path));
+  for (const folder of ignored.filter((path) => path.endsWith('/'))) {
+    const about = guards.filter((rule) => rule.startsWith('!') || allowed([rule], `${folder}x`) || reaches(rule, folder));
+    if (about.every((rule) => rule.startsWith('!'))) continue;
+    const inside = git(root, ['--literal-pathspecs', 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', folder]);
+    if (inside === null) return null;
+    files.push(...inside.split('\0').filter((path) => path && allowed(about, path)));
+  }
+  return files;
 }
 
 /**
