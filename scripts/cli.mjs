@@ -5,6 +5,8 @@ export const session = process.env.CLAUDE_CODE_SESSION_ID;
 export const say = (...lines) => console.log(lines.flat().join('\n'));
 export const refuse = (text) => { throw new Error(text); };
 export const bullets = (lines) => lines.map((line) => `- ${line}`).join('\n');
+/** Whose turn it is, as the user reads it. */
+export const WAITS = { user: 'sen', orchestrator: 'orchestrator', github: 'GitHub' };
 export const table = (head, rows) => [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`);
 
 /** The project the command was started in. */

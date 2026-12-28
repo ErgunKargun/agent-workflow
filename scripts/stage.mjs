@@ -36,7 +36,27 @@ function openForTheGate({ number, record, pull, debt }, documentation) {
   return step('BLOCKED', 'user', `Kapı bu işi birleştirmez: ${problem.reason}.`, 'Nedeni kullanıcıya göster.');
 }
 
-function onTheBranch(facts, { reviewer, checks, maxRounds, documentation }) {
+/**
+ * What the review and the checks of an open pull request still need, as a step, or null.
+ * @param missing the roles a work item still needs. The other pull requests belong to none
+ */
+function openReview(number, pull, { reviewer, checks, maxRounds }, missing = []) {
+  const { clean, running, rounds } = reviewOf(pull.notes, pull.head, reviewer);
+  const check = openCheck(pull.checks, checks);
+  if (!clean && rounds >= maxRounds) return step('CHANGES_REQUESTED', 'user', `${rounds} inceleme turu temiz sonuç vermeden bitti.`, 'Açık bulguları ve seçenekleri kullanıcıya göster.');
+  if (pull.unresolvedThreads > 0) return step('CHANGES_REQUESTED', 'orchestrator', `${pull.unresolvedThreads} inceleme yorumu açık.`, 'Bulguları coder rolüne ver; düzelince cevapla ve kapat.');
+  if (pull.changesRequested) return step('CHANGES_REQUESTED', 'orchestrator', 'Bir inceleyen değişiklik istedi.', 'İsteneni coder rolüne ver.');
+  if (check?.failed) return step('CI_VALIDATION', 'orchestrator', `"${check.name}" denetimi başarısız.`, 'Hatanın nedenini bul ve ilgili role ver.');
+  // Their work changes the commit, so a review of this one is no use.
+  if (missing.length) return rolesFirst('PR incelemeye açık.', missing);
+  const latest = pull.head.slice(0, 7);
+  if (!clean && running) return step('REVIEWING', 'github', `Codex son commit'i (${latest}) inceliyor.`, `Bekle: aw wait ${number}`);
+  // Nothing but a new review helps then, and it may have to be asked for.
+  if (!clean) return step('REVIEWING', 'github', `Son commit (${latest}) için temiz inceleme sonucu yok.`, `Bekle: aw wait ${number}`, { noReview: true });
+  return check ? step('CI_VALIDATION', 'github', `"${check.name}" denetimi bitmedi.`, `Bekle: aw wait ${number}`) : null;
+}
+
+function onTheBranch(facts, options) {
   const { number, pull, missing, record: { state: { fixes } } } = facts;
   if (!pull) {
     const role = missing[0] ?? 'coder';
@@ -50,20 +70,7 @@ function onTheBranch(facts, { reviewer, checks, maxRounds, documentation }) {
       ? rolesFirst('Taslak PR açık.', missing)
       : step('PR_OPEN', 'orchestrator', 'Taslak PR açık ve gereken roller bitti.', `aw pr ${number} ready`);
   }
-  const { clean, running, rounds } = reviewOf(pull.notes, pull.head, reviewer);
-  const check = openCheck(pull.checks, checks);
-  if (!clean && rounds >= maxRounds) return step('CHANGES_REQUESTED', 'user', `${rounds} inceleme turu temiz sonuç vermeden bitti.`, 'Açık bulguları ve seçenekleri kullanıcıya göster.');
-  if (pull.unresolvedThreads > 0) return step('CHANGES_REQUESTED', 'orchestrator', `${pull.unresolvedThreads} inceleme yorumu açık.`, 'Bulguları coder rolüne ver; düzelince cevapla ve kapat.');
-  if (pull.changesRequested) return step('CHANGES_REQUESTED', 'orchestrator', 'Bir inceleyen değişiklik istedi.', 'İsteneni coder rolüne ver.');
-  if (check?.failed) return step('CI_VALIDATION', 'orchestrator', `"${check.name}" denetimi başarısız.`, 'Hatanın nedenini bul ve ilgili role ver.');
-  // Their work changes the commit, so a review of this one is no use.
-  if (missing.length) return rolesFirst('PR incelemeye açık.', missing);
-  const latest = pull.head.slice(0, 7);
-  if (!clean && running) return step('REVIEWING', 'github', `Codex son commit'i (${latest}) inceliyor.`, `Bekle: aw wait ${number}`);
-  // Nothing but a new review helps then, and it may have to be asked for.
-  if (!clean) return step('REVIEWING', 'github', `Son commit (${latest}) için temiz inceleme sonucu yok.`, `Bekle: aw wait ${number}`, { noReview: true });
-  if (check) return step('CI_VALIDATION', 'github', `"${check.name}" denetimi bitmedi.`, `Bekle: aw wait ${number}`);
-  const open = openForTheGate(facts, documentation);
+  const open = openReview(number, pull, options, missing) ?? openForTheGate(facts, options.documentation);
   if (open) return open;
   const own = (why) => step('READY_TO_MERGE', 'user', `${why} Koşullar tamam, birleştirme sende.`, `PR #${pull.number}: ${pull.url}`);
   if (!pull.sameRepository) return own('Dal bir fork\'ta.');
@@ -89,8 +96,38 @@ function releaseStep({ number, after: { release: { state, tag, url, out } } }, m
     : step(stage, 'orchestrator', `${tag} çıkmadı: ${url}`, 'Günlüğe bak. Neden giderilince: aw release');
 }
 
+/** What is left of the portfolio once a release is out, or null. It keeps the item open, never the release. */
+function portfolioStep({ number, after: { release: { tag } }, portfolio }, options) {
+  if (!portfolio || portfolio.state === 'done') return null;
+  const { state, record, pull, problem } = portfolio;
+  const now = (...rest) => step('PORTFOLIO_UPDATING', ...rest);
+  const skip = 'Kullanıcı bu sürümü portföyde istemiyorsa: aw portfolio skip <neden>';
+  if (state === 'none') return now('orchestrator', `${tag} çıktı, portföyde henüz yok.`, `aw portfolio. ${skip}`);
+  if (state === 'open') return now('orchestrator', `${tag} çıktı, portföy güncellemesi yarım: #${record.number}.${record.failure ? ` Son deneme: ${record.failure}` : ''}`, `Sürdür: aw portfolio. ${skip}`);
+  if (state === 'unknown') return now('orchestrator', `${tag} çıktı, ama portföy okunamadı: ${problem}`, `Bulutta portföy deposu oturuma eklenmeli, bilgisayarda gh onu okuyabilmeli. ${skip}`);
+  if (state === 'closed') return now('user', `Portföy PR'ı birleşmeden kapatılmış: ${pull.url}`, 'Kullanıcıya sor: yeniden mi hazırlansın (aw portfolio), bu sürüm portföyde görünmesin mi (aw portfolio skip <neden>)?');
+  const open = openReview(number, pull, { ...options, checks: [] });
+  if (!open) {
+    const passed = [...new Set(pull.checks.filter(({ conclusion }) => conclusion === 'success').map(({ name }) => name))];
+    return passed.length
+      ? now('user', `Portföy PR'ı hazır, birleştirme sende: ${pull.url}. Orada geçen denetimler: ${passed.join(', ')}`, 'Birleşince site yayımlanır.')
+      : now('user', `Portföy PR'ının incelemesi temiz, ama orada hiçbir denetim geçmedi. Sitenin derlendiği bilinmiyor: ${pull.url}`, 'Bunu kullanıcıya söyle; birleştirme onda. Birleşince site yayımlanır.');
+  }
+  return now(open.waitsFor, `Portföy PR'ı ${pull.url}: ${open.why}`, open.waitsFor === 'orchestrator' ? 'Kopyayı hazırla: aw portfolio. Düzeltmeyi coder yapar, sonra: aw portfolio send' : open.next, { noReview: open.noReview });
+}
+
+/** What the open pull request of a refactoring still needs. No approved item stands behind it, so its merge is up to the user. */
+export function refactorStep(pull, options) {
+  const now = (waitsFor, why, next, more) => ({ waitsFor, why, next, ...more });
+  const again = 'Dalına dön: aw refactor start. Düzeltmeyi refactor rolü yapar, sonra: aw refactor pr';
+  if (pull.draft) return now('orchestrator', 'Yeni commit\'ler gönderilirken yarıda kalmış.', again);
+  const open = openReview(pull.number, pull, options);
+  if (!open) return now('user', 'İnceleme temiz, denetimler yeşil. Birleştirme sende.', 'Birleştirmek veya kapatmak kullanıcının kararı.');
+  return now(open.waitsFor, open.why, { orchestrator: again, github: 'Bekle: aw refactor wait', user: open.next }[open.waitsFor], { noReview: open.noReview });
+}
+
 /** What comes after the merge, up to the end of the item. */
-function afterTheMerge(facts) {
+function afterTheMerge(facts, options) {
   const { number, pull, after: { tests, defects, debts, others, manual, release } } = facts;
   const [wait, merged] = [`Bekle: aw wait ${number}`, `PR #${pull.number} birleşti`];
   if (tests.state === 'unknown') return step('MERGED', 'orchestrator', `${merged}, ama projede sonraki testleri çalıştıran post-merge.yml yok.`, 'Dosyayı ekle: aw init. Onu ekleyen PR birleşince testler başlar.');
@@ -100,7 +137,7 @@ function afterTheMerge(facts) {
   if (tests.state === 'failed') return step('POST_MERGE_TESTING', 'orchestrator', `Birleştirmeden sonraki testler geçmedi: ${tests.url} Bu işe yazılmış hata kaydı yok${others.length ? `, başka kayıtlar var: ${numbers(others)}` : ''}.`, 'Çalışmanın günlüğüne bak. Neden giderilince: aw test');
   if (debts.length) return step('DOCUMENTING', 'orchestrator', `Eksik doküman kaydı açık: ${numbers(debts)}.`, `aw fix ${number} ${debts[0].number}`);
   if (manual.length) return step('RELEASE_READY', 'user', `Testler geçti. Yalnızca kullanıcının bakabileceği kriterler kaldı: ${manual.join(', ')}.`, `Nasıl deneneceğini anlat, sonra: aw card ${number} manual`);
-  return (release && releaseStep(facts, merged)) ?? step('COMPLETED', 'orchestrator', `${merged}, sonraki testler geçti${release ? `, ${release.tag} çıktı` : ''}.`, `aw done ${number}`);
+  return (release && (releaseStep(facts, merged) ?? portfolioStep(facts, options))) ?? step('COMPLETED', 'orchestrator', `${merged}, sonraki testler geçti${release ? `, ${release.tag} çıktı` : ''}.`, `aw done ${number}`);
 }
 
 /**
@@ -108,7 +145,7 @@ function afterTheMerge(facts) {
  *   `open` and `done` from the issue, `record` (null when unreadable), `approved` for each document, `failed` the role whose tries are used up,
  *   `branch` whether it is on GitHub, `pull` the pull request or null, `missing` the roles that still have to work,
  *   `debt` whether its documentation is written down as missing. An open `pull` says whether it is `linked` to the item and holds the `documents` of its branch.
- *   For a merged one `after` holds what readAfter in after.mjs returns
+ *   For a merged one `after` holds what readAfter in after.mjs returns, and `portfolio` what readPortfolio in portfolio.mjs returns once the release is out
  * @returns {{ stage: string, waitsFor: 'user' | 'orchestrator' | 'github' | null, why: string, next: string | null }}
  */
 export function stageOf(facts, options) {
@@ -116,7 +153,7 @@ export function stageOf(facts, options) {
   if (!open) return step('COMPLETED', null, done ? 'İş tamamlandı.' : 'Issue kapatılmış.', null);
   if (!record) return step('BLOCKED', 'user', 'Issue içindeki kayıt okunamıyor. Onaylar bilinmediği için hiçbir şey başlamaz.', 'Issue\'nun düzenleme geçmişinden son sağlam metni geri yükle.');
   if (record.state.blocked) return step('BLOCKED', 'user', record.state.blocked, `Neden ortadan kalkınca: aw block ${number}`);
-  if (pull?.state === 'merged') return afterTheMerge(facts);
+  if (pull?.state === 'merged') return afterTheMerge(facts, options);
   if (failed) return step('FAILED', 'user', `${failed} rolünün deneme sınırı doldu.`, `Kanıtı ve seçenekleri kullanıcıya göster. Devam edilecekse: aw retry ${number} ${failed}`);
   return beforeTheBranch(facts) ?? onTheBranch(facts, options);
 }

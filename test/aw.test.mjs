@@ -3,13 +3,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { defaults } from '../scripts/config.mjs';
 import { repositoryOf } from '../scripts/github.mjs';
-import { defaults } from '../scripts/project.mjs';
 import { find } from '../scripts/run.mjs';
 import { begin, claim, readRuns, saveRun } from '../scripts/runs.mjs';
 import { withLock } from '../scripts/store.mjs';
 import { rulesetFor } from '../scripts/workflows.mjs';
-import { alive, AW, clone, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
+import { alive, AW, clone, CONFIG, folder, installed, waitFor, withSite, workcopy } from './support.mjs';
 
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
 
@@ -328,7 +328,7 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
 /** A project whose first role stops in the middle of looking at the files until `go` is there. */
 function slowly(t, more = {}) {
   const writer = { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', enabled: true, approval: [] };
-  const all = project(t, { version: 1, agents: { refactor: writer, documentation: writer } }, more);
+  const all = project(t, { version: 1, agents: { devops: writer, documentation: writer } }, more);
   const { folder: home, work, env } = all;
   const at = (name) => join(home, name);
   mkdirSync(at('slow'));
@@ -341,7 +341,7 @@ function slowly(t, more = {}) {
     child.stdin.end('x');
     return { child, closed: new Promise((resolve) => child.on('close', (code) => resolve({ code, text }))) };
   };
-  const first = start('refactor', { record: at('first') }, `${at('slow')}${delimiter}${env.PATH}`);
+  const first = start('devops', { record: at('first') }, `${at('slow')}${delimiter}${env.PATH}`);
   return { ...all, at, start, first, looks: waitFor(() => existsSync(at('looks'))), go: () => writeFileSync(at('go'), '') };
 }
 const SLOW = { skip: process.platform === 'win32' && 'a stand-in for git would not be found there' };
@@ -351,7 +351,7 @@ test('a Codex role has its place before it looks at the files', SLOW, async (t) 
   await looks;
   const { code, text } = await start('documentation', { record: at('second') }).closed;
   assert.equal(code, 1);
-  assert.match(text, /refactor/);
+  assert.match(text, /devops/);
   assert.equal(existsSync(at('second')), false);
   // What was there before it looked is not its work.
   work.put('src/a.js', 'by somebody else');
@@ -359,7 +359,7 @@ test('a Codex role has its place before it looks at the files', SLOW, async (t) 
   const { code: status, text: answer } = await first.closed;
   assert.equal(status, 0, answer);
   assert.equal(existsSync(at('first')), true);
-  assert.deepEqual(runs().map(({ role, problem }) => [role, problem]), [['refactor', null]]);
+  assert.deepEqual(runs().map(({ role, problem }) => [role, problem]), [['devops', null]]);
 });
 
 test('a Codex role that is stopped while it looks at the files leaves no open record', SLOW, async (t) => {
@@ -468,11 +468,19 @@ test('doctor names what is missing on GitHub', (t) => {
   it.origin.commit('scan');
   assert.match(it.aw('doctor').text, /✓ CodeQL/);
 
+  // The site of the owner is no part of the project, so that it cannot be read is only said.
+  assert.match(it.aw('doctor').text, /\n– Portföy: site okunamadı.*o\/o\.github\.io.*404.*portfolio\.enabled/);
+  withSite(it);
+  const shown = it.aw('doctor');
+  assert.equal(shown.status, 0, shown.text);
+  assert.match(shown.text, /✓ CodeQL\n✓ Portföy\n/);
+
   // A private repository without a paid plan has neither, and a key may not be allowed to ask. That is said, but it is no mistake of the project.
   it.github.change({ private: true, refuse: [{ on: 'rules/branches', status: 403 }] });
   const closed = it.aw('doctor');
   assert.equal(closed.status, 0, closed.text);
-  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: özel depoda/);
+  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: kişisel hesapta yalnızca herkese açık depoda/);
+  assert.doesNotMatch(closed.text, /Portföy/);
   it.github.change({ private: false, refuse: [{ on: 'default-setup', status: 403 }] });
   assert.match(it.aw('doctor').text, /\n– CodeQL: durumu bu girişle okunamıyor/);
   it.github.change({ refuse: [{ on: 'rules/branches', status: 500 }] });

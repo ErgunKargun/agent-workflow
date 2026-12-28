@@ -2,20 +2,25 @@
 /** The command of the workflow. The orchestrator runs it for the user, who can run it as well. */
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { instructions, overview } from './agents.mjs';
+import { commitMessage, instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
+import { commitFiles, openChanges } from './branches.mjs';
+import { installedPlugins } from './claude.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
 import { runCodex } from './codex.mjs';
-import { ROLES, values, withValue } from './config.mjs';
+import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
-import { locate } from './git.mjs';
+import * as extras from './extras.mjs';
+import { commitDocs } from './flow.mjs';
+import { currentBranch, locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { checkRun, checkStart } from './policy.mjs';
 import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
 import { unlessDone } from './run.mjs';
-import { begin, claim, inspect, readRun, readRuns, saveRun } from './runs.mjs';
+import { begin, claim, inspect, readRun, readRuns, saveRun, writtenBy } from './runs.mjs';
+import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
 import { recordRun } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
 
@@ -24,6 +29,7 @@ const USAGE = `Kullanım:
   aw doctor                      kurulumu, GitHub ayarlarını ve modelleri denetler
   aw ruleset                     varsayılan dalı koruyan kural dosyasını yazar; GitHub'da kullanıcı içe aktarır
   aw agents                      rolleri, modellerini ve eforlarını gösterir
+  aw skills [ad]                 becerileri gösterir: açık mı, kim ne zaman kullanır, kurulu mu
   aw config                      geçerli ayarı gösterir
   aw config set <yol> <değer>    ayarı bu oturum için değiştirir, örneğin agents.coder.effort max
                                  (birbirine bağlı ayarlar için birden çok yol ve değer yazılabilir)
@@ -33,7 +39,10 @@ const USAGE = `Kullanım:
   aw runs end <kimlik>           yarıda kalmış bir çalışmanın kaydını kapatır
 
 İşler:
-${items.USAGE}`;
+${items.USAGE}
+
+Portföy ve refactor:
+${extras.USAGE}`;
 
 const listed = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`);
 
@@ -69,8 +78,10 @@ async function set(args) {
   // The files belong where the session looks for them. This command may run in another worktree.
   const { errors } = writeRoles(next, known.root);
   say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'Kullanıcının bir sonraki mesajından itibaren geçerli, bu oturumla birlikte biter. Kalıcı yapmak için: aw config publish');
-  const shared = args.filter((path, i) => i % 2 === 0 && !path.startsWith('agents.'));
+  const paths = args.filter((_, i) => i % 2 === 0);
+  const shared = paths.filter(isCommon);
   if (shared.length) say(`GitHub'daki kapı ve denetimler oturumun ayarını bilmez. ${shared.join(', ')} orada ancak bu PR birleşince değişir.`);
+  if (paths.some((path) => path.startsWith('skills.'))) say('Açılan becerinin kurulu olup olmadığını aw skills gösterir.');
   const { model, effort } = next.config.agents.orchestrator;
   if (changed.includes('orchestrator')) say(`Ana oturumun modelini kullanıcı değiştirir: /model ${model} ve /effort ${effort}`);
 }
@@ -87,20 +98,32 @@ async function runRole(role) {
 
   const settings = config.agents[role];
   const { model, effort } = settings;
-  const { work, small } = readSession(project, session) ?? {};
-  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, work, small, branch: ready.branch, config }), model, effort };
+  const { work, portfolio } = ready.on;
+  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...ready.on, branch: ready.branch, config }), model, effort };
   const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
   run = await claim(folder, run);
   await recordRun(project, run);
   const late = run.problem ?? checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
-  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, settings)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
-  const problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
+  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
+  let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
+  /** Its sandbox keeps the role from committing. Pages that are not in order would only come back from the review. */
+  const commit = async () => {
+    if (role === 'documentation') return work ? commitDocs(project, work) : { files: [], problems: [] };
+    const files = writtenBy(project, run, openChanges(root));
+    const branch = currentBranch(locate(root));
+    if (files.length === 0) return { files, problems: [] };
+    if (!branch || ['master', 'main', project.defaultBranch].includes(branch)) return { files: [], problems: [`Bu kopyada bir iş dalı açık değil (${branch ?? 'hiçbir dal'}). Dosyalar yerinde duruyor: ${files.join(', ')}`] };
+    await commitFiles(root, files, commitMessage(answer.text) ?? `chore: ${role}${work ? ` for #${work}` : ''}`);
+    return { files, problems: [] };
+  };
+  const { files, problems } = problem || portfolio || settings.write.length === 0 ? { files: [], problems: [] } : await commit().catch((error) => ({ files: [], problems: [error.message] }));
+  if (problems.length) problem = `Hiçbir ${role === 'documentation' ? 'doküman' : 'dosya'} commit edilmedi, önce bunlar düzelmeli:\n${bullets(problems)}`;
   done();
   const endedAt = Date.now();
   const { tokens = null } = answer;
   await recordRun(project, { ...run, endedAt, problem, tokens, told: true });
   if (problem) refuse(`${role} rolünün sonucu kullanılamaz: ${problem}`);
-  say(answer.text, '', '---', `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
+  say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Denetimden geçti ve commit' : 'Commit'} edildi: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
 }
 
 const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} dakika`;
@@ -128,6 +151,18 @@ const commands = {
   agents() {
     const project = current();
     say(...remarks(project), overview(project.config));
+  },
+
+  async skills([name]) {
+    const { config } = current();
+    if (name && !Object.hasOwn(SKILLS, name)) refuse(`${name} kayıtta yok. Kayıttaki beceriler: ${Object.keys(SKILLS).join(', ')}`);
+    const plugins = await installedPlugins();
+    if (name) return say(describe(name, config, plugins));
+    const missing = missingSkills(config, plugins);
+    return say(table(['Beceri', 'Durum', 'Roller', 'İnceleme', 'Kurulum'], skillRows(config, plugins)), '', ...(missing.length ? [
+      'Açık olup kurulu olmayanları kullanıcı kurar. Bilgisayarda:', '', ...installCommands(missing, plugins), '',
+      'Bulut oturumları hesaba eklenen eklentileri kullanır: claude.ai/customize/plugins altında ErgunKargun/agent-workflow marketplace\'i eklenir. Oradan eklenen eklenti bilgisayarda da görünür.', '',
+    ] : []), 'Bir becerinin ayrıntısı: aw skills <ad>');
   },
 
   async config([action, ...args]) {
@@ -159,7 +194,7 @@ const commands = {
   },
 };
 
-Object.assign(commands, items.commands);
+Object.assign(commands, items.commands, extras.commands);
 const [name, ...args] = process.argv.slice(2);
 try {
   if (Object.hasOwn(commands, name ?? '')) await commands[name](args);

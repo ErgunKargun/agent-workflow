@@ -4,9 +4,10 @@ import { join, relative, sep } from 'node:path';
 import { changedCopies, changedSince, snapshot } from './changes.mjs';
 import { readDocument } from './documents.mjs';
 import { currentBranch, locate } from './git.mjs';
-import { checkChanges, guardsOf, limitsOf } from './policy.mjs';
+import { checkChanges, checkWrite, guardsOf, limitsOf, settingsFor } from './policy.mjs';
+import { focusOf } from './project.mjs';
 import { versionOf } from './record.mjs';
-import { readFolder, readJson, withLock, writeJson } from './store.mjs';
+import { isLocked, readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
 export const readRun = (folder, id) => readJson(file(folder, id));
@@ -17,15 +18,23 @@ export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
  * A role that starts now, together with what the settings allow it.
  * @param work the number of the work item it belongs to
  * @param small whether that item is a small job
+ * @param portfolio the copy of the portfolio it works in instead of an item
+ * @param refactor the branch of the refactoring it works on instead of an item
  * @param branch what the working copy showed when the start was checked
  */
-export function begin({ id, role, session, root, work = null, small = false, branch, config }) {
+export function begin({ id, role, session, root, work = null, small = false, portfolio = null, refactor = null, branch, config }) {
   const startedAt = Date.now();
   return {
-    id, role, session, root, work, small, branch, startedAt, endedAt: null, ...limitsOf(config, { role, small, startedAt }), guards: guardsOf(config),
+    id, role, session, root, work, small, portfolio, refactor, branch, startedAt, endedAt: null, ...limitsOf(config, { role, small, portfolio, startedAt }), guards: guardsOf(config),
     earlier: 0, model: null, effort: null, tokens: null, corrections: 0, problem: null, told: false,
   };
 }
+
+/** Why what a run has left may not be sent yet, or null. */
+export const unfinished = (run) => (!run ? 'henüz çalışmadı' : !run.endedAt ? 'hâlâ çalışıyor' : run.problem ? `sorunla bitti: ${run.problem}` : null);
+
+/** The run that was started last among those that `belongs` picks. */
+export const lastRun = (folder, belongs) => readRuns(folder).filter(belongs).sort((a, b) => a.startedAt - b.startedAt).at(-1);
 
 /**
  * A role that had finished and goes on. Its time, its files and its limits are judged from here; `earlier` keeps the time it already used.
@@ -38,16 +47,32 @@ const inCopy = (root, action) => withLock(join(locate(root).gitDir, 'agentic'), 
 /** A step for a project that changes the branch of its working copy or needs it to stay as it is. */
 export const alone = (step) => (project, ...more) => inCopy(project.root, () => step(project, ...more));
 
+/** Held while the copy of the portfolio is built, sent and removed. What a role wrote there meanwhile would be lost. */
+const SENDING = 'portfolio-copy';
+export const isSending = (folder) => isLocked(folder, SENDING);
+export const whileSending = (folder, action) => withLock(folder, SENDING, action);
+/** The run that was started last, once none can be on its way there any more. With the lock above no later one begins. */
+export const settledRun = (folder, belongs) => withLock(folder, 'runs', () => lastRun(folder, belongs));
+
+/** Why a run may not begin although its start was allowed a moment ago, or null. */
+function overtaken(folder, run) {
+  const place = locate(run.root);
+  if (run.branch !== undefined && run.branch !== currentBranch(place)) return 'Rol başlarken bu kopyada başka bir dala geçildi.';
+  const now = focusOf(place, run.session);
+  if (['work', 'portfolio', 'refactor'].some((key) => run[key] !== now[key])) return 'Rol başlarken oturum başka bir işe geçti.';
+  return run.portfolio && isSending(folder) ? 'Portföyün kopyası şu anda gönderiliyor.' : null;
+}
+
 /**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
- * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when the branch is no longer the one its start was checked on
+ * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when what its start was checked on is no longer so
  */
 export async function claim(folder, run) {
   const placed = await inCopy(run.root, () => withLock(folder, 'runs', () => {
     const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
-    const moved = run.branch !== undefined && run.branch !== currentBranch(locate(run.root));
+    const problem = overtaken(folder, run);
     const version = run.work ? versionOf(Object.fromEntries(['requirements', 'design'].map((name) => [name, readDocument(run.root, run.work, name)]))) : null;
-    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
+    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(problem && { endedAt: startedAt, problem }) };
     saveRun(folder, it);
     return it;
   }));
@@ -107,6 +132,19 @@ export function inspect(project, run, made) {
   if (foreign.length === 0) return { problem: null };
   const files = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
   return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+}
+
+/**
+ * The files a role has written that may be committed for it. What its failed tries just before this run have left is part of them.
+ * @param paths files that nobody has committed yet
+ */
+export function writtenBy(project, run, paths) {
+  const earlier = readRuns(project.folder).filter((other) => other.startedAt < run.startedAt && ['role', 'root', 'work', 'refactor'].every((key) => other[key] === run[key])).sort((a, b) => b.startedAt - a.startedAt);
+  const good = earlier.findIndex((other) => !unfinished(other));
+  const tries = [run, ...earlier.slice(0, good < 0 ? undefined : good)];
+  const changes = changedSince(run.root, tries.findLast(({ before }) => before)?.before, project.defaultBranch) ?? {};
+  const config = settingsFor(project.config, run);
+  return paths.filter((path) => Object.hasOwn(changes, path) && checkWrite({ config, role: run.role, path }) === null);
 }
 
 const commandFile = (folder, id) => join(folder, 'commands', `${id.replace(/[^\w-]/g, '_')}.json`);

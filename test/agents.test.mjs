@@ -7,9 +7,8 @@ import { test } from 'node:test';
 import { instructions, overview, render, writeAgents } from '../scripts/agents.mjs';
 import { resolve, ROLES, withValue } from '../scripts/config.mjs';
 
-const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-const configured = (path, value) => resolve({ defaults, project: path ? withValue({ version: 1 }, path, value) : { version: 1 }, environment: 'local' }).config;
-const agents = configured().agents;
+const configured = (path, value) => resolve({ project: path ? withValue({ version: 1 }, path, value) : { version: 1 }, environment: 'local' }).config;
+const config = configured();
 
 function repository(t) {
   const root = mkdtempSync(join(tmpdir(), 'aw-agents-'));
@@ -20,19 +19,26 @@ function repository(t) {
 }
 
 test('every role has instructions and the orchestrator text fits into a hook', () => {
-  for (const role of ROLES) assert.ok(instructions(role, agents[role]).length > 900, role);
-  // A hook may add 10,000 characters; the state of the session needs some of them.
-  assert.ok(instructions('orchestrator', agents.orchestrator).length <= 7000);
+  for (const role of ROLES) assert.ok(instructions(role, config).length > 900, role);
+  // A hook may add 10,000 characters. The state of a busy session takes about 2,000 of them, see hook.test.mjs.
+  assert.ok(instructions('orchestrator', config).length <= 7_700);
 });
 
 test('the roles share the common rules and learn where they may write', () => {
-  assert.match(instructions('coder', agents.coder), /Never push to the default branch[\s\S]*You may change files that match[\s\S]*!\.github\/\*\*/);
-  assert.match(instructions('security', agents.security), /You may not change any file/);
-  assert.doesNotMatch(instructions('orchestrator', agents.orchestrator), /You are one role/);
+  assert.match(instructions('coder', config), /Never push to the default branch[\s\S]*You may change files that match[\s\S]*!\.github\/\*\*/);
+  assert.match(instructions('security', config), /You may not change any file/);
+  assert.doesNotMatch(instructions('orchestrator', config), /You are one role/);
+});
+
+test('a writing role that Codex runs learns that the workflow commits for it', () => {
+  const told = (role, provider) => /cannot write to Git[^]*`Commit: `/.test(instructions(role, configured(`agents.${role}.provider`, provider)));
+  // The text of the documentation role says it already.
+  assert.deepEqual(ROLES.slice(1).filter((role) => !told(role, 'openai')), ['reviewer', 'security', 'documentation']);
+  assert.deepEqual(ROLES.slice(1).filter((role) => told(role, 'anthropic')), []);
 });
 
 test('the agent file carries the configured model, effort, tools and turns', () => {
-  const text = render('coder', { ...agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] });
+  const text = render('coder', withValue(config, 'agents.coder', { ...config.agents.coder, model: 'claude-opus-5-6[1m]', effort: 'xhigh', maxTurns: 7, tools: ['Read', 'Bash'] }));
   const [, header, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   const fields = Object.fromEntries(header.split('\n').map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]));
   // Windows without Git Bash offers PowerShell instead of Bash. Who can start a program has to be able to stop it.

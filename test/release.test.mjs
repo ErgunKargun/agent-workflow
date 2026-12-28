@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { defaults } from '../scripts/project.mjs';
+import { defaults } from '../scripts/config.mjs';
 import { nextVersion, notesOf, productionProblems, readRelease, releaseProblems } from '../scripts/release.mjs';
 import { documents, folder, item, runAction } from './support.mjs';
 

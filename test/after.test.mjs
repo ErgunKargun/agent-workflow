@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse, render } from '../scripts/record.mjs';
@@ -231,6 +232,15 @@ test('a session with one branch uses it again after the merge', (t) => {
   }
   work.git('reset', '-q', '--hard', last);
   origin.git('update-ref', 'refs/heads/claude/one', last);
+
+  // The default branch has got a file that Git ignores here.
+  appendFileSync(join(work.root, '.git/info/exclude'), '.env\n');
+  work.put('.env', 'KEY=only here');
+  origin.put('.env', 'x');
+  origin.commit('env');
+  fails('fix 12 15 claude/one', /\.env/);
+  assert.equal(readFileSync(join(work.root, '.env'), 'utf8'), 'KEY=only here');
+  origin.git('reset', '-q', '--hard', 'HEAD~1');
 
   ok('fix 12 15 claude/one');
   assert.equal(branch(), 'claude/one');

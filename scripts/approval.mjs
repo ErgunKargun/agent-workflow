@@ -1,12 +1,13 @@
 /** The approval of the two documents of a work item: from the draft on disk to the record, and what a role needs of it. */
 import { card, example, KINDS, pathOf, planOf, readDesign, readDocument, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
-import { currentBranch, git } from './git.mjs';
-import { changeSession, readSession } from './project.mjs';
+import { currentBranch, git, locate } from './git.mjs';
+import { changeSession, focusOf, readSession } from './project.mjs';
+import { pullOf } from './pulls.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
-import { readRuns } from './runs.mjs';
+import { isSending, readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, pullOf, readWork, syncRuns } from './work.mjs';
+import { changeWork, entryOf, readWork, syncRuns } from './work.mjs';
 
 /** The texts a card stands for. A design answers certain requirements, so its card stands for those as well. */
 const printsOf = (record, kind) => Object.fromEntries(KINDS[kind === 'design' ? 'small' : kind].map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));
@@ -66,12 +67,19 @@ export const documentCard = (kind) => ({
 /** Whether a working copy shows the default branch with a commit in it and nothing of its own. */
 const shows = (place, base, commit) => git(place.root, ['merge-base', '--is-ancestor', commit, 'HEAD']) !== null && git(place.root, ['rev-list', '--count', 'HEAD', '--not', `refs/remotes/origin/${base}`])?.trim() === '0';
 
+/** How often each role failed in a row, see `failures` in stage.mjs. */
+const failuresOf = ({ config }, runs, retried = {}) => Object.fromEntries(Object.keys(config.agents).map((role) => [role, failures(runs, role, retried[role])]));
+
 /**
- * The work item of a session as far as the start of a role depends on it.
- * @returns null when none is selected, `{ problem }` when it cannot be read
+ * What a session works on, as far as the start of a role depends on it.
+ * @returns null when nothing is selected, `{ problem }` when the item cannot be read, `{ portfolio, gone, sending }` or `{ refactor, current }` when the session is on one of these instead
  */
 async function selected(project, session, place, current) {
   const known = readSession(project, session);
+  // No record on GitHub counts the failures there, so the runs of this computer do.
+  const failed = (key) => failuresOf(project, readRuns(project.folder).filter((run) => run[key] === known[key]).map((run) => entryOf(run)), known.retried);
+  if (known?.portfolio) return { portfolio: known.portfolio, gone: locate(known.portfolio)?.root !== known.portfolio, sending: isSending(project.folder), failures: failed('portfolio') };
+  if (known?.refactor) return { refactor: known.refactor, current, failures: failed('refactor') };
   if (!known?.work) return null;
   const number = known.work;
   try {
@@ -85,7 +93,7 @@ async function selected(project, session, place, current) {
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
       number, open, blocked, branch, current, merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: KINDS.small.filter(differs),
-      failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
+      failures: failuresOf(project, runs, retried), small,
     };
   } catch (error) {
     return { problem: error.message };
@@ -95,10 +103,12 @@ async function selected(project, session, place, current) {
 /**
  * Everything checkStart in policy.mjs wants to know. A role that may not start anyway costs no request.
  * @param place the working copy the role would work in
+ * @returns also `on`, what the session is on now. The role that starts belongs to that, whatever the session turns to until then
  */
 export async function readStart(project, session, place, role) {
   const { config, errors, folder } = project;
   const possible = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) && config.agents[role].enabled;
   const branch = currentBranch(place);
-  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), branch, work: possible ? await selected(project, session, place, branch) : null };
+  const work = possible ? await selected(project, session, place, branch) : null;
+  return { config, errors, role, runs: readRuns(folder), root: place.root, now: Date.now(), branch, on: focusOf(project, session), work };
 }

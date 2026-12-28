@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { neededRoles } from '../decide.mjs';
 import { approve, EMPTY } from '../scripts/record.mjs';
-import { failures, stageOf } from '../scripts/stage.mjs';
+import { failures, refactorStep, stageOf } from '../scripts/stage.mjs';
 import { GATE } from '../scripts/work.mjs';
 import { documents } from './support.mjs';
 
@@ -20,6 +20,9 @@ const record = (patch = {}, texts = TEXTS) => approve({ state: { ...EMPTY, branc
 const FACTS = { number: 12, open: true, done: false, record: record(), approved: { requirements: true, design: true }, failed: null, branch: true, pull: PULL, missing: [], debt: false };
 const AFTER = { tests: { state: 'passed', url: 'run' }, defects: [], debts: [], others: [], manual: [], release: null };
 const release = (state, out = false) => ({ after: { ...AFTER, release: { state, tag: 'v1.3.0', url: 'run', out } } });
+/** What the portfolio says about a release that is out. */
+const shown = (portfolio) => ({ ...release('done', true), portfolio });
+const inReview = (pull) => shown({ state: 'review', record: { number: 20 }, pull: { ...PULL, url: 'p', ...pull } });
 const at = (patch = {}, pull = {}) => stageOf({ ...FACTS, ...(patch.pull !== null && { pull: { ...PULL, ...pull } }), ...patch }, options);
 
 test('every stage follows from what is on GitHub', () => {
@@ -62,6 +65,17 @@ test('every stage follows from what is on GitHub', () => {
     [release('lost', true), { state: 'merged' }, 'DEPLOYING', 'user'],
     [release('done', true), { state: 'merged' }, 'COMPLETED', 'orchestrator'],
     [{ after: AFTER }, { state: 'merged' }, 'COMPLETED', 'orchestrator'],
+    [shown({ state: 'none' }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'orchestrator'],
+    [shown({ state: 'open', record: { number: 20 } }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'orchestrator'],
+    [shown({ state: 'unknown', record: { number: 20 }, problem: 'x' }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'orchestrator'],
+    [shown({ state: 'closed', pull: { url: 'p' } }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'user'],
+    [inReview({ notes: [] }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'github'],
+    [inReview({ unresolvedThreads: 1 }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'orchestrator'],
+    [inReview({ checks: [{ name: 'build', status: 'completed', conclusion: 'failure' }] }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'orchestrator'],
+    [inReview({ checks: [{ name: 'build', status: 'queued', conclusion: null }] }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'github'],
+    // The checks this project asks for mean nothing in the repository of the site.
+    [inReview({ checks: [] }), { state: 'merged' }, 'PORTFOLIO_UPDATING', 'user'],
+    [shown({ state: 'done' }), { state: 'merged' }, 'COMPLETED', 'orchestrator'],
     // What went wrong on the way there does not count any more.
     [{ after: AFTER, failed: 'coder', approved: {} }, { state: 'merged' }, 'COMPLETED', 'orchestrator'],
   ]) {
@@ -140,6 +154,21 @@ test('the steps after the merge name what they are about', () => {
   assert.match(released('done', true), /v1\.3\.0 çıktı[^]*aw done 12/);
 });
 
+test('the portfolio keeps an item open, and the user can leave the release out of it', () => {
+  const text = (patch) => { const { why, next } = at(patch, { state: 'merged' }); return `${why} ${next}`; };
+  assert.match(text(shown({ state: 'none' })), /v1\.3\.0 çıktı[^]*aw portfolio\. [^]*aw portfolio skip <neden>/);
+  assert.match(text(shown({ state: 'open', record: { number: 20, failure: null } })), /#20\. Sürdür: aw portfolio/);
+  assert.match(text(shown({ state: 'open', record: { number: 20, failure: 'npm run build geçmedi.' } })), /#20\. Son deneme: npm run build geçmedi\. Sürdür/);
+  assert.match(text(shown({ state: 'unknown', problem: 'HTTP 404' })), /okunamadı: HTTP 404 [^]*aw portfolio skip/);
+  assert.match(text(shown({ state: 'closed', pull: { url: 'p' } })), /kapatılmış: p [^]*aw portfolio skip/);
+  assert.match(text(inReview({ unresolvedThreads: 1 })), /PR'ı p: 1 inceleme yorumu açık[^]*aw portfolio send/);
+  assert.match(text(inReview({ notes: [] })), /PR'ı p: [^]*aw wait 12/);
+  assert.match(text(inReview({ checks: [{ name: 'build', status: 'completed', conclusion: 'success' }, { name: 'build', status: 'completed', conclusion: 'success' }] })), /birleştirme sende: p\. Orada geçen denetimler: build Birleşince site yayımlanır/);
+  for (const checks of [[], [{ name: 'build', status: 'completed', conclusion: 'skipped' }]]) assert.match(text(inReview({ checks })), /hiçbir denetim geçmedi\. Sitenin derlendiği bilinmiyor: p/);
+  // Before the release is out it is not asked about.
+  assert.equal(at({ ...release('running'), portfolio: { state: 'none' } }, { state: 'merged' }).stage, 'RELEASE_READY');
+});
+
 test('a correction names the issue it is about', () => {
   const fixes = (label) => ({ record: record({ fixes: { number: 15, label, since: 1, pull: 7 } }), pull: null });
   const found = at({ ...fixes('defect'), missing: ['coder', 'tester'] });
@@ -211,6 +240,12 @@ test('says whether a review of the latest commit is under way', () => {
   assert.deepEqual(told(state({ status: 'running' })), ['REVIEWING', true, false]);
   // Neither of these brings a new review by itself: none at all, one of an older commit, one that is over.
   for (const notes of [[], [state({ status: 'running', commit_sha: '1'.repeat(40) })], [state({ status: 'completed', has_any_findings: true })]]) assert.deepEqual(told(...notes), ['REVIEWING', false, true]);
+  // The pull requests of the portfolio and of a refactoring say so as well.
+  for (const [notes, noReview] of [[[], true], [[state({ status: 'running' })], undefined]]) {
+    assert.equal(refactorStep({ ...PULL, notes }, options).noReview, noReview);
+    const portfolio = at(inReview({ notes }), { state: 'merged' });
+    assert.deepEqual([portfolio.stage, portfolio.noReview], ['PORTFOLIO_UPDATING', noReview]);
+  }
   // The gate merges on a clean result, also while somebody has asked for another look.
   assert.equal(told(verdict(), state({ status: 'running' }))[0], 'READY_TO_MERGE');
 });

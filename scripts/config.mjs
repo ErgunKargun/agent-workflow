@@ -1,5 +1,14 @@
-/** The settings of the roles: how the layers combine and what each field may hold. */
-export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** The settings: how the layers combine and what each field may hold. */
+import { readFileSync } from 'node:fs';
+import { isReviewed, SKILLS } from './skills.mjs';
+
+/** The settings of a project that says nothing. */
+export const defaults = {
+  ...JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8')),
+  skills: Object.fromEntries(Object.entries(SKILLS).map(([name, { enabled }]) => [name, enabled])),
+};
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const APPROVALS = ['requirements', 'design'];
 /** Approvals the owner asked for. A project may ask for more, never for fewer. */
 const NEEDED = { designer: ['requirements'], coder: APPROVALS, tester: APPROVALS };
@@ -23,6 +32,7 @@ function model(value, { provider }) {
 
 function approval(value, _settings, role) {
   if (!Array.isArray(value) || value.some((v) => !APPROVALS.includes(v))) return `yalnızca şunları içerebilir: ${APPROVALS.join(', ')}`;
+  if (role === 'refactor' && value.length) return 'boş kalmalı; refactor\'ün arkasında onaylanmış bir iş yoktur, PR\'ını kullanıcı birleştirir';
   const missing = (NEEDED[role] ?? []).filter((v) => !value.includes(v));
   return missing.length === 0 || `bu rol için şu onaylar kaldırılamaz: ${missing.join(', ')}`;
 }
@@ -44,7 +54,14 @@ const COMMON = {
   checks: names,
   security: { blockAt: oneOf(...LEVELS) },
   release: { enabled: flag, production: flag, rollback: file },
+  portfolio: { enabled: flag },
 };
+
+/** Whether a setting, named by its path, is one of those. */
+export const isCommon = (path) => Object.hasOwn(COMMON, path.split('.')[0]);
+const skill = (name) => (value) => (value === true && !isReviewed(name) ? SKILLS[name].review.notes : flag(value));
+/** Everything but the roles, whose fields depend on each other. */
+const REST = { ...COMMON, skills: Object.fromEntries(Object.keys(SKILLS).map((name) => [name, skill(name)])) };
 
 /** Objects are combined, everything else is replaced. */
 function merge(base, extra) {
@@ -53,20 +70,20 @@ function merge(base, extra) {
   return Object.fromEntries([...Object.entries(base), ...Object.entries(extra).map(([key, value]) => [key, Object.hasOwn(base, key) ? merge(base[key], value) : value])]);
 }
 
-function commonProblems(settings, rules, above = '') {
+function restProblems(settings, rules, above = '') {
   return Object.entries(settings).flatMap(([key, value]) => {
     const path = `${above}${key}`;
     if (!Object.hasOwn(rules, key)) return [`${path}: böyle bir ayar yok`];
-    if (isObject(rules[key])) return isObject(value) ? commonProblems(value, rules[key], `${path}.`) : [`${path}: bir nesne olmalı`];
+    if (isObject(rules[key])) return isObject(value) ? restProblems(value, rules[key], `${path}.`) : [`${path}: bir nesne olmalı`];
     const hint = rules[key](value);
     return hint === true ? [] : [`${path}: ${JSON.stringify(value)} olamaz; ${hint}`];
   });
 }
 
 function problems(config) {
-  const { agents, ...common } = config;
-  const found = commonProblems(common, COMMON);
-  if (common.release?.enabled === false && common.release.production === true) found.push('release.production: sürüm kapalıyken açılamaz');
+  const { agents, ...rest } = config;
+  const found = restProblems(rest, REST);
+  if (rest.release?.enabled === false && rest.release.production === true) found.push('release.production: sürüm kapalıyken açılamaz');
   if (!isObject(agents)) return [...found, 'agents: bir nesne olmalı'];
   for (const [role, settings] of Object.entries(agents)) {
     const path = `agents.${role}`;
@@ -89,7 +106,7 @@ function problems(config) {
  * With any error no role may start, so the caller must look at `errors` first.
  * @returns {{ config: object, errors: string[] }}
  */
-export function resolve({ defaults, project, environment, overrides = {} }) {
+export function resolve({ project, environment, overrides = {} }) {
   if (!isObject(project)) return { config: defaults, errors: ['.agentic/config.json bir JSON nesnesi olmalı'] };
   const { version, local = {}, cloud = {}, ...shared } = project;
   const errors = version === 1 ? [] : [`version: ${JSON.stringify(version) ?? 'yazılmamış'}; 1 olmalı`];
@@ -98,7 +115,7 @@ export function resolve({ defaults, project, environment, overrides = {} }) {
   // Both sections are checked everywhere, so a mistake for the cloud does not wait there to be noticed.
   for (const [name, section] of Object.entries({ local, cloud })) {
     if (!isObject(section)) errors.push(`${name}: bir nesne olmalı`);
-    else errors.push(...Object.keys(section).filter((key) => Object.hasOwn(COMMON, key)).map((key) => `${name}.${key}: yalnızca projenin tamamı için yazılabilir`));
+    else errors.push(...Object.keys(section).filter(isCommon).map((key) => `${name}.${key}: yalnızca projenin tamamı için yazılabilir`));
     found[name] = problems(layered(isObject(section) ? section : {}));
   }
   errors.push(...found.local.filter((e) => found.cloud.includes(e)));

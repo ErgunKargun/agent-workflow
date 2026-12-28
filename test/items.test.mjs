@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { chmodSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { wait } from '../scripts/flow.mjs';
 import { afterWaiting } from '../scripts/items.mjs';
@@ -27,6 +29,8 @@ test('a pull request is opened for review only when everything is there', (t) =>
   fails('pr 12 ready', /onaylanan metin yok: \.agentic\/work\/12\/design\.md[^]*aw start 12/);
   ok('start 12');
   assert.match(work.git('show', 'HEAD:.agentic/work/12/design.md'), /yeni karar/);
+  github.change({ refuse: [{ on: 'pulls/13/ready', status: 502, times: 1 }] });
+  fails('pr 12 ready', /PR #13 incelemeye açılamadı: .*502/);
   assert.match(ok('pr 12 ready'), /PR #13 incelemeye açık/);
   const [pull] = github.read().pulls;
   assert.equal(pull.draft, false);
@@ -237,7 +241,7 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   const { branch } = recorded().state;
   const sha = work.git('rev-parse', 'HEAD');
   github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: [DONE('coder'), DONE('tester')] } })], pulls: [{ number: 13, state: 'open', draft: false, head: branch, base: 'master', body: 'Work item: #12\n' }] });
-  Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH });
+  Object.assign(process.env, { PATH: env.PATH, FAKE_GH: env.FAKE_GH, CLAUDE_CODE_REMOTE: '' });
   const place = readProject({ dir: work.root, session: 's1', env: {} });
   const read = async () => readStage(place, await readWork(place, 12));
   const looks = [];
@@ -248,6 +252,9 @@ test('waiting ends when it is no longer the turn of GitHub', async (t) => {
   assert.match(afterWaiting(12, { stage: 'CI_VALIDATION', waitsFor: 'github' }), /yeniden bekle/);
   assert.match(afterWaiting(12, { stage: 'MERGED', waitsFor: 'github' }), /aw test, sonra aw wait 12/);
   assert.match(afterWaiting(12, { stage: 'READY_TO_MERGE', waitsFor: 'github' }), /kapı yarım saattir birleştirmedi/);
+  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github', noReview: true }), /15 dakikadır[^]*Portföy PR'ına `@codex review`/);
+  assert.match(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'github' }), /^(?!.*@codex).*daha bekle/);
+  assert.equal(afterWaiting(12, { stage: 'PORTFOLIO_UPDATING', waitsFor: 'user' }), null);
 
   // As long as GitHub goes on by itself nobody is called, and the half hour starts anew with every change.
   const sleeps = [() => {}, () => github.change({ comments: [{ user: { login: 'chatgpt-codex-connector[bot]' }, body: `Didn't find any major issues. Reviewed commit: ${sha}` }] }), () => {}, () => github.change({ checks: ['check', 'security', 'acceptance'].map((name) => ({ name, status: 'completed', conclusion: 'success' })) })];
@@ -270,4 +277,57 @@ test('a project that is not on GitHub is told so', (t) => {
   const { work, fails } = onItem(t);
   work.git('remote', 'set-url', 'origin', 'https://gitlab.com/o/r.git');
   for (const command of ['status', 'status 12', 'release', 'release 1.0.0', 'test']) fails(command, /^[^\n]*origin adresi GitHub'da değil\.\n$/);
+});
+
+test('what a role has written with Codex is committed by the workflow', (t) => {
+  const settings = { version: 1, agents: { coder: { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high' }, devops: { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', approval: [] } } };
+  const { work, ok, fails, folder } = onItem(t, { settings });
+  const plan = (text, more) => ({
+    input: 'Görev', FAKE_CODEX: JSON.stringify({ events: [{ type: 'item.completed', item: { type: 'agent_message', text } }, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }], ...more }),
+  });
+  const last = () => [work.git('log', '-1', '--format=%s'), work.git('show', '--name-only', '--format=')];
+  // Without the branch of an item its files stay where they are.
+  fails('run devops', /Hiçbir dosya commit edilmedi[^]*iş dalı açık değil \(master\)[^]*package\.json/, plan('x', { write: 'package.json' }));
+  assert.equal(work.git('status', '--porcelain'), '?? package.json');
+  work.git('clean', '-qf');
+
+  ok('start 12');
+  work.put('mine.txt', 'half done');
+  const text = ok('run coder', plan('Adres değişiyor.\nCommit: feat: REQ-12-1 adres değişir\n', { write: 'src/new.js', record: join(folder, 'record.json') }));
+  assert.match(text, /Adres değişiyor\.[^]*---\nCommit edildi: src\/new\.js\ncoder: gpt-6\.3-astra/);
+  assert.deepEqual(last(), ['feat: REQ-12-1 adres değişir', 'src/new.js']);
+  assert.equal(work.git('status', '--porcelain'), '?? mine.txt');
+  assert.match(JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')).input, /cannot write to Git[^]*`Commit: `/);
+  ok('run coder', plan('Commit:\nBitti.', { write: 'src/[a].js' }));
+  assert.deepEqual(last(), ['chore: coder for #12', 'src/[a].js']);
+
+  // Nothing is committed of a run that changed nothing or went wrong.
+  const commits = () => work.git('log', '--format=%h').split('\n').length;
+  const before = commits();
+  assert.doesNotMatch(ok('run coder', plan('Değişiklik gerekmedi.\nCommit: x')), /edildi/);
+  fails('run coder', /Codex işi bitirmeden kapandı/, plan('Commit: x', { write: 'src/half.js', exit: 1 }));
+  fails('run coder', /Yetkisi dışındaki dosyalar değişti: AGENTS\.md \(yeni\)/, plan('Commit: x', { write: 'AGENTS.md' }));
+  assert.equal(commits(), before);
+  // The next try takes over what the failed ones have left, but nothing the role may not write.
+  assert.match(ok('run coder', plan('Commit: abc\n\n**Commit:** `fix: AC-12-1 yarım kalan bitti`', { write: 'src/rest.js' })), /Commit edildi: src\/half\.js, src\/rest\.js\n/);
+  assert.deepEqual(last(), ['fix: AC-12-1 yarım kalan bitti', 'src/half.js\nsrc/rest.js']);
+  assert.equal(work.git('status', '--porcelain'), '?? AGENTS.md\n?? mine.txt');
+  // What lay there before the first of them, or came after the last good run, belongs to somebody else.
+  work.put('src/users.js', 'x');
+  ok('run coder', plan('Commit: y', { write: 'src/own.js' }));
+  assert.deepEqual(last(), ['y', 'src/own.js']);
+});
+
+test('a commit of the workflow does not start what a role has written', (t) => {
+  const settings = { version: 1, agents: { coder: { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high' } } };
+  const { work, origin, ok } = onItem(t, { settings });
+  // Hooks that stand among the files of the project, as many projects have them.
+  origin.put('.husky/pre-commit', '#!/bin/sh\n');
+  chmodSync(join(origin.root, '.husky/pre-commit'), 0o755);
+  origin.commit('hooks');
+  ok('start 12');
+  work.git('config', 'core.hooksPath', '.husky');
+  // Codex has written it in its sandbox. Outside of that it would be a program that does not exist, and Git would refuse the commit.
+  assert.match(ok('run coder', { input: 'x', FAKE_CODEX: JSON.stringify({ write: '.husky/pre-commit' }) }), /Commit edildi: \.husky\/pre-commit\n/);
+  assert.equal(work.git('show', 'HEAD:.husky/pre-commit'), 'written by the role');
 });

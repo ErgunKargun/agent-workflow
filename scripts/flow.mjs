@@ -2,15 +2,18 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { checkOut, commitFiles, list, look, openChanges, push, requireClean, requireIdle } from './branches.mjs';
 import { KINDS, pathOf, readDocument } from './documents.mjs';
-import { attempt, commitOf, currentBranch, fileAt, git, KEEP_IGNORED, locate, ONLY_THIS } from './git.mjs';
+import { attempt, commitOf, currentBranch, fileAt, git, KEEP_IGNORED, locate } from './git.mjs';
 import { api, placeOf } from './github.mjs';
+import { allowed } from './globs.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
-import { workingIn } from './policy.mjs';
+import { checkPages } from './pages.mjs';
+import { closeRecord } from './portfolio.mjs';
+import { checkHeadings, markReady, pullOf, pullsOf } from './pulls.mjs';
 import { approvals, fingerprint } from './record.mjs';
-import { run } from './run.mjs';
-import { alone, readRun, readRuns } from './runs.mjs';
-import { changeWork, pullOf, pullsOf, readFacts, readStage, readWork, syncRuns, unchanged } from './work.mjs';
+import { alone, readRun } from './runs.mjs';
+import { changeWork, readFacts, readStage, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
@@ -39,42 +42,6 @@ function write(root, { number, record }, name) {
   writeFileSync(path, `${record[name]}\n`);
 }
 
-const list = (paths) => paths.slice(0, 10).join(', ') + (paths.length > 10 ? ` ve ${paths.length - 10} dosya daha` : '');
-
-/** Files that would get mixed into other work when the branch changes. The documents of work items have their own rules. */
-function openChanges(root) {
-  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
-  if (status === null) throw new Error('Çalışma kopyasının durumu okunamadı.');
-  return status.split('\0').filter(Boolean).map((entry) => entry.slice(3)).filter((path) => !path.startsWith('.agentic/work/'));
-}
-
-/**
- * Stops when the copy would show something else while a role works there. The role would go on with the files of other work, and commit to its branch.
- * @param name the branch it would show, or nothing when that is no branch
- */
-function requireIdle({ root, folder }, name) {
-  if (name && currentBranch(locate(root)) === name) return;
-  const [found] = workingIn(readRuns(folder), root, Date.now());
-  if (found) throw new Error(`${found.role} bu kopyada hâlâ çalışıyor görünüyor (${found.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${found.id}`);
-}
-
-/**
- * What this copy and GitHub have of a branch, read just now, together with the newest default branch.
- * @returns `isUsed` when it has commits the default branch does not have, `tip` its newest commit or null when the two have gone different ways
- */
-async function look({ root, defaultBranch: base }, name) {
-  if (git(root, ['check-ref-format', '--branch', name]) === null || ['master', 'main', base].includes(name)) throw new Error(`"${name}" iş dalı olamaz.`);
-  const [main, here, there] = [`refs/remotes/origin/${base}`, `refs/heads/${name}`, `refs/remotes/origin/${name}`];
-  const fetch = (branch) => attempt(root, `${branch} dalının son hâli alınamadı`, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
-  await fetch(base);
-  const isThere = (await attempt(root, 'GitHub\'daki dallar okunamadı', ['ls-remote', 'origin', here])) !== '';
-  if (isThere) await fetch(name);
-  const refs = [...(commitOf(root, here) ? [here] : []), ...(isThere ? [there] : [])];
-  const own = (ref) => Number(git(root, ['rev-list', '--count', ref, '--not', main]) ?? 1);
-  const newest = refs.find((ref) => refs.every((other) => git(root, ['merge-base', '--is-ancestor', other, ref]) !== null));
-  return { name, main, there, isHere: refs.includes(here), isThere, exists: refs.length > 0, isUsed: refs.some(own), tip: newest ? commitOf(root, newest) : null, own };
-}
-
 /** Switches the working copy. Git does not replace files it does not know, so drafts that say the same as the record make room and come back from there. */
 async function switchTo(root, work, name, args) {
   const drafts = Object.entries(onDisk(root, work)).filter(([document, state]) => state === 'same' && git(root, ['ls-files', '--error-unmatch', '--', pathOf(work.number, document)]) === null);
@@ -88,22 +55,19 @@ async function switchTo(root, work, name, args) {
 }
 
 /**
- * Checks out a branch with everything GitHub has of it. One without own commits, or whose commits are all merged, starts at the newest default branch.
+ * Checks out the branch of an item.
  * @param earlier what the branch was used for before, as the record has it. As long as nothing came after that, the branch goes on from the merged state
  */
-async function checkOut({ root }, work, { name, main, there, isHere, isThere, own }, earlier) {
-  if (currentBranch(locate(root)) !== name) await switchTo(root, work, name, isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
-  if (isHere && isThere) await attempt(root, `${name} GitHub'daki hâline getirilemedi`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, there]);
-  let next = own('HEAD') === 0 ? main : null;
-  if (!next && earlier && commitOf(root, 'HEAD') === earlier.head) {
-    // The merge has squashed these commits. One more takes over the content of the default branch, so nothing is rewritten and nothing comes twice.
-    next = git(root, ['commit-tree', `${main}^{tree}`, '-p', 'HEAD', '-p', main, '-m', `chore: continue ${name} from the merged state`])?.trim();
-    if (!next) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
-  }
-  if (next) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, next]);
+async function openBranch(project, work, branch, earlier) {
+  const { root } = project;
+  const { name, main } = branch;
+  await checkOut(project, branch, (args) => switchTo(root, work, name, args));
+  if (!earlier || branch.own('HEAD') === 0 || commitOf(root, 'HEAD') !== earlier.head) return;
+  // The merge has squashed these commits. One more takes over the content of the default branch, so nothing is rewritten and nothing comes twice.
+  const next = git(root, ['commit-tree', `${main}^{tree}`, '-p', 'HEAD', '-p', main, '-m', `chore: continue ${name} from the merged state`])?.trim();
+  if (!next) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
+  await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, next]);
 }
-
-const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
 
 /** The item as it is now, if it is still open. */
 export async function openWork(project, number) {
@@ -120,6 +84,12 @@ export async function approvedWork(project, number) {
   if (blocked) throw new Error(`#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`);
   if (!given.requirements || !given.design) throw new Error(`#${number} için iki belgenin de geçerli onayı gerekir. Durum: aw status ${number}`);
   return work;
+}
+
+/** The branch of an item, if this copy shows it. */
+function ownBranch({ root }, { number, record: { state: { branch } } }) {
+  if (branch && currentBranch(locate(root)) === branch) return branch;
+  throw new Error(`Bu kopyada #${number} işinin dalı açık değil: aw ${branch ? 'resume' : 'start'} ${number}`);
 }
 
 /**
@@ -149,8 +119,7 @@ export async function startOn(project, work, wanted, fixes) {
   const { number, record: { state: before } } = work;
   const known = fixes ? null : before.branch;
   if (known && wanted && wanted !== known) throw new Error(`#${number} işinin dalı ${known}. Bir işin tek dalı olur.`);
-  const changed = openChanges(root);
-  if (changed.length) throw new Error(`Çalışma kopyasında commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
+  requireClean(root);
   const other = pathsOf(work, onDisk(root, work), 'other');
   if (other.length) throw new Error(`Bu kopyadaki ${list(other)} onaylanan metin değil. Değişiklik gerekiyorsa onaylat, gerekmiyorsa dosyayı sil.`);
 
@@ -158,7 +127,7 @@ export async function startOn(project, work, wanted, fixes) {
   requireIdle(project, branch.name);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
   const { earlier } = known ? before : await assign(project, work, branch, fixes);
-  await checkOut(project, work, branch, earlier);
+  await openBranch(project, work, branch, earlier);
   for (const [name, state] of Object.entries(onDisk(root, work))) if (state !== 'same') write(root, work, name);
   const paths = DOCUMENTS.map((name) => pathOf(number, name));
   await attempt(root, 'Belgeler eklenemedi', ['add', '--', ...paths]);
@@ -190,10 +159,7 @@ export const resume = alone(async (project, session, number, { takeover = false 
     if (pull?.state === 'merged') {
       requireIdle(project);
       await switchTo(root, work, project.defaultBranch, ['--detach', branch.main]);
-    } else if (branch.exists) {
-      requireIdle(project, name);
-      await checkOut(project, work, branch, earlier);
-    }
+    } else if (branch.exists) await openBranch(project, work, branch, earlier);
   }
   for (const [document, state] of Object.entries(onDisk(root, work))) {
     if (state === 'missing') write(root, work, document);
@@ -202,17 +168,20 @@ export const resume = alone(async (project, session, number, { takeover = false 
   return { work, notes };
 });
 
-/** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
-export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
-const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
+/**
+ * Commits the documentation of an item once it is in order: every changed file the documentation role may write, also what an earlier try has left.
+ * @returns {Promise<{ files: string[], problems: string[] }>} with problems nothing was committed
+ */
+export const commitDocs = alone(async (project, number) => {
+  const { root, config } = project;
+  ownBranch(project, await approvedWork(project, number));
+  const files = openChanges(root).filter((path) => allowed(config.agents.documentation.write, path));
+  const { problems } = await checkPages(root, files);
+  if (files.length && problems.length === 0) await commitFiles(root, files, `docs: update the documentation of #${number}`);
+  return { files, problems };
+});
 
-/** Marks a draft as ready. REST has no way to do it; the cloud offers an address of its own, elsewhere `gh` does it. */
-async function markReady(project, number) {
-  const { path, repository, options } = placeOf(project);
-  if (project.environment === 'cloud') return api('POST', `${path}/pulls/${number}/ccr/ready_for_review`, {}, options);
-  const { code, stderr } = await run('gh', ['pr', 'ready', String(number), '--repo', repository], { timeoutMs: MINUTE });
-  if (code !== 0) throw new Error(`PR #${number} incelemeye açılamadı: ${stderr.trim() || 'cevap gelmedi'}`);
-}
+const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
 
 /**
  * Pushes the branch and opens its pull request as a draft, or updates the open one.
@@ -222,17 +191,17 @@ async function markReady(project, number) {
 export const openPull = alone(async (project, number, { title, text = '', ready = false }) => {
   const { root } = project;
   const work = await approvedWork(project, number);
-  const { branch, type, fixes } = work.record.state;
-  if (!branch || currentBranch(locate(root)) !== branch) throw new Error(`Bu kopyada #${number} işinin dalı açık değil: aw ${branch ? 'resume' : 'start'} ${number}`);
-  const missing = text ? PULL_HEADINGS.filter((names) => !names.some((name) => new RegExp(`^#+\\s+${name}\\s*$`, 'im').test(text))) : [];
-  if (missing.length) throw new Error(`PR açıklamasında eksik başlıklar: ${missing.map((names) => names.join(' / ')).join(', ')}`);
+  const { type, fixes } = work.record.state;
+  const branch = ownBranch(project, work);
+  checkHeadings(text);
   const { pull, missing: roles } = await readFacts(project, work);
   if (pull?.state === 'merged') throw new Error(`PR #${pull.number} birleşti: ${pull.url}`);
   if (pull?.state === 'closed') throw new Error(`PR #${pull.number} birleşmeden kapatılmış: ${pull.url}. Yeniden açılıp açılmayacağına kullanıcı karar verir.`);
   if (ready) {
     if (roles.length) throw new Error(`PR incelemeye açılmadı, onaylanan belgelerle şu roller henüz bitmedi: ${roles.join(', ')}`);
     const changed = openChanges(root);
-    if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}`);
+    const docs = changed.some((path) => allowed(project.config.agents.documentation.write, path));
+    if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}.${docs ? ` Dokümanı denetleyip commit etmek için: aw docs ${number}` : ''}`);
     const other = pathsOf(work, compare(work, (name) => fileAt(root, 'HEAD', pathOf(number, name))));
     if (other.length) throw new Error(`PR incelemeye açılmadı, dalda onaylanan metin yok: ${list(other)}. Eklemek için: aw start ${number}`);
   }
@@ -278,9 +247,11 @@ export async function wait(read, { pause = () => sleep(MINUTE), times = 30 } = {
 export async function finish(project, number, summary) {
   const work = await readWork(project, number);
   if (!work.open) return;
-  const { stage, why, next } = await readStage(project, work);
+  const { stage, why, next, portfolio } = await readStage(project, work);
   if (stage !== 'COMPLETED') throw new Error(`#${number} kapatılmadı, aşaması ${stage}. ${why}${next ? ` Sıradaki adım: ${next}` : ''}\nVazgeçilen iş için: aw cancel ${number}`);
   if (!summary) throw new Error('Kısa bir özet gerekli. Onu standart girdiden ver.');
+  // Its pull request is merged. GitHub closes no issue of another repository by itself.
+  if (portfolio?.record) await closeRecord(project, portfolio.record);
   await changeWork(project, number, (now) => ({ ...unchanged(work, now), summary }), { state: 'closed', state_reason: 'completed' });
 }
 

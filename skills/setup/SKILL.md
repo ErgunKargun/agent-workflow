@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when asked to set up the agent review workflow (agent-workflow) in a repository, to switch on its roles and work items (the `aw` command), or to put right what `aw doctor` reports.
+description: Use when asked to set up the agent review workflow (agent-workflow) in a repository, to switch on its roles and work items (the `aw` command), to put right what `aw doctor` reports, or when the work needs a new GitHub repository.
 ---
 
 # Set up a repository
@@ -8,6 +8,19 @@ description: Use when asked to set up the agent review workflow (agent-workflow)
 There are two sizes. **The gate alone** merges a pull request once Codex found nothing in it and the checks are green. **With the roles** the main session also becomes an orchestrator that hands approved work items to roles with fixed models, and the gate asks for the approved documents and their tests as well. Ask the user which one they want if they have not said it.
 
 `aw` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/aw.mjs"`, and `templates/` for that folder of the plugin.
+
+## A new repository
+
+Only when the user asks for one or the approved design needs one.
+
+1. Ask the user for its name and who may see it. Suggest private unless they want it public, and say what follows: in a public one everybody can read the work items; in a private one branch rules need a paid plan and there is no CodeQL.
+2. Make it with nothing but a README, so that it has a default branch:
+   - On a computer: `gh repo create NAME --private --add-readme` (or `--public`) with a `--description`. The user confirms the name and the visibility once more.
+   - In a cloud session: the tool `offer_new_repository`. The user makes the repository in the form it shows; then add it to the session.
+   - If GitHub refuses, their key may not make repositories. Give them the form with the answers filled in, and ask them to switch on "Add README": `https://github.com/new?name=NAME&visibility=private`
+3. Its default branch gets the name the user has chosen under https://github.com/settings/repositories. The workflow works with any name.
+4. If their key reaches only selected repositories, they add the new one to it: https://github.com/settings/personal-access-tokens
+5. Set it up as below in a session of its own, because a session keeps the rules of the project it was started in. The user opens one in the clone, or in the cloud with the new repository, and says "agent-workflow'u bu projeye kur".
 
 ## The gate alone
 
@@ -25,9 +38,10 @@ The system has not run in a real project yet, so tell the user to use a trial pr
 1. On a new branch run `aw init`. It adds the files that are missing, keeps the ones that are there, and names what is left to do.
 2. Put the project's own commands into `ci.yml` and `post-merge.yml`: build, lint, types and the quick tests into the first, all tests into the second. The tests leave JUnit reports, because the criteria of a work item are looked up there.
 3. If the project has a CI of its own, keep it. Add the jobs `security` and `acceptance` from `templates/ci.yml`, and upload its test reports as an artifact named `junit`. The names of the jobs that must pass stand under `checks` in `.agentic/config.json`.
-4. If versions of this project come out in another way, set `release.enabled` to `false` there. Leave `release.production` off; the skill `agent-workflow:release` tells what it needs.
-5. Open a pull request. A person merges it, because it sets the rules. New sessions use the roles from then on.
-6. Run `aw doctor` after the merge and show the user what it reports. Three things on GitHub are theirs to do:
+4. Ask the user whether the portfolio should show this project. A public one is shown unless `portfolio.enabled` is `false` in `.agentic/config.json`, a private one only when it is `true` there.
+5. If versions of this project come out in another way, set `release.enabled` to `false` there. Leave `release.production` off; the skill `agent-workflow:release` tells what it needs.
+6. Open a pull request. A person merges it, because it sets the rules. New sessions use the roles from then on.
+7. Run `aw doctor` after the merge and show the user what it reports. Three things on GitHub are theirs to do:
    - Protect the default branch: `aw ruleset` prints the file for Settings > Rulesets > New ruleset > Import a ruleset. A private repository needs a paid plan for it.
    - Switch on code scanning in a public repository: Settings > Advanced Security > CodeQL analysis > Set up > Default.
    - Connect the repository in Codex settings and turn on automatic review for every push.

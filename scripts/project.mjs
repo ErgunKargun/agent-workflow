@@ -7,7 +7,6 @@ import { defaultBranch, fileAt, locate } from './git.mjs';
 import { readFolder, readJson, writeJson } from './store.mjs';
 
 export const SETTINGS = '.agentic/config.json';
-export const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 const stateFile = ({ common }) => join(common, 'agentic', 'state.json');
 const environmentOf = (env) => (env.CLAUDE_CODE_REMOTE === 'true' ? 'cloud' : 'local');
 
@@ -34,6 +33,13 @@ export const readSession = (place, id) => (id ? readJson(sessionFile(place, id))
 export const saveSession = (place, session) => writeJson(sessionFile(place, session.id), session);
 /** Changes some of it. A value of undefined is forgotten. */
 export const changeSession = (place, id, values) => saveSession(place, { ...readSession(place, id), ...values });
+/** What a session works on: an item, the copy of the portfolio or the branch of a refactoring. */
+export function focusOf(place, id) {
+  const { work = null, small = false, portfolio = null, refactor = null } = readSession(place, id) ?? {};
+  return { work, small, portfolio, refactor };
+}
+/** Turns a session to something else. It is never on two things, and a card belongs to what was before. */
+export const focus = (place, id, on) => changeSession(place, id, { work: undefined, small: undefined, portfolio: undefined, refactor: undefined, card: undefined, shown: undefined, ...on });
 /** The temporary settings of the session that was started last in this working copy. */
 export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agentic', 'sessions')).filter((s) => s.root === root).sort((a, b) => b.startedAt - a.startedAt)[0]?.overrides ?? {};
 
@@ -42,7 +48,7 @@ export const lastOverrides = ({ common, root }) => readFolder(join(common, 'agen
  * `rules` are its settings without them: what the workflows on GitHub go by, which know nothing of a session.
  */
 export function withOverrides(project, overrides) {
-  const settings = { defaults, project: project.project, environment: project.environment };
+  const settings = { project: project.project, environment: project.environment };
   const { config, errors } = resolve({ ...settings, overrides });
   return { ...project, overrides, config, rules: resolve(settings).config, errors: project.unreadable ? [project.unreadable] : errors };
 }

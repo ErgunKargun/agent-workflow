@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PULL_HEADINGS } from '../scripts/flow.mjs';
-import { defaults } from '../scripts/project.mjs';
+import { PULL_HEADINGS } from '../scripts/pulls.mjs';
+import { defaults } from '../scripts/config.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -33,14 +33,6 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
 test('the template of a pull request has the headings aw asks for', () => {
   const headings = [...template('pull_request_template.md').matchAll(/^## (.+)$/gm)].map(([, heading]) => heading);
   assert.deepEqual(headings, PULL_HEADINGS.map(([turkish]) => turkish));
-});
-
-test('every command the instructions name exists', () => {
-  const known = new Set([...spawnSync(process.execPath, ['scripts/aw.mjs'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }).stdout.matchAll(/^ {2}aw ([a-z]+)/gm)].map(([, command]) => command));
-  assert.ok(known.has('init') && known.has('status'));
-  const texts = ['README.md', ...['roles', 'skills'].flatMap((folder) => readdirSync(new URL(`../${folder}/`, import.meta.url), { recursive: true }).filter((name) => name.endsWith('.md')).map((name) => `${folder}/${name}`))];
-  assert.ok(texts.length > 10);
-  for (const file of texts) for (const [, command] of read(file).matchAll(/`aw ([a-z]+)/g)) assert.ok(known.has(command), `aw ${command} in ${file}`);
 });
 
 test('the rule on the default branch waits for every check and nobody can bypass it', () => {

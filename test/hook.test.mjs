@@ -42,7 +42,7 @@ test('only the settings on the default branch count', (t) => {
   origin.put(CONFIG, '{"version":1,"agents":{"refactor":{"enabled":true}}}');
   origin.commit('switched on');
   hook('SessionStart', { source: 'startup' }, { session: 's2' });
-  assert.equal(start('refactor').permissionDecision, 'ask');
+  assert.match(start('refactor').permissionDecisionReason, /yalnızca kendi dalında/);
 });
 
 test('settings that were not merged yet are announced and change nothing', (t) => {
@@ -171,7 +171,9 @@ test('a session starts with the open work items', (t) => {
   const many = (from, make) => Array.from({ length: 11 }, (_, i) => make(from + i, { title: 'x'.repeat(250) }));
   const items = [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...many(1020, item)];
   github.change({ issues: items });
-  const text = contextOf(hook('SessionStart', { source: 'startup' }));
+  const answer = hook('SessionStart', { source: 'startup' });
+  assert.equal(answer.systemMessage, undefined);
+  const text = contextOf(answer);
   assert.match(text, /Depo herkese açık[^]*Açık işler[^]*#12 E-posta değişsin[^]*ve 7 tane daha/);
   assert.doesNotMatch(text, /#13|Bu oturumun işi|Sürümü durduran/);
   // Claude Code cuts off what is longer.

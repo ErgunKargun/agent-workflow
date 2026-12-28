@@ -2,9 +2,9 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { RELEASE, TESTS } from './after.mjs';
-import { parseSettings, resolve, valueAt, values, withValue } from './config.mjs';
+import { defaults, parseSettings, resolve, valueAt, values, withValue } from './config.mjs';
 import { currentBranch, defaultBranch, locate } from './git.mjs';
-import { defaults, SETTINGS } from './project.mjs';
+import { SETTINGS } from './project.mjs';
 import { FOLDER, readWorkflows, survey, template, workflowProblems } from './workflows.mjs';
 
 const CLAUDE = '.claude/settings.json';
@@ -62,7 +62,7 @@ export function init(root) {
   add('CLAUDE.md', '@AGENTS.md\n');
 
   const branch = defaultBranch(root, { online: true })?.branch ?? currentBranch(locate(root)) ?? 'master';
-  const { config: wanted, errors } = resolve({ defaults, project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) });
+  const { config: wanted, errors } = resolve({ project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) });
   const config = errors.length ? defaults : wanted;
   // A project has one gate and one job that builds and tests it, whatever their files are called.
   const { gate, forPulls } = survey(readWorkflows(root));

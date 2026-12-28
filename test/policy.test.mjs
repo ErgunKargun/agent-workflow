@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { resolve, withValue } from '../scripts/config.mjs';
 import { allowed } from '../scripts/globs.mjs';
-import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, guardsOf, limitsOf, writtenFiles } from '../scripts/policy.mjs';
+import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, guardsOf, limitsOf, settingsFor, writtenFiles } from '../scripts/policy.mjs';
 
-const defaults = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
-const settings = (...values) => resolve({ defaults, project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
+const settings = (...values) => resolve({ project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
 const { config } = settings();
 const MINUTE = 60_000;
 
@@ -55,8 +53,8 @@ test('a role starts only on an open work item with the approvals, the text and t
   const reason = (role, change) => spawn({ call: { subagent_type: role }, work: change && { ...WORK, ...change } })?.reason ?? null;
   assert.match(reason('coder', null), /aw new/);
   assert.match(reason('analyst', null), /aw new/);
-  // A role without any approval, such as refactor, needs no item. It is asked for by the user.
-  assert.equal(checkStart({ config: settings(['agents.refactor.enabled', true]).config, errors: [], role: 'refactor', runs: [], root: '/p', now: 0, work: null }).decision, 'ask');
+  // A role without any approval needs no item.
+  assert.equal(spawn({ config: settings(['agents.security.approval', []]).config, call: { subagent_type: 'security' }, work: null }), null);
   assert.match(reason('coder', { problem: 'HTTP 500' }), /okunamıyor.*HTTP 500/);
   assert.match(reason('coder', { open: false }), /kapalı/);
   assert.match(reason('coder', { blocked: 'Codex girişi yok.' }), /durduruldu: Codex girişi yok\..*aw block 12/);
@@ -77,6 +75,40 @@ test('a role starts only on an open work item with the approvals, the text and t
   for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops']) for (const shown of [true, false]) assert.match(reason(role, { merged: true, shown }), /#12 birleşti.*aw fix 12 <kayıt>.*aw new/, role);
   for (const [current, shown] of [['feature/x', false], [null, true], ['master', true]]) assert.equal(reason('security', { merged: true, current, shown }), null, current);
   assert.match(reason('security', { merged: true, current: 'master', shown: false }), /feature\/x dalında.*master.*aw resume 12/);
+});
+
+test('for the portfolio only the coder starts, without an item, and it writes only in the copy', () => {
+  const start = (role, work) => checkStart({ config, errors: [], role, runs: [], root: '/p', now: 0, work: { portfolio: '/copy', gone: false, failures: {}, ...work } });
+  assert.equal(start('coder'), null);
+  assert.match(start('coder', { failures: { coder: 3 } }).reason, /3 kez.*aw retry coder$/);
+  assert.match(start('coder', { gone: true }).reason, /artık yok.*aw portfolio/);
+  for (const role of ['analyst', 'designer', 'tester', 'devops', 'documentation', 'security', 'reviewer']) assert.match(start(role).reason, /yalnızca coder/, role);
+  assert.equal(start('refactor').decision, 'deny');
+  const allowed = (run) => checkWrite({ config: settingsFor(config, run), role: run.role, path: 'src/a.ts' });
+  assert.equal(allowed({ role: 'coder' }), null);
+  assert.equal(allowed({ role: 'coder', small: true }), null);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy' }), /coder rolü src\/a\.ts/);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy', small: true }), /coder rolü src\/a\.ts/);
+  assert.equal(settingsFor(config, { role: 'tester', portfolio: '/copy' }), config);
+  for (const verb of ['commit -m x', 'push -u origin feature/x']) {
+    assert.match(command(`git ${verb}`, 'coder', { portfolio: '/copy' }).reason, /Kopyayı iş akışı/, verb);
+    assert.equal(command(`git ${verb}`, 'coder'), null, verb);
+  }
+});
+
+test('the refactor role starts only on a branch of its own, and nobody else starts there', () => {
+  const start = (role, work, mode = 'manual') => checkStart({ config: settings(['agents.refactor.enabled', true], ['agents.refactor.mode', mode], ...(mode === 'scheduled' ? [['agents.refactor.schedule', 'weekly']] : [])).config, errors: [], role, runs: [], root: '/p', now: 0, work });
+  const own = { refactor: 'refactor/x', current: 'refactor/x', failures: {} };
+  assert.equal(start('refactor', own).decision, 'ask');
+  assert.equal(start('refactor', own, 'scheduled'), null);
+  for (const work of [null, WORK, { portfolio: '/copy' }, { problem: 'x' }]) assert.match(start('refactor', work).reason, /yalnızca kendi dalında.*aw refactor start/);
+  assert.match(start('refactor', { ...own, current: 'master' }).reason, /Refactor dalı refactor\/x, bu kopyada master açık/);
+  assert.match(start('refactor', { ...own, current: null }).reason, /hiçbir dal açık/);
+  assert.match(start('refactor', { ...own, failures: { refactor: 2 } }).reason, /2 kez.*aw retry refactor$/);
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops', 'documentation', 'security']) assert.match(start(role, own).reason, /yalnızca refactor rolü çalışır.*aw resume <no>/, role);
+  assert.match(command('git push -u origin refactor/x', 'refactor').reason, /Dalı iş akışı gönderir/);
+  assert.equal(command('git commit -m x', 'refactor'), null);
+  assert.match(command('aw retry refactor', 'orchestrator').reason, /^refactor yeniden denensin mi\?/);
 });
 
 test('a role that keeps failing is not started again', () => {
@@ -100,6 +132,8 @@ test('one writing role at a time in one working copy', () => {
   const other = settings(['agents.coder.write', []], ['agents.coder.timeoutMinutes', 5]).config;
   assert.equal(start('tester', [working({ id: 'a1', role: 'coder', startedAt: 0 }, other)]), null);
   assert.match(spawn({ config: other, call: { subagent_type: 'tester' }, runs: [run], now: 30 * MINUTE }).reason, /coder.*a1/s);
+  // For the portfolio a coder may write nothing here, but there is only one copy of it, so it stays the only one that writes.
+  assert.match(start('tester', [working({ id: 'a1', role: 'coder', portfolio: '/copy', startedAt: 0 })]).reason, /coder.*a1/s);
   // A record that does not say what its role may do is no proof that it only reads or is over.
   for (const limits of [{}, { until: null }]) assert.match(start('tester', [{ id: 'a1', role: 'security', root: '/p', startedAt: 0, ...limits }], 600 * MINUTE).reason, /security.*a1/s);
   // A session that ended abruptly leaves its run open; it stops counting when its time is over.
@@ -159,6 +193,7 @@ test('files changed during a run are judged by everybody who worked then', () =>
   // Each with the settings of its own session. Nobody may ever write the settings themselves.
   assert.deepEqual(check(coder({}, settings(['agents.coder.write', ['.github/**']]).config)), ['src/a.js']);
   assert.deepEqual(check(coder({ write: undefined })), ['src/a.js', '.github/ci.yml']);
+  assert.deepEqual(check(working({ id: 'c', role: 'coder', portfolio: '/copy', startedAt: 0 })), ['src/a.js', '.github/ci.yml']);
   const everything = settings(['agents.coder.write', ['**']], ['agents.orchestrator.write', ['**']]).config;
   assert.deepEqual(checkChanges({ config: everything, run, runs: [run, coder({}, everything)], paths: [...paths, '.agentic/config.json', '.git/config'] }), ['.agentic/config.json', '.git/config']);
 });
@@ -199,6 +234,8 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     "gh api graphql -f query='mutation { a: resolveReviewThread(input: {threadId: \"#\"}) { id } mergePullRequest,(input: {}) { id } }'", "gh api graphql -f query='mutation M { ...F } fragment F on Mutation { mergePullRequest (,input: {}) { id } }'",
     "gh api graphql -f query='mutation M($x: ID!) { closeIssue(input: $x) { id } }'", "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"\"\"a \" # b\"\"\"}) { id } mergePullRequest(input: {}) { id } }'", "gh api graphql -f query='mutation { __typename }'",
     "Q='mutation { mergePullRequest(input: {}) { id } }'; gh api graphql -f query=\"$Q\"", 'gh api graphql -f query="query { viewer { login } } ${Q}"', "gh api graphql -f query='{ viewer { login } }' -f query='mutation { mergePullRequest(input: {}) { id } }'",
+    "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\"}) { clientMutationId } mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -f query="$(cat merge.graphql)"', "gh api graphql -f query='query { viewer { login } }' --input body.json",
+    'gh issue delete 12', 'gh issue transfer 12 a/c',
     'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1", 'npx -p x @openai/codex@latest exec x', 'npm exec -- codex exec x', 'pnpm dlx codex exec x',
     'env -u GIT_DIR git push origin HEAD:refs/heads/master', 'timeout -s KILL 10 gh pr merge 12', "su me -c 'git push origin master'", 'find . -exec git push origin master \\;', 'echo master | xargs git push origin',
     'git push --mirr', 'git push --forc origin x', 'git push --del origin x', 'git push --recurse=on-demand origin x', 'git push -qf origin x', 'git push --receive-pack=./x origin x', 'git push origin HEAD:{master,x}', 'git push origin {}',
@@ -258,7 +295,7 @@ test('a short name for a Git command hides nothing', () => {
 test('everyday commands stay allowed', () => {
   for (const text of [
     'git push -u origin feature/x', 'git push origin HEAD:feature/x', 'git push --recurse-submodules check origin feature/x', 'git push origin HEAD:refs/heads/feature/x', 'git commit -m "Explain git push origin master and gh pr merge"', 'git fetch origin master && git merge origin/master',
-    "gh pr create --title a --body 'never gh pr merge'", 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list', 'gh --version', 'gh pr review 12 --comment -b"always"', 'gh pr review 12 -cb "a fine idea"', 'gh search prs x', 'gh run watch 1', 'gh ruleset check master', 'gh label list',
+    "gh pr create --title a --body 'never gh pr merge'", 'gh pr create --title a --body b -a me', 'gh pr view 12', 'gh pr checks 12 --watch', 'gh release list', 'gh release view v1', 'gh run rerun 1 --failed', 'gh run view 1 --log', 'gh repo view', 'gh auth status', 'gh workflow list', 'gh --version', 'gh pr review 12 --comment -b"always"', 'gh pr review 12 -cb "a fine idea"', 'gh search prs x', 'gh run watch 1', 'gh ruleset check master', 'gh label list',
     'gh api repos/a/b/pulls/12/merge', 'gh api repos/a/b/rulesets', 'gh api repos/a/b/issues/1/comments -f body=hello', 'gh api repos/a/b/pulls -f title=a -f head=x -f base=master', 'gh api -X POST repos/a/b/pulls/2/ccr/ready_for_review',
     'gh api -X POST repos/a/b/pulls/2/ccr/comments/5/resolve', 'gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs', 'gh api -X POST repos/a/b/security-advisories --input advisory.json', "gh api graphql -f query='query { viewer { login } }'",
     "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'", 'codex --version',
@@ -273,11 +310,35 @@ test('only writing roles commit and push; the orchestrator hands that out', () =
   assert.equal(command('git commit -m x', 'tester'), null);
 });
 
+test('a new repository is made only after the user agreed to its name and to who can see it', () => {
+  const decided = (text, role = 'orchestrator') => { const { decision, reason } = command(text, role) ?? {}; return `${decision}: ${reason}`; };
+  for (const [text, expected] of [
+    ['gh repo create me/line-api --private --add-readme -d "The --public API"', /^ask: me\/line-api adıyla özel/], ['gh repo create --public line-web --clone', /^ask: line-web adıyla HERKESE AÇIK/],
+    ['gh api user/repos -f name=line-api -F private=true', /^ask: line-api adıyla özel/], ['gh api -X POST /orgs/team/repos -f name=x -F private=false', /^ask: team\/x adıyla HERKESE AÇIK/],
+    ['NAME=line-api; gh repo create "$NAME" --private', /^ask: line-api adıyla özel/],
+    // GitHub makes a public one when nothing is said.
+    ['gh repo create line-api', /^deny: .*görünürlüğü komutta açık/], ['gh repo create --private', /^deny: .*adı ve görünürlüğü/], ['gh api user/repos -f name=x', /^deny: .*görünürlüğü/], ['gh api user/repos --input repo.json', /^deny: .*görünürlüğü/],
+    ['gh api user/repos -F private=true', /^deny: .*adı/], ['gh api user/repos -f name=x -F private=maybe', /^deny/], ['gh api user/repos -f name=x -F private=true -F private=false', /^deny/], ['gh api orgs/team/repos -F private=true', /^deny/],
+    // What the request really holds has to stand in the command: with --input the fields only go into the address.
+    ...['gh api user/repos --input repo.json -f name=x -F private=true', 'gh api user/repos -f name=x -F private=true --input=-', "gh api 'user/repos?private=false' -f name=x -F private=true", 'gh api orgs/team/repos -f name=x -F private=true -f visibility=public', "gh api user/repos -f name=x -f 'name[]=y' -F private=true", 'gh api user/repos -f name=x -F private=true orgs/team/repos'].map((text) => [text, /^deny: .*komutta açık/]),
+    ['gh repo create "$NAME" --private', /^deny/], ['gh repo create a/b/c --private', /^deny/], ['gh repo create x --internal', /^deny/], ['gh repo create x --private --public', /^deny/],
+    // It never takes the files of this project along.
+    ['gh repo create x --private --source=. --push', /^deny: .*boş açılmalı/], ['gh repo create x --private -s .', /^deny/], ['gh repo create x --private --push', /^deny/],
+    ['gh repo new x --private', /^deny/], ['gh repo fork a/b', /^deny/], ['gh api repos/a/b/generate -f name=x -F private=true', /^deny/], ['gh api -X PATCH repos/a/b -F private=false', /^deny/],
+  ]) assert.match(decided(text), expected, text);
+  for (const text of ['gh repo create x --private', 'gh api user/repos -f name=x -F private=true']) for (const role of ['coder', 'devops', 'security']) assert.match(decided(text, role), /^deny: .*yalnızca orchestrator/, `${role}: ${text}`);
+  for (const text of ['gh api user/repos', 'gh repo view create', 'gh repo list create']) assert.equal(command(text, 'orchestrator'), null, text);
+  for (const name of ['mcp__github__create_repository', 'mcp__github__fork_repository']) assert.match(checkTool(name, { name: 'x', private: true }), /agent-workflow:setup/);
+  assert.equal(checkTool('mcp__github__search_repositories', {}), null);
+});
+
 test('settings change only from the main session and only with the consent of the user', () => {
   for (const text of ['node "/p/scripts/aw.mjs" config set agents.coder.effort max', 'aw config unset agents.coder.effort', 'aw config publish', 'node /p/scripts/aw.mjs runs end a1', 'node --import ./x.mjs /p/scripts/aw.mjs config publish', '/p/scripts/aw.mjs config publish', 'timeout 60 aw config publish']) {
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
     assert.equal(command(text, 'orchestrator')?.decision, text.includes('runs') ? undefined : 'ask', text);
   }
+  assert.match(command('aw config publish', 'orchestrator').reason, /kalıcı yapan PR açılsın mı/);
+  assert.match(command('aw config set agents.coder.effort max', 'orchestrator').reason, /ayarı değişsin mi\? agents\.coder\.effort max/);
   assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
@@ -316,11 +377,11 @@ test('an option in front of a gh command does not hide the command', () => {
 });
 
 test('work items move only from the main session, and the user decides about the rest', () => {
-  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw card 12 manual', 'aw test', 'aw release', 'aw release 1.4.0', 'aw fix 12 15', 'aw debt 12 x', 'aw defect 12 x', 'aw block 12 x', 'aw done 12']) {
+  for (const text of ['aw new x', 'aw card 12 design', 'aw start 12', 'aw pr 12', 'aw resume 12', 'aw card 12 manual', 'aw test', 'aw release', 'aw release 1.4.0', 'aw portfolio', 'aw portfolio send', 'aw fix 12 15', 'aw debt 12 x', 'aw defect 12 x', 'aw block 12 x', 'aw done 12']) {
     assert.equal(command(text, 'orchestrator'), null, text);
     assert.equal(command(text, 'coder')?.decision, 'deny', text);
   }
-  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/], ['cd /p/scripts && node aw.mjs cancel 12', /#12/], ['AW=/p/scripts/aw.mjs; node "$AW" cancel 12', /#12/], ['aw(){ node /p/scripts/aw.mjs "$@"; }; aw cancel 12', /#12/]]) {
+  for (const [text, expected] of [['aw cancel 12', /#12/], ['aw portfolio skip x', /portföyde gösterilmesin mi/], ['aw retry 12 coder', /#12.*coder/], ['node /p/scripts/aw.mjs resume 12 --takeover', /#12.*devral/], ['cd /p/scripts && node aw.mjs cancel 12', /#12/], ['AW=/p/scripts/aw.mjs; node "$AW" cancel 12', /#12/], ['aw(){ node /p/scripts/aw.mjs "$@"; }; aw cancel 12', /#12/]]) {
     const { decision, reason } = command(text, 'orchestrator');
     assert.equal(decision, 'ask', text);
     assert.match(reason, expected);

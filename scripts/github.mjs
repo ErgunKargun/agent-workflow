@@ -10,9 +10,15 @@ export function repositoryOf(root) {
   return /^(?:[\w+]+:\/\/)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?:-[\w-]+)?(?::\d+)?[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address)?.[1] ?? null;
 }
 
-/** Where a project lives on GitHub, and how long a request for it may take. */
-export function placeOf({ root, within }) {
-  const repository = repositoryOf(root);
+/** Every request asks where it goes, so the address is read from Git once for each working copy. */
+const addresses = new Map();
+function addressOf(root) {
+  if (!addresses.get(root)) addresses.set(root, repositoryOf(root));
+  return addresses.get(root);
+}
+
+/** Where a project lives on GitHub, and how long a request for it may take. One without a working copy names its `repository`. */
+export function placeOf({ root, within, repository = addressOf(root) }) {
   if (!repository) throw new Error('İş kaydı GitHub\'da durur, ama bu projenin origin adresi GitHub\'da değil.');
   return { path: `repos/${repository}`, repository, owner: repository.split('/')[0], options: { within } };
 }
@@ -44,7 +50,7 @@ export async function api(method, path, data = {}, { within = 60_000, whole = fa
     const reads = method === 'GET' || path === 'graphql'; // Only questions go to GraphQL from here.
     const passing = !(status < 500);
     if (reads && passing && pause < 10_000 && Date.now() + pause < end) await sleep(pause);
-    else throw Object.assign(new Error(`GitHub isteği başarısız (${method} ${path}): ${timedOut ? 'cevap gelmedi' : stderr.trim().slice(0, 500) || `kod ${code}`}`), { status, passing, timedOut });
+    else throw Object.assign(new Error(`GitHub isteği başarısız (${method} ${path}): ${timedOut ? 'cevap gelmedi' : stderr.trim().slice(0, 500) || `kod ${code}`}`), { status, passing, timedOut, short: 'GitHub isteği başarısız' });
   }
 }
 
@@ -89,6 +95,22 @@ export const unlessMissing = (request) => request.catch((error) => { if (error.s
 export function hubOf(project) {
   const { path, owner, options } = placeOf(project);
   return { owner, get: (way, query) => api('GET', `${path}${way}`, query, options), all: (way, query, pick) => all(`${path}${way}`, query, { ...(pick && { pick }), ...options }) };
+}
+
+/** Whether everybody can read the repository, and with it the work items. */
+export async function isPublic(project) {
+  const { path, options } = placeOf(project);
+  return !(await api('GET', path, {}, options)).private;
+}
+
+/** Opens an issue with a label, which is made first when the repository does not have it yet. */
+export async function openIssue(project, label, { title, body }) {
+  const { path, options } = placeOf(project);
+  if (!await unlessMissing(api('GET', `${path}/labels/${label.name}`, {}, options))) await api('POST', `${path}/labels`, label, options);
+  const issue = await api('POST', `${path}/issues`, { title, body, labels: [label.name] }, options);
+  // GitHub leaves a label out without a word when the user may not set it. Without it nobody finds the issue again.
+  if (!issue.labels.some(({ name }) => name === label.name)) throw new Error(`Kayıt açıldı ama "${label.name}" etiketi konamadı. Etiketi elle ekle: ${issue.html_url}`);
+  return issue;
 }
 
 /** The text of a file in a commit or a branch, or null when it is not there. */

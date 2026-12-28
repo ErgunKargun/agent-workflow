@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -54,20 +54,32 @@ export function workcopy(root) {
   return { root, git, put, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
 }
 
-/** A project cloned from an "origin" whose default branch holds these settings; null leaves them out. */
-export function clone(t, settings = { version: 1 }) {
-  const home = folder(t);
+const models = new Map();
+/** A folder with a project and its "origin", made once for the same settings. Copying it takes far less time on Windows than starting Git for each step. */
+function model(settings) {
+  if (models.has(settings)) return models.get(settings);
+  const home = folder({ after: (remove) => process.once('exit', remove) });
   mkdirSync(join(home, 'origin'));
   const origin = workcopy(join(home, 'origin'));
   origin.git('init', '-q', '-b', 'master');
   origin.put('src/a.js', 'one\n');
-  if (settings) origin.put(CONFIG, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  if (settings) origin.put(CONFIG, settings);
   origin.commit('first');
   origin.git('clone', '-q', origin.root, join(home, 'work'));
-  const work = workcopy(join(home, 'work'));
+  workcopy(join(home, 'work')).git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
+  // Otherwise Git starts another program after many commands, to see whether it should clean up.
+  for (const name of ['origin', 'work']) appendFileSync(join(home, name, '.git', 'config'), '[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n');
+  models.set(settings, home);
+  return home;
+}
+
+/** A project cloned from an "origin" whose default branch holds these settings; null leaves them out. */
+export function clone(t, settings = { version: 1 }) {
+  const home = folder(t);
+  cpSync(model(settings && (typeof settings === 'string' ? settings : JSON.stringify(settings))), home, { recursive: true });
+  const [origin, work] = ['origin', 'work'].map((name) => workcopy(join(home, name)));
   // It looks like a project on GitHub, but Git reads and writes the folder beside it.
-  work.git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
-  work.git('config', `url.${origin.root}.insteadOf`, 'https://github.com/o/r.git');
+  appendFileSync(join(work.root, '.git', 'config'), `[url ${JSON.stringify(origin.root)}]\n\tinsteadOf = https://github.com/o/r.git\n`);
   return { folder: home, origin, work };
 }
 
@@ -109,6 +121,12 @@ export function land({ origin, github }, number) {
   return commit;
 }
 
+/** Lets a version come out, with the newest commit of the default branch. */
+export function release({ origin, github }, tag) {
+  origin.git('tag', tag);
+  github.change({ releases: [...github.read().releases ?? [], { tag_name: tag }] });
+}
+
 /** Adds a run of the tests after a merge. */
 export function tested({ github }, commit, { status = 'completed', conclusion = 'success', ...run } = {}) {
   const runs = github.read().workflows?.['post-merge.yml'] ?? [];
@@ -141,13 +159,13 @@ export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalConte
 
 /**
  * A project in which `aw` and the hooks run as they do in the session "s1", with stand-ins for the programs they call.
- * @param plans what the stand-ins of Claude and Codex do
+ * @param plans what the stand-ins of Claude, Codex, npm and npx do
  */
 export function installed(t, settings, plans = {}) {
   const { folder: home, origin, work } = clone(t, settings);
   const github = hub({ folder: home, origin });
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
-  const env = { ...standIns(t, { claude: {}, codex: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
+  const env = { ...standIns(t, { claude: {}, codex: {}, npm: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
   const place = { common: join(work.root, '.git') };
   /** What is remembered of a session, after changing it if asked to. */
   const session = (change, id = 's1') => {
@@ -166,6 +184,21 @@ export function installed(t, settings, plans = {}) {
     return stdout ? JSON.parse(stdout) : null;
   };
   return { folder: home, origin, work, github, env, session, aw, hook, runs: () => readRuns(join(place.common, 'agentic')) };
+}
+
+/** The portfolio of the owner beside an installed project. Git reads and writes the folder that plays its repository. */
+export function withSite({ folder: home, github: { read, change }, env }) {
+  const name = 'o/o.github.io';
+  mkdirSync(join(home, 'site'));
+  const origin = workcopy(join(home, 'site'));
+  origin.git('init', '-q', '-b', 'master');
+  origin.put('package.json', JSON.stringify({ scripts: { build: 'x', test: 'x' } }));
+  origin.put('src/projects.js', "export default ['https://github.com/o/r-server'];\n");
+  origin.commit('site');
+  Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${origin.root}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${name}.git` });
+  const site = { read: () => read().others[name], change: (values) => change({ others: { ...read().others, [name]: { ...read().others?.[name], ...values } } }) };
+  site.change({ origin: origin.root, private: false, issues: [], pulls: [] });
+  return { origin, github: site };
 }
 
 /** An installed project for tests of the hooks. Every session that starts there works on item 12. */
@@ -197,8 +230,8 @@ export const DONE = (role, more = {}) => ({ id: `run-${role}`, role, model: 'cla
 export const DESCRIPTION = '## Özet\n\nx\n\n## Gereksinimler\n\nx\n\n## Teknik değişiklikler\n\nx\n\n## Testler\n\nx\n\n## Bilinen riskler\n\nx\n\n## Bozucu değişiklikler\n\nx\n\n## Doküman etkisi\n\nx';
 
 /** An installed project whose session is on item 12, with both documents approved unless said otherwise. */
-export function onItem(t, { settings, ...issue } = {}) {
-  const it = installed(t, settings);
+export function onItem(t, { settings, plans, ...issue } = {}) {
+  const it = installed(t, settings, plans);
   const texts = documents(12);
   it.github.change({ issues: [item(12, { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts, ...issue })] });
   it.session({ work: 12 });

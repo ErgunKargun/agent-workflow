@@ -1,5 +1,14 @@
 {
   "name": "agent-workflow",
   "owner": { "name": "ErgunKargun" },
-  "plugins": [{ "name": "agent-workflow", "source": "./", "description": "Roles with fixed models, checked by hooks, and a pull request loop: one agent writes, another reviews, a GitHub Action merges." }]
+  "plugins": [
+    { "name": "agent-workflow", "source": "./", "description": "Roles with fixed models, checked by hooks, and a pull request loop: one agent writes, another reviews, a GitHub Action merges." },
+    { "name": "ponytail", "source": { "source": "git-subdir", "url": "https://github.com/DietrichGebert/ponytail.git", "path": "skills/ponytail", "sha": "c01848810e995f356b91dfcf5d1d24fa8c5dda67" }, "strict": false, "skills": ["./"], "description": "Kodda yeterli olan en küçük çözümü seçtirir." },
+    { "name": "domain-modeling", "source": { "source": "git-subdir", "url": "https://github.com/mattpocock/skills.git", "path": "skills/engineering/domain-modeling", "sha": "688f28b1fffc493a91d0d92f4a41ec1a8a853194" }, "strict": false, "skills": ["./"], "description": "İş kavramlarını netleştirir." },
+    { "name": "codebase-design", "source": { "source": "git-subdir", "url": "https://github.com/mattpocock/skills.git", "path": "skills/engineering/codebase-design", "sha": "688f28b1fffc493a91d0d92f4a41ec1a8a853194" }, "strict": false, "skills": ["./"], "description": "Modül ve arayüz tasarımı için ortak bir dil verir." },
+    { "name": "security-audit", "source": { "source": "git-subdir", "url": "https://github.com/cloudflare/security-audit-skill.git", "path": "skills/security-audit", "sha": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f" }, "strict": false, "skills": ["./"], "description": "Bir değişikliği güvenlik açısından inceler." },
+    { "name": "impeccable", "source": { "source": "git-subdir", "url": "https://github.com/pbakaus/impeccable.git", "path": ".claude/skills/impeccable", "sha": "6e7765487e0753ba4ac7fd9cd8af6b6086e7d78a" }, "strict": false, "skills": ["./"], "description": "Arayüz tasarımı ve düzeltmesi için kurallar verir." },
+    { "name": "archify", "source": { "source": "git-subdir", "url": "https://github.com/tt-a1i/archify.git", "path": "archify", "sha": "61a8366a3cb50b2c6c69a0b9570adce324bcce15" }, "strict": false, "skills": ["./"], "description": "Mimari ve akış diyagramları üretir." },
+    { "name": "database-skills", "source": { "source": "git-subdir", "url": "https://github.com/planetscale/database-skills.git", "path": "skills", "sha": "c8f8149737c2928c67c3888dc716d98acb129c14" }, "strict": false, "skills": ["./mysql", "./postgres"], "description": "MySQL ve Postgres için şema, indeks ve sorgu kuralları verir." }
+  ]
 }

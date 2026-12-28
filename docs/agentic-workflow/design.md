@@ -99,7 +99,7 @@ Orchestrator  #12 birleşti. 7 kabul kriterinin 7'si testle doğrulandı. Sürü
 
 **PR açıklaması.** İstediğin yedi başlığı taşır: özet, gereksinim numaraları, teknik değişiklik, yapılan testler, bilinen riskler, bozucu değişiklikler, doküman etkisi.
 
-**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü kartla sorar, depoyu açar ve sistemi kurar. Yetkisi yetmezse adı doldurulmuş GitHub formunun bağlantısını verir. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
+**Yeni depo.** İş yeni bir depo gerektiriyorsa orchestrator adını ve görünürlüğünü sorar, onayınla boş bir depo açar. Yetkisi yetmezse adı doldurulmuş GitHub formunun bağlantısını verir; bulutta formu her zaman sen doldurursun. Sistem orada açtığın yeni bir oturumda kurulur, çünkü bir oturum başladığı projenin kurallarıyla çalışır. `master` koruması için hazırladığı kural dosyasını GitHub'da sen içe aktarırsın, çünkü ajanın o yetkisi yoktur.
 
 ## 4. Parçalar
 
@@ -156,7 +156,7 @@ Bitişte ve ana oturumun komutundan sonra Git'in gösterdiği her değişikliğe
 
 Bu denetim yanlışlıkları ve talimat dışına çıkan bir rolü yakalar, korumalı alan değildir. İzini bilerek gizleyen bir programı görmez: Git'in kendi klasöründeki kancalara ve ayara bakılmaz (onları `npm install` ile kurulan araçlar da değiştirir), Git'e "bu dosyayı değişmemiş say" denirse Git onu göstermez. Böyle bir değişikliğin `master`'a gitmesini PR'daki inceleme ve denetimler engeller; bilgisayarındaki etkisine karşı koruma, komutlara verdiğin izinlerdir.
 
-Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Rol önce yerini ayırır, dosyaların hâline ondan sonra bakar; aynı anda başlayan iki yazan rolden yalnızca ilk yer ayıran çalışır. Codex bitince arkada bıraktığı programlar da kapatılır. Linux'ta kendini ayıran programı da Codex'in korumalı alanı kapatır (Codex 0.180.0 ile denendi). macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir; bunlar kapatılmaz.
+Codex rolleri kancalardan geçmez; aynı kontrolleri onları başlatan `aw` yapar. Rol önce yerini ayırır, dosyaların hâline ondan sonra bakar; aynı anda başlayan iki yazan rolden yalnızca ilk yer ayıran çalışır. Yazdıklarını `aw`, projenin yerel Git kancalarını çalıştırmadan commit eder; yoksa kancalar o dosyaları korumalı alanın dışında çalıştırabilirdi. Codex bitince arkada bıraktığı programlar da kapatılır. Linux'ta kendini ayıran programı da Codex'in korumalı alanı kapatır (Codex 0.180.0 ile denendi). macOS'ta kendini ayıran bir program, Windows'ta ise Codex'ten sonra kalan herhangi bir program çalışmaya devam edebilir; bunlar kapatılmaz.
 
 Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; okuma ve konuşma etkilenmez. Claude Code, süresi dolan bir kancanın çağrısını engellemez. Bu yüzden kanca bir dakikalık süresinden önce kendisi durur ve rol başlatmayı, dosya yazmayı, komutu ve onay kartını reddeder. Node'un bulunamaması, eklentinin açık olduğu diğer depolarda da alt ajan başlatmayı durdurur. Bu davranış ve kancanın gerçek modeli görebilmesi için Claude Code 2.1.345 veya daha yeni bir sürüm gerekir.
 
@@ -272,7 +272,7 @@ Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı
 
 Bilgisayarındaki ve buluttaki iki oturum aynı kaydı değiştirirken birbirinin yazdığını silmez. GitHub bir Issue metnini "arada değişmediyse yaz" diye güncelletmediği için kaydı değiştiren önce Issue'ya 👀 koyar, kaydı yeniden okuyup yazar ve emojiyi kaldırır. GitHub aynı hesabın aynı emojisini bir kez tuttuğu için ikinci kopya sırasını bekler. Yarıda kalan bir oturumun bıraktığı 👀 bir dakika sonra sayılmaz. Dal açma ve işi kapatma gibi adımlar, kararını verdikleri bilgi o sırada başka bir kopyada değiştiyse durur ve durumu yeniden okumanı söyler. Böylece iki kopya aynı iş için iki dal açamaz. Bu yüzden kaydı yalnızca deponun sahibinin hesabı değiştirebilir.
 
-Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmişse rol başlamaz.
+Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmiş veya oturum başka bir işe geçmişse rol başlamaz.
 
 `aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve `aw status` dahil sonraki komutta eklenir. O zamana kadar durum, bu bilgisayardaki kaydı da sayar; biten rol yeniden başlatılmaz. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
@@ -417,32 +417,32 @@ Mintlify sayfaları projenin `docs/` klasöründe durur. Yapı henüz yoksa var 
 
 ### Portföy
 
-Portföyü açık olan projede sürüm çıkınca coder, `ergunkargun.github.io` deposunun geçici bir kopyasında çalışır. Kendi dalını açar, proje kaydını ve sayfasını sürümün gerçek dokümanından günceller, sitenin derlemesini ve testlerini çalıştırır, PR açar. Bu adımda yalnızca o kopyaya yazabilir. PR'ı sen birleştirirsin.
+Portföyü açık olan projede sürüm çıkınca coder, `ergunkargun.github.io` deposunun geçici bir kopyasında çalışır. Kendi dalını açar, proje kaydını ve sayfasını sürümün gerçek dokümanından günceller, sitenin derlemesini ve testlerini yetkisi elverdiğince çalıştırır, PR açar. Kanıt, o deponun GitHub'daki denetimleridir. Gönderen komut kopyadaki hiçbir programı ve Git kancasını çalıştırmaz, çünkü Codex'in korumalı alanda yazdığı dosya dışarıda çalışmış olurdu. Bu adımda yalnızca o kopyaya yazabilir. Kopya derlenip gönderilirken orada hiçbir rol başlamaz, çünkü gönderilince silinir. PR'ı sen birleştirirsin.
 
 - Projelerin bugün ayrı sayfası yok. Sayfa düzeni o depoda normal bir iş olarak tasarlanır ve onayına gelir. Sitenin Türkçe ve İngilizce yapısı ile var olan adresleri korunur.
 - Sayfada istediğin alanlar bulunur: açıklama, çözdüğü sorun, özellikler, mimari, teknoloji, ekran görüntüsü, bağlantılar, sürüm, sınırlar. Gerçek ekran görüntüsü yoksa o alan çıkmaz.
-- Hata olursa sürüm geçerli kalır. Proje deposunda `portfolio` etiketli Issue açılır ve `aw resume` onu yeniden dener.
+- Hata olursa sürüm geçerli kalır. Proje deposundaki `portfolio` etiketli Issue açık kalır ve `aw portfolio` güncellemeyi kaldığı yerden sürdürür. Sürümün portföyde görünmesini istemezsen `aw portfolio skip` kaydı kapatır.
 
 ### Refactor
 
-Kapalı gelir. "Refactor agent'ı aktif et", "haftalık çalışsın" ve "durdur" cümleleri ayarı değiştirir ve claude.ai'deki zamanlanmış görevi oluşturur ya da kaldırır. Haftalık, aylık veya yalnızca istek üzerine çalışabilir. Görev bulutta çalıştığı için bilgisayarının açık olması gerekmez. Her çalışmada önce `master`'daki ayara bakar, kapalıysa hiçbir şey yapmadan çıkar.
+Kapalı gelir. "Refactor agent'ı aktif et", "haftalık çalışsın" ve "durdur" cümleleri ayarı değiştirir ve claude.ai'deki zamanlanmış görevi oluşturur ya da duraklatır. Duraklatılan görevin geçmişi kalır, istersen silinir. Görevin modelini ve eforunu, bulut oturumundan kurulduysa deposunu da, sayfasında bir kez sen seçersin. Rol haftalık, aylık veya yalnızca istek üzerine çalışabilir. Görev bulutta çalıştığı için bilgisayarının açık olması gerekmez. Her çalışmada önce `master`'daki ayara bakar, kapalıysa hiçbir şey yapmadan çıkar.
 
 Refactor davranışı değiştirmez, özellik işiyle karışmaz, tek konuyu ayrı dalda ve PR'da ele alır. Testler, inceleme ve CI aynen uygulanır.
 
 ## 11. Beceriler
 
-Kayıt `skills.json` dosyasında tutulur: ad, kaynak, sabit commit, açık mı, hangi rollerde, ne zaman, kurulum ve güvenlik incelemesi durumu. Bir beceriyi açmadan önce kaynağını okurum ve sonucu kayda yazarım.
+Kayıt `skills.json` dosyasında tutulur: ad, kaynak, sabit commit, açık mı, hangi rollerde, ne zaman, kurulum ve güvenlik incelemesi durumu. Bir beceri ancak kaynağı okunup sonucu kayda yazıldıktan sonra açılabilir. Sonuçlar [Beceriler](../beceriler.md) sayfasında.
 
 Beceriler bu deponun marketplace dosyasından, sabit commit ile ve **yalnızca beceri klasörü** alınarak kurulur. Üçüncü taraf eklentilerin kancaları gelmez. Bunu `ponytail` ile denedim: bir beceri kuruldu, kanca kurulmadı.
 
 | Beceri | Rol | İlk durum |
 |---|---|---|
 | superpowers 7.1.0 | orchestrator, coder, tester | Açık, zaten kurulu |
-| cloudflare/security-audit-skill | security | İnceleme sonrası açılır |
-| ponytail | coder, refactor | İnceleme sonrası açılır |
-| mattpocock/skills: `domain-modeling`, `codebase-design` | analyst, designer | İnceleme sonrası açılır |
-| archify (eklentisi aynı proje) | designer | İnceleme sonrası, diyagram gereken işte |
-| impeccable | coder | İnceleme sonrası, arayüz işinde |
+| cloudflare/security-audit-skill | security | Açık, yalnızca tek değişiklik incelemesi |
+| ponytail | coder, refactor | Açık |
+| mattpocock/skills: `domain-modeling`, `codebase-design` | analyst, designer | Açık |
+| archify (eklentisi aynı proje) | designer | Kapalı; tasarım belgesine Mermaid yetiyor, beceri ise dış sitelere bağlanıyor |
+| impeccable | coder | Açık, arayüz işinde. İndirdiği programı kanca durdurur |
 | planetscale/database-skills | designer, coder | Kapalı; veritabanı olan projede açılır |
 | taste-skill, ui-ux-pro-max | coder | Kapalı; `impeccable` ile örtüşüyor |
 | andrej-karpathy-skills | | Kurulmaz; `ponytail` ile örtüşüyor |
