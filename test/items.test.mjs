@@ -99,6 +99,43 @@ test('status shows the stage of every open item', (t) => {
   assert.match(ok('status'), /Açık iş yok/);
 });
 
+test('what GitHub missed about a role counts here at once, and the next command writes it down', (t) => {
+  const { github, ok, aw, hook, recorded } = onItem(t);
+  ok('start 12');
+  ok('pr 12', { input: DESCRIPTION });
+  const refuse = (...refused) => github.change({ refuse: refused });
+  const last = () => recorded().state.runs.at(-1);
+  /** The role does its work, but GitHub does not take the change at its end. */
+  const missed = (name, effort) => {
+    const role = { agent_id: name, agent_type: name, model: 'claude-opus-5-6', effort: { level: effort } };
+    hook('SubagentStart', role);
+    refuse({ on: 'PATCH', status: 502 });
+    hook('SubagentStop', role);
+    assert.deepEqual([last().role, last().minutes], [name, null]);
+  };
+  missed('coder', 'high');
+  // As long as that goes on, nobody is told to start the coder again.
+  for (const args of ['status 12', 'status', 'wait 12']) {
+    const { status, text } = aw(args);
+    assert.equal(status, 0, text);
+    assert.match(text, /henüz bitmedi: tester/, args);
+    assert.match(text, /HTTP 502/, args);
+  }
+  assert.equal(last().minutes, null);
+  refuse();
+  assert.match(ok('status 12'), /henüz bitmedi: tester/);
+  assert.equal(last().minutes, 1);
+  for (const [name, args] of [['tester', 'status'], ['security', 'wait 12']]) {
+    missed(name, 'max');
+    refuse();
+    assert.doesNotMatch(ok(args), new RegExp(name));
+    assert.deepEqual([last().role, last().minutes], [name, 1]);
+  }
+  // With nothing to catch up, looking at an item asks for no change.
+  refuse({ on: '/reactions', status: 502 }, { on: 'PATCH', status: 502 });
+  for (const args of ['status 12', 'status', 'wait 12']) assert.doesNotMatch(ok(args), /502/);
+});
+
 test('an item is stopped, tried again, given up and finished', (t) => {
   const it = onItem(t, { settings: { version: 1, release: { enabled: false } } });
   const { github, ok, fails, recorded } = it;
