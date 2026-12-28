@@ -67,7 +67,7 @@ Belgede bir kriterin sonundaki işaret, neyle doğrulanacağını söyler:
 | COMPLETED | İş bitti | |
 | BLOCKED, FAILED | Bir engel var veya deneme sınırı doldu. Nedeni yazar | sen |
 
-Onaylar ve ilerleme Issue'da durduğu için işe başka bir bilgisayarda veya bulutta kaldığı yerden devam edebilirsin. Issue ve belgeler deponun görünürlüğünü taşır: herkese açık depoda herkes okur.
+Onaylar ve ilerleme Issue'da durduğu için işe başka bir bilgisayarda veya bulutta kaldığı yerden devam edebilirsin. Issue ve belgeler deponun görünürlüğünü taşır: herkese açık depoda herkes okur. Kayıt değişirken Issue'da kısa bir süre 👀 görünür; ikinci bir kopya o sırada bekler.
 
 Bir oturum tek işte çalışır. İki işi aynı anda yürütmek için ikinci oturumu `Worktree` açık başlat.
 

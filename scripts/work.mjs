@@ -2,7 +2,7 @@
 import { listRecords, readAfter } from './after.mjs';
 import { ROLES } from './config.mjs';
 import { pathOf, readDesign, readRequirements } from './documents.mjs';
-import { all, api, fileOn, hubOf, placeOf, together, unlessMissing } from './github.mjs';
+import { all, api, fileOn, hubOf, placeOf, together, unlessMissing, withClaim } from './github.mjs';
 import { DEBT } from './labels.mjs';
 import { readPortfolio } from './portfolio.mjs';
 import { pullOf, readReview } from './pulls.mjs';
@@ -56,24 +56,34 @@ function withRuns(record, project, number) {
   return { ...record, state: { ...record.state, runs: [...runs.values()] } };
 }
 
+/** The record as it stands now, with the runs of this computer. */
+async function readNow(project, number) {
+  const work = await readWork(project, number);
+  if (!work.record) throw new Error(`#${number} içindeki kayıt okunamıyor. Issue'nun düzenleme geçmişinden son sağlam metni geri yükle.`);
+  return { work, record: withRuns(work.record, project, number) };
+}
+
 /**
- * Changes a record after reading it again, so that nothing another session wrote is lost.
+ * Changes a record after reading it again, so that nothing another session wrote is lost, in this copy or in another one.
  * @param change gets the record and returns the new one
  * @param issue what changes in the issue itself, such as its state
  */
 export function changeWork(project, number, change, issue = {}) {
   const { path, owner, options } = placeOf(project);
-  return withLock(project.folder, `work-${number}`, async () => {
-    const work = await readWork(project, number);
-    if (!work.record) throw new Error(`#${number} içindeki kayıt okunamıyor. Issue'nun düzenleme geçmişinden son sağlam metni geri yükle.`);
-    const body = render(change(withRuns(work.record, project, number)));
+  // The sessions of this computer wait for each other here, which costs no request.
+  return withLock(project.folder, `work-${number}`, () => withClaim(`${path}/issues/${number}`, owner, options, async (left) => {
+    const { work, record } = await readNow({ ...project, within: left() }, number);
+    const body = render(change(record));
     if (body === render(work.record) && Object.keys(issue).length === 0) return work;
-    return toWork(await api('PATCH', `${path}/issues/${number}`, { body, ...issue }, options), owner);
-  });
+    return toWork(await api('PATCH', `${path}/issues/${number}`, { body, ...issue }, { within: left() }), owner);
+  }));
 }
 
 /** Writes the runs of this computer into the record. What GitHub missed because it was away is caught up here too. */
-export const syncRuns = (project, number) => changeWork(project, number, (record) => record);
+export async function syncRuns(project, number) {
+  const { work, record } = await readNow(project, number);
+  return render(record) === render(work.record) ? work : changeWork(project, number, (now) => now);
+}
 
 async function readPull(project, work) {
   const pull = await pullOf(project, work);
