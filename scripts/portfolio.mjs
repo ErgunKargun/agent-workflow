@@ -7,7 +7,7 @@ import { api, hubOf, isPublic, openIssue, placeOf } from './github.mjs';
 import { PORTFOLIO } from './labels.mjs';
 import { changeSession, focus, readSession } from './project.mjs';
 import { findPull, readReview, sendPull } from './pulls.mjs';
-import { lastRun, unfinished } from './runs.mjs';
+import { settledRun, unfinished, whileSending } from './runs.mjs';
 import { checkCopy, commitCopy, conflictsOf, isSent, mentions, openCopy } from './site.mjs';
 import { withLock } from './store.mjs';
 
@@ -141,16 +141,17 @@ export async function preparePortfolio(project, session) {
 
 /**
  * Sends what the role has made in the copy: commits it, builds and tests the site, pushes and opens or updates the pull request.
+ * No role can begin in the copy meanwhile, because the copy is gone afterwards.
  * @param text the description; an open pull request keeps its own when this is empty
  */
-export async function sendPortfolio(project, session, text) {
+export const sendPortfolio = (project, session, text) => whileSending(project.folder, async () => {
   const { site, release: { tag, url }, record } = await lookUp(project);
   const branch = record && branchOf(project, record);
   const folder = record && copyOf(project, session, branch);
   if (!folder) throw new Error('Bu oturumda hazır bir portföy kopyası yok. Önce: aw portfolio');
   const pull = await findPull(site, branch);
   if (record.release !== tag || (pull && pull.state !== 'open')) throw new Error(`Kopya hazırlandıktan sonra ${record.release === tag ? `PR #${pull.number} kapanmış` : `${tag} çıkmış`}. Önce: aw portfolio`);
-  const run = lastRun(project.folder, (found) => found.portfolio === folder);
+  const run = await settledRun(project.folder, (found) => found.portfolio === folder);
   // Without a run there may still be something to do: what an earlier session has pushed, on top of the newest state of the site.
   if (run ? unfinished(run) : !isSent(folder, branch)) throw new Error(`Kopya gönderilmedi, coder orada ${unfinished(run)}`);
   const words = text.trim() || (pull?.body ?? '').replaceAll('\r\n', '\n').replace(/^Release: .*\n.*\n+/, '').trim();
@@ -169,13 +170,13 @@ export async function sendPortfolio(project, session, text) {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
     return { ...sent, files, checked };
   });
-}
+});
 
 /**
  * Leaves the newest release out of the portfolio, because the user wants it so.
  * @returns `unread` when the site could not be read, so that a pull request there may still be open
  */
-export async function skipPortfolio(project, session, reason) {
+export const skipPortfolio = (project, session, reason) => whileSending(project.folder, async () => {
   const { site, release: { tag }, record } = await lookUp(project);
   const pull = record ? await findPull(site, branchOf(project, record)).catch(() => undefined) : null;
   const { path, options } = placeOf(site);
@@ -184,4 +185,4 @@ export async function skipPortfolio(project, session, reason) {
   await change(project, site, { number }, { release: tag, skipped: reason }, { state: 'closed', state_reason: 'not_planned' });
   if (readSession(project, session)) changeSession(project, session, { portfolio: undefined, copy: undefined });
   return { tag, record: number, pull: pull?.state === 'open' ? pull.number : null, unread: pull === undefined };
-}
+});

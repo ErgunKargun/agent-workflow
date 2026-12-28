@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { readPortfolio } from '../scripts/portfolio.mjs';
 import { checkCopy, commitCopy, mentions } from '../scripts/site.mjs';
-import { folder, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
+import { AW, folder, HOOK, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
 
 const CODER = { agent_id: 'c1', agent_type: 'coder', model: 'claude-opus-5-6', effort: { level: 'high' } };
 const SITE = 'o/o.github.io';
@@ -244,6 +244,49 @@ test('what the site rejects is not sent and stays open', (t) => {
   env.FAKE_NPM = '{}';
   ok('portfolio send', { input: 'x' });
   assert.doesNotMatch(record().body, /Son deneme/);
+});
+
+test('nobody works in the copy while it is being sent', (t) => {
+  const it = released(t);
+  const { ok, fails, site, copy, record, code, env, runs, work, session } = it;
+  it.hook('SessionStart', { source: 'startup', scratchpad_dir: join(it.folder, 'scratch') });
+  ok('portfolio');
+  code(PAGE);
+  const place = copy();
+  const seen = join(folder(t), 'npm.log');
+  const event = (hook_event_name, input) => ({ args: [HOOK], input: JSON.stringify({ session_id: 's1', cwd: work.root, hook_event_name, ...input }) });
+  const late = { ...CODER, agent_id: 'late' };
+  const file = join(place, 'src/new-work.js');
+  env.FAKE_NPM = JSON.stringify({ seen, 'run build': { code: 1, meanwhile: [
+    event('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'x' } }),
+    // One that was let in just before begins only now.
+    event('SubagentStart', late), event('PreToolUse', { ...late, tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }),
+    // Neither does one go on that had finished, on a message to it.
+    event('PreToolUse', { ...CODER, tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }),
+  ] } });
+  fails('portfolio send', /npm run build geçmedi/, { input: 'x' });
+  const [start, begun, wrote, again] = readFileSync(seen, 'utf8').trim().split('\n').map(JSON.parse).filter(({ text }) => text !== undefined);
+  assert.match(start.text, /"deny".*kopyası şu anda gönderiliyor/);
+  assert.equal(begun.status, 0, begun.text);
+  for (const { text } of [wrote, again]) assert.match(text, /"continue":false.*kopyası şu anda gönderiliyor/);
+  assert.match(runs().find(({ id }) => id === 'late').problem, /şu anda gönderiliyor/);
+
+  // When it could not be sent, the coder goes on there.
+  assert.deepEqual([copy(), existsSync(place)], [place, true]);
+  code(PAGE, 'c2');
+  assert.equal(runs().find(({ id }) => id === 'c2').problem, null);
+  env.FAKE_NPM = '{}';
+  ok('portfolio send', { input: 'x' });
+  assert.equal(existsSync(place), false);
+
+  // A role whose start was checked for the copy does not begin in the project instead.
+  ok('portfolio');
+  it.hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: 'coder', prompt: 'x' } });
+  session({ portfolio: undefined, copy: undefined });
+  it.hook('SubagentStart', { ...CODER, agent_id: 'c4' });
+  assert.match(it.hook('PreToolUse', { ...CODER, agent_id: 'c4', tool_name: 'Read', tool_input: { file_path: 'x' } }).stopReason, /oturum başka bir işe geçti.*yeniden başlatılmalı/);
+  assert.equal(site.github.read().pulls.length, 1);
+  assert.equal(record().state, 'open');
 });
 
 test('another release moves the open pull request on', (t) => {

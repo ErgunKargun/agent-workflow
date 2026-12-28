@@ -272,7 +272,7 @@ Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı
 
 Bilgisayarındaki ve buluttaki iki oturum aynı kaydı değiştirirken birbirinin yazdığını silmez. GitHub bir Issue metnini "arada değişmediyse yaz" diye güncelletmediği için kaydı değiştiren önce Issue'ya 👀 koyar, kaydı yeniden okuyup yazar ve emojiyi kaldırır. GitHub aynı hesabın aynı emojisini bir kez tuttuğu için ikinci kopya sırasını bekler. Yarıda kalan bir oturumun bıraktığı 👀 bir dakika sonra sayılmaz. Dal açma ve işi kapatma gibi adımlar, kararını verdikleri bilgi o sırada başka bir kopyada değiştiyse durur ve durumu yeniden okumanı söyler. Böylece iki kopya aynı iş için iki dal açamaz. Bu yüzden kaydı yalnızca deponun sahibinin hesabı değiştirebilir.
 
-Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmişse rol başlamaz.
+Aynı klasörü kullanan iki oturumda dal açan, dala geçen ve PR gönderen adımlar sıraya girer. Bir rol çalışırken klasörde dal değişmez, çünkü rol başka işin dosyalarını okur ve commit'ini başka işin dalına yapardı. Rolün başlangıç kontrolünden sonra dal değişmiş veya oturum başka bir işe geçmişse rol başlamaz.
 
 `aw` kaydı değiştirmeden hemen önce yeniden okur ve aynı bilgisayardaki yazmaları sıraya koyar. GitHub'a ulaşılamazsa rolün kaydı bilgisayarda kalır ve `aw status` dahil sonraki komutta eklenir. O zamana kadar durum, bu bilgisayardaki kaydı da sayar; biten rol yeniden başlatılmaz. GitHub gövdeyi 65.536 karakterle sınırlıyor; iki belge sığmıyorsa `aw` işi bölmeni ister.
 
@@ -417,7 +417,7 @@ Mintlify sayfaları projenin `docs/` klasöründe durur. Yapı henüz yoksa var 
 
 ### Portföy
 
-Portföyü açık olan projede sürüm çıkınca coder, `ergunkargun.github.io` deposunun geçici bir kopyasında çalışır. Kendi dalını açar, proje kaydını ve sayfasını sürümün gerçek dokümanından günceller, sitenin derlemesini ve testlerini çalıştırır, PR açar. Bu adımda yalnızca o kopyaya yazabilir. PR'ı sen birleştirirsin.
+Portföyü açık olan projede sürüm çıkınca coder, `ergunkargun.github.io` deposunun geçici bir kopyasında çalışır. Kendi dalını açar, proje kaydını ve sayfasını sürümün gerçek dokümanından günceller, sitenin derlemesini ve testlerini çalıştırır, PR açar. Bu adımda yalnızca o kopyaya yazabilir. Kopya derlenip gönderilirken orada hiçbir rol başlamaz, çünkü gönderilince silinir. PR'ı sen birleştirirsin.
 
 - Projelerin bugün ayrı sayfası yok. Sayfa düzeni o depoda normal bir iş olarak tasarlanır ve onayına gelir. Sitenin Türkçe ve İngilizce yapısı ile var olan adresleri korunur.
 - Sayfada istediğin alanlar bulunur: açıklama, çözdüğü sorun, özellikler, mimari, teknoloji, ekran görüntüsü, bağlantılar, sürüm, sınırlar. Gerçek ekran görüntüsü yoksa o alan çıkmaz.

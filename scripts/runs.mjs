@@ -5,8 +5,9 @@ import { changedCopies, changedSince, snapshot } from './changes.mjs';
 import { readDocument } from './documents.mjs';
 import { currentBranch, locate } from './git.mjs';
 import { checkChanges, checkWrite, guardsOf, limitsOf, settingsFor } from './policy.mjs';
+import { focusOf } from './project.mjs';
 import { versionOf } from './record.mjs';
-import { readFolder, readJson, withLock, writeJson } from './store.mjs';
+import { isLocked, readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
 export const readRun = (folder, id) => readJson(file(folder, id));
@@ -46,16 +47,32 @@ const inCopy = (root, action) => withLock(join(locate(root).gitDir, 'agentic'), 
 /** A step for a project that changes the branch of its working copy or needs it to stay as it is. */
 export const alone = (step) => (project, ...more) => inCopy(project.root, () => step(project, ...more));
 
+/** Held while the copy of the portfolio is built, sent and removed. What a role wrote there meanwhile would be lost. */
+const SENDING = 'portfolio-copy';
+export const isSending = (folder) => isLocked(folder, SENDING);
+export const whileSending = (folder, action) => withLock(folder, SENDING, action);
+/** The run that was started last, once none can be on its way there any more. With the lock above no later one begins. */
+export const settledRun = (folder, belongs) => withLock(folder, 'runs', () => lastRun(folder, belongs));
+
+/** Why a run may not begin although its start was allowed a moment ago, or null. */
+function overtaken(folder, run) {
+  const place = locate(run.root);
+  if (run.branch !== undefined && run.branch !== currentBranch(place)) return 'Rol başlarken bu kopyada başka bir dala geçildi.';
+  const now = focusOf(place, run.session);
+  if (['work', 'portfolio', 'refactor'].some((key) => run[key] !== now[key])) return 'Rol başlarken oturum başka bir işe geçti.';
+  return run.portfolio && isSending(folder) ? 'Portföyün kopyası şu anda gönderiliyor.' : null;
+}
+
 /**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
- * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when the branch is no longer the one its start was checked on
+ * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when what its start was checked on is no longer so
  */
 export async function claim(folder, run) {
   const placed = await inCopy(run.root, () => withLock(folder, 'runs', () => {
     const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
-    const moved = run.branch !== undefined && run.branch !== currentBranch(locate(run.root));
+    const problem = overtaken(folder, run);
     const version = run.work ? versionOf(Object.fromEntries(['requirements', 'design'].map((name) => [name, readDocument(run.root, run.work, name)]))) : null;
-    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
+    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(problem && { endedAt: startedAt, problem }) };
     saveRun(folder, it);
     return it;
   }));
