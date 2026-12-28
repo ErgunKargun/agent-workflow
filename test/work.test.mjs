@@ -72,11 +72,14 @@ test('two copies of a project never undo what the other one wrote', async (t) =>
 test('a copy waits for the claim of another one, but not for one that was left behind', async (t) => {
   const { github, project: p } = project(t);
   const claim = (seconds) => ({ id: 5, issue: '1', content: 'eyes', user: { login: 'o' }, created_at: new Date(Date.now() - seconds * 1000).toISOString() });
-  github.change({ issues: [item(1)], reactions: [claim(5)] });
-  await failsWith(changes({ ...p, within: 2_000 }, 1, { blocked: 'Dur.' }), /#1 .*başka bir kopya.*yeniden dene/);
+  // Its last try begins late and still gets the time it needs.
+  github.change({ issues: [item(1)], reactions: [claim(5)], slow: 3_000 });
+  await failsWith(changes({ ...p, within: 5_000 }, 1, { blocked: 'Dur.' }), /#1 .*başka bir kopya.*yeniden dene/);
   assert.deepEqual([github.read().writes, github.read().reactions.length], [[], 1]);
   // Reading, and a role that has nothing new to tell, need no claim.
-  assert.equal((await syncRuns({ ...p, within: 2_000 }, 1)).number, 1);
+  github.change({ slow: 0 });
+  assert.equal((await syncRuns(p, 1)).number, 1);
+  assert.equal(github.read().reactions.length, 1);
   github.change({ reactions: [claim(90)] });
   await changes(p, 1, { blocked: 'Dur.' });
   assert.deepEqual([(await readWork(p, 1)).record.state.blocked, github.read().reactions], ['Dur.', []]);

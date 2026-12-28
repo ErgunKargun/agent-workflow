@@ -63,13 +63,14 @@ const LEFT = 60_000;
  * But it keeps each reaction of an account only once and says whether it was new, so whoever adds it goes first.
  * @param issue the path of the issue
  * @param owner the account whose reaction counts
+ * @param options.within milliseconds that one request may take, and after which no other try to get the claim begins
  * @param action gets a function that says how many milliseconds its next request may take
  */
 export async function withClaim(issue, owner, { within = 60_000 } = {}, action) {
   const give = (id) => api('DELETE', `${issue}/reactions/${id}`, {}, { within: 10_000 }).catch(() => {}); // It counts for a minute at most.
   for (const end = Date.now() + within; ; await sleep(500)) {
     const start = Date.now();
-    const { status, date, data: { id, user: { login }, created_at: since } } = await api('POST', `${issue}/reactions`, { content: 'eyes' }, { within: Math.max(1, end - start), whole: true });
+    const { status, date, data: { id, user: { login }, created_at: since } } = await api('POST', `${issue}/reactions`, { content: 'eyes' }, { within, whole: true }); // Cut short, it could take the claim unnoticed.
     if (status === 201) {
       let unsure = false;
       try {
