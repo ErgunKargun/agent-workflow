@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults } from '../scripts/config.mjs';
-import { readProject } from '../scripts/project.mjs';
+import { readProject, saveSession } from '../scripts/project.mjs';
 import { begin, claim, saveRun } from '../scripts/runs.mjs';
 import { changeWork, createWork, listWork, readFacts, readWork, syncRuns } from '../scripts/work.mjs';
 import { clone, documents, folder, hub, item, standIns } from './support.mjs';
@@ -106,6 +106,7 @@ test('only the account of the owner changes a record', async (t) => {
 test('two roles that end together are both kept', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1, { record: { runs: [{ id: 'cloud-1', role: 'analyst', startedAt: 1, minutes: 3, failed: false }] } })] });
+  saveSession(p, { id: 's1', work: 1 });
   const child = async (id, role) => {
     const run = { ...await claim(p.folder, begin({ id, role, session: 's1', root: work.root, work: 1, config: defaults })), endedAt: Date.now() + 60_000, model: 'm', effort: 'high' };
     const code = `import { saveRun } from ${JSON.stringify(new URL('../scripts/runs.mjs', import.meta.url))}; import { syncRuns } from ${JSON.stringify(new URL('../scripts/work.mjs', import.meta.url))};
@@ -121,6 +122,7 @@ test('two roles that end together are both kept', async (t) => {
 test('runs that could not be written follow later, without what went wrong', async (t) => {
   const { github, work, project: p } = project(t);
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', times: 1 }] });
+  saveSession(p, { id: 's1', work: 1 });
   // A role that found changes nobody has committed did not look at a commit.
   work.put('src/draft.js', 'x');
   const run = await claim(p.folder, begin({ id: 'a', role: 'coder', session: 's1', root: work.root, work: 1, config: defaults }));

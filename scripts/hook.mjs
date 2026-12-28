@@ -73,10 +73,10 @@ function workplace(project, input) {
 }
 
 /**
- * A role that starts now, for what its session works on.
- * @param branch the one its start was checked on, just now or when the main session called it
+ * A role that starts now.
+ * @param start what its start was checked on, just now or when the main session called it: the branch and what the session was on
  */
-const newRun = (project, input, branch = readSession(project, input.session_id)?.branch) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, ...focusOf(project, input.session_id), branch, config: project.config });
+const newRun = (project, input, start = readSession(project, input.session_id)?.start ?? focusOf(project, input.session_id)) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, ...start, config: project.config });
 
 /**
  * Sends a role back to put its files and commands in order, at most twice; after that its result is unusable.
@@ -198,8 +198,8 @@ const handlers = {
         const written = writeRoles(project);
         if (written.errors.length) return deny(written.errors.join('\n'));
         if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
-        // The role begins a moment later. Until then another session can change the branch, so claim in runs.mjs compares it with this one.
-        if (readSession(project, input.session_id)) changeSession(project, input.session_id, { branch: start.branch });
+        // The role begins a moment later. Until then a command can turn the session or the branch to something else, so claim in runs.mjs compares both with these.
+        if (readSession(project, input.session_id)) changeSession(project, input.session_id, { start: { ...start.on, branch: start.branch } });
       }
       return decision && decide(decision);
     }
@@ -211,22 +211,20 @@ const handlers = {
     }
 
     let run = null;
-    let branch;
+    let start;
     if (agent && isRole(role)) {
       const last = readRun(folder, agent);
       if (last?.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
         if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
-        const now = newRun(project, input);
-        if (['work', 'portfolio', 'refactor'].some((key) => last[key] !== now[key])) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
-        const start = await readStart(project, input.session_id, place, role);
+        start = await readStart(project, input.session_id, place, role);
+        if (['work', 'portfolio', 'refactor'].some((key) => last[key] !== start.on[key])) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
         const refused = checkStart(start);
         // Nobody can be asked about a message to a role, only about its start.
         if (refused) return stop(refused.decision === 'ask' ? `${role} yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez. Kullanıcı istiyorsa rolü yeniden başlat; izni o zaman sorulur.` : refused.reason);
-        branch = start.branch;
       }
       const begins = !last || Boolean(last.endedAt);
-      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input, branch)) : newRun(project, input)) : last;
+      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input, { ...start.on, branch: start.branch })) : newRun(project, input)) : last;
       run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {

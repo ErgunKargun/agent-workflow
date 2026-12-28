@@ -319,6 +319,8 @@ test('a new repository is made only after the user agreed to its name and to who
     // GitHub makes a public one when nothing is said.
     ['gh repo create line-api', /^deny: .*görünürlüğü komutta açık/], ['gh repo create --private', /^deny: .*adı ve görünürlüğü/], ['gh api user/repos -f name=x', /^deny: .*görünürlüğü/], ['gh api user/repos --input repo.json', /^deny: .*görünürlüğü/],
     ['gh api user/repos -F private=true', /^deny: .*adı/], ['gh api user/repos -f name=x -F private=maybe', /^deny/], ['gh api user/repos -f name=x -F private=true -F private=false', /^deny/], ['gh api orgs/team/repos -F private=true', /^deny/],
+    // What the request really holds has to stand in the command: with --input the fields only go into the address.
+    ...['gh api user/repos --input repo.json -f name=x -F private=true', 'gh api user/repos -f name=x -F private=true --input=-', "gh api 'user/repos?private=false' -f name=x -F private=true", 'gh api orgs/team/repos -f name=x -F private=true -f visibility=public', "gh api user/repos -f name=x -f 'name[]=y' -F private=true", 'gh api user/repos -f name=x -F private=true orgs/team/repos'].map((text) => [text, /^deny: .*komutta açık/]),
     ['gh repo create "$NAME" --private', /^deny/], ['gh repo create a/b/c --private', /^deny/], ['gh repo create x --internal', /^deny/], ['gh repo create x --private --public', /^deny/],
     // It never takes the files of this project along.
     ['gh repo create x --private --source=. --push', /^deny: .*boş açılmalı/], ['gh repo create x --private -s .', /^deny/], ['gh repo create x --private --push', /^deny/],

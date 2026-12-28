@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -49,7 +49,7 @@ export function readFolder(folder, now = Date.now()) {
   });
 }
 
-/** A lock whose process is gone. One that is ten minutes old does not count either, because its number may belong to another process by now. */
+/** A lock whose process is gone. One that nobody has renewed for ten minutes does not count either, because its number may belong to another process by now. */
 function abandoned(path) {
   try {
     if (Date.now() - statSync(path).mtimeMs > 10 * 60_000) return true;
@@ -60,9 +60,13 @@ function abandoned(path) {
   }
 }
 
+const lockFile = (folder, name) => join(folder, 'locks', name);
+/** Whether somebody is doing what has this name, for those who cannot wait for it. */
+export const isLocked = (folder, name) => existsSync(lockFile(folder, name)) && !abandoned(lockFile(folder, name));
+
 /** Lets only one process of this computer at a time do something that has this name. */
 export async function withLock(folder, name, action) {
-  const path = join(folder, 'locks', name);
+  const path = lockFile(folder, name);
   mkdirSync(dirname(path), { recursive: true });
   for (const end = Date.now() + 60_000; ; await sleep(50)) {
     try {
@@ -74,9 +78,12 @@ export async function withLock(folder, name, action) {
       else if (Date.now() > end) throw new Error(`Başka bir aw işlemi bir dakikadır bitmedi (${name}). Biraz sonra yeniden dene.`);
     }
   }
+  const renewed = setInterval(() => { const now = new Date(); try { utimesSync(path, now, now); } catch { /* The next time may work. */ } }, 60_000);
+  renewed.unref();
   try {
     return await action();
   } finally {
+    clearInterval(renewed);
     rmSync(path, { force: true });
   }
 }
