@@ -1,11 +1,11 @@
 /** The work items of a project as they stand on GitHub. */
 import { describe, missingRoles, roundOf } from '../decide.mjs';
-import { listRecords, readAfter } from './after.mjs';
+import { readAfter } from './after.mjs';
 import { ROLES } from './config.mjs';
 import { pathOf, planOf } from './documents.mjs';
 import { all, api, fileOn, hubOf, placeOf, together, unlessMissing, withClaim } from './github.mjs';
 import { DEBT } from './labels.mjs';
-import { approvals, EMPTY, linkOf, ownPull, render, toWork } from './record.mjs';
+import { approvals, EMPTY, linkOf, ownPull, owed, render, toWork } from './record.mjs';
 import { readRuns, saveRun } from './runs.mjs';
 import { failures, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
@@ -190,11 +190,11 @@ export async function readFacts(project, work) {
   facts.failed = ROLES.find((role) => failures(roundOf(record.state), role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
   facts.missing = missingRoles(work);
   if (!branch) return facts;
-  const { path, options } = placeOf(project);
-  const [refs, pull, records] = await together([
-    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, work), planOf(record, number).docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
+  const { path, owner, options } = placeOf(project);
+  const [refs, pull, debts] = await together([
+    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, work), planOf(record, number).docs === 'yes' && !fixes ? all(`${path}/issues`, { state: 'open', labels: DEBT.name }, options) : [],
   ]);
-  const debt = records.some(({ item, label }) => item === number && label === DEBT.name);
+  const debt = owed(debts, owner).includes(number);
   const after = pull?.state === 'merged' ? await readAfter(hubOf(project), project.defaultBranch, work, pull, project.rules) : null;
   // What is owed is written down and gets a pull request of its own.
   return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, missing: missingRoles({ number, record, debt }) };

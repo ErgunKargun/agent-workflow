@@ -124,6 +124,12 @@ test('a debt of documentation needs only the documentation role', (t) => {
   github.change({ issues: before, unlabelled: false });
   assert.match(ok(['debt', '12', 'Codex', 'girişi', 'yok.']), /açıldı: #14/);
   assert.match(ok(['debt', '12', 'yine']), /zaten var: #14/);
+  // The word of anybody else does not count, so a record of theirs does not take the place of this one.
+  const own = github.read().issues;
+  github.change({ issues: own.map((one) => (one.number === 14 ? { ...one, user: { login: 'stranger' } } : one)) });
+  assert.match(ok('status 12'), /documentation rolünü başlat/);
+  assert.match(ok(['debt', '12', 'yine']), /açıldı: #15/);
+  github.change({ issues: own });
   const debts = github.read().issues.filter(({ labels }) => labels);
   assert.deepEqual(debts.map(({ number, title, labels }) => [number, title, labels[0].name]), [[14, 'Eksik doküman: E-posta değiştirme', 'docs-debt']]);
   assert.match(debts[0].body, /^Work item: #12\n[^]*Codex girişi yok\./);
