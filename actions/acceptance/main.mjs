@@ -27,7 +27,7 @@ function examine() {
   const { tests, problems } = readReports(input('reports'));
   const criteria = judge(readRequirements(record.requirements, number).criteria, tests);
   // A project whose criteria are all checked later needs no report.
-  return { criteria, problems: criteria.some(({ marks }) => marks.includes('test')) ? problems : [] };
+  return { criteria, problems: criteria.some(({ marks }) => marks.includes('test')) ? problems.map(({ text }) => text) : [] };
 }
 
 const { problems, criteria } = number ? examine() : { problems: [], criteria: [] };

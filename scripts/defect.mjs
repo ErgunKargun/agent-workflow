@@ -10,6 +10,12 @@ const KEPT = 2_000;
 /** A test with the headings it stands under. Some programs repeat them, and Node gives every test the class "test". */
 const nameOf = ({ name, suites }) => [...new Set([...suites.filter((suite) => suite !== 'test'), name])].join(' › ');
 
+const failedJob = (job) => `İş: ${job}`;
+const untested = (id) => `${id} için geçen test yok`;
+const damaged = (number) => `#${number} kaydı okunamadı, kriterleri bilinmiyor`;
+/** What a report is remembered by. What is said about a broken one changes with its content. */
+const reportOf = (file) => `Rapor: ${file ?? 'yok'}`;
+
 /** Whether the tests came to their end. If not, what is missing in the reports says nothing. */
 export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] === 'success');
 
@@ -18,23 +24,41 @@ export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] =
  * @param reported the jobs whose tests are in the reports
  * @param tests, problems as readReports returns them
  * @param criteria those of all items whose merge is part of the commit
- * @returns {{ name: string, criterion: string | null, item?: number }[]} `item` is there when it is not the merge that has to be corrected, but this item that lacks a test
+ * @param unreadable the numbers of items whose record is damaged
+ * @returns {{ name: string, key?: string, criterion: string | null, item?: number }[]} `key` is what a failure is remembered by when that is not its name.
+ *   `item` is there when it is not the merge that has to be corrected, but this item that lacks a test
  */
-export function failuresOf({ jobs, reported, tests, problems, criteria }) {
+export function failuresOf({ jobs, reported, tests, problems, criteria, unreadable = [] }) {
   const broken = Object.keys(jobs).filter((job) => jobs[job] !== 'success');
   const failed = tests.filter(({ result }) => result === 'failed');
   const found = [
     ...failed.map((test) => ({ name: nameOf(test), criterion: criterionOf(test) })),
-    ...broken.filter((job) => failed.length === 0 || !reported.includes(job)).map((job) => ({ name: `İş: ${job}`, criterion: null })),
+    ...broken.filter((job) => failed.length === 0 || !reported.includes(job)).map((job) => ({ name: failedJob(job), criterion: null })),
   ];
   if (ended({ jobs, reported })) {
-    const untested = judge(criteria, tests, 'post-merge').filter(({ result }) => ['missing', 'skipped'].includes(result));
-    found.push(...problems.map((problem) => ({ name: problem, criterion: null })), ...untested.map(({ id }) => ({ name: `${id} için geçen test yok`, criterion: id, item: Number(id.split('-')[1]) })));
+    const lacking = judge(criteria, tests, 'post-merge').filter(({ result }) => ['missing', 'skipped'].includes(result));
+    found.push(...problems.map(({ file, text }) => ({ name: text, key: reportOf(file), criterion: null })), ...lacking.map(({ id }) => ({ name: untested(id), criterion: id, item: Number(id.split('-')[1]) })));
   }
+  found.push(...unreadable.map((number) => ({ name: damaged(number), criterion: null })));
   return [...new Map(found.map((failure) => [failure.name, failure])).values()];
 }
 
-const keyOf = ({ name }) => createHash('sha256').update(name).digest('hex').slice(0, 16);
+/**
+ * What a run has seen in order, in the words a failure is remembered by. A test that was skipped, renamed or taken out is not among it.
+ * @param files the reports that were read to their end
+ * @param readable the numbers of items whose record can be read
+ */
+export function provenBy({ jobs, tests, files, criteria, readable }) {
+  return new Set([
+    ...[...Map.groupBy(tests, nameOf)].filter(([, same]) => same.every(({ result }) => result === 'passed')).map(([name]) => name),
+    ...Object.keys(jobs).filter((job) => jobs[job] === 'success').map(failedJob),
+    ...judge(criteria, tests, 'post-merge').filter(({ result }) => result === 'passed').map(({ id }) => untested(id)),
+    ...(files.length ? [null, ...files] : []).map(reportOf), ...readable.map(damaged),
+  ]);
+}
+
+const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+const keyOf = ({ name, key = name }) => hash(key);
 
 /** The failures an issue is about, or null when it does not say. */
 function keptIn(body) {
@@ -49,13 +73,17 @@ function keptIn(body) {
 /**
  * Compares the failures of a run with what is on record.
  * @param issues the open ones about defects
- * @returns {{ fresh: object[], known: number[], gone: number[] }} the failures that are in no issue, the issues that hold one of the others, and those that hold none of them
+ * @param proven what provenBy returned
+ * @returns {{ fresh: object[], known: number[], gone: number[], unproven: number[] }} the failures that are in no issue, the issues that hold one of the others,
+ *   those whose failures were all seen in order, and those where that is not known
  */
-export function compare(failures, issues) {
+export function compare(failures, issues, proven) {
   const records = issues.map(({ number, body }) => ({ number, kept: keptIn(body) })).filter(({ kept }) => kept);
   const holds = ({ kept }, failure) => kept.more || kept.failures.has(keyOf(failure));
-  const [known, gone] = [true, false].map((still) => records.filter((record) => failures.some((failure) => holds(record, failure)) === still).map(({ number }) => number));
-  return { fresh: failures.filter((failure) => !records.some((record) => holds(record, failure))), known, gone };
+  const good = new Set([...proven].map(hash));
+  const stateOf = (record) => (failures.some((failure) => holds(record, failure)) ? 'known' : !record.kept.more && [...record.kept.failures].every((key) => good.has(key)) ? 'gone' : 'unproven');
+  const [known, gone, unproven] = ['known', 'gone', 'unproven'].map((state) => records.filter((record) => stateOf(record) === state).map(({ number }) => number));
+  return { fresh: failures.filter((failure) => !records.some((record) => holds(record, failure))), known, gone, unproven };
 }
 
 /**
