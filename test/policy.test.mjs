@@ -190,7 +190,7 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     'gh pr merge 12', 'gh -R a/b pr merge 12', 'gh pr merge --auto 12', 'gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr review 12 -ab "fine"', 'gh pr review -R a/b -ab fine 12', 'gh pr edit 12 --remove-label hold', 'gh issue edit 1 --remove-label defect',
     'gh release create v1', 'gh secret set X', 'gh variable set X', 'gh repo delete a/b', 'gh repo edit --default-branch x', 'gh workflow run release.yml', 'gh workflow disable ci.yml', 'gh auth token', 'gh auth status --show-token', 'gh alias set m "pr merge"', 'gh extension install a/b', 'gh auth status -at',
     'gh gist create .env', 'gh ssh-key add key.pub', 'gh cache delete --all', 'gh run delete 1', 'gh label delete hold', 'gh ruleset delete 1', 'gh agent-task create x', 'gh shortcut 12',
-    'gh api -X PUT repos/a/b/pulls/12/merge', 'gh api --method=PUT /repos/a/b/pulls/12/merge', 'gh api repos/a/b/pulls/12/merge -XPUT', 'gh api repos/a/b/rulesets --input x.json', 'gh api -X DELETE repos/a/b/branches/master/protection',
+    'gh api -X PUT repos/a/b/pulls/12/merge', 'gh api --method=PUT /repos/a/b/pulls/12/merge', 'gh api repos/a/b/pulls/12/merge -XPUT', 'gh api repos/a/b/rulesets --input x.json', 'gh api -X DELETE repos/a/b/branches/master/protection', "gh api -X PATCH 'repos/a/b#/pulls/12' -F private=false",
     'gh api repos/a/b/merges -f base=master -f head=x', 'gh api -X PATCH repos/a/b/git/refs/heads/master -f sha=1', 'gh api -X PUT repos/a/b/contents/a.js -f message=x', 'gh api repos/a/b/actions/workflows/release.yml/dispatches -f ref=master',
     'gh api repos/a/b/actions/runs/1/pending_deployments -f state=approved', 'gh api repos/a/b/pulls/1/reviews -f event=APPROVE', 'gh api -X DELETE repos/a/b/issues/1/labels/hold', 'gh api -X PATCH repos/a/b/security-advisories/GHSA-1 -f state=published', 'gh api repos/a/b/releases -f tag_name=v1.0.0', 'gh api -X PUT repos/a/b/pulls/2/ccr/auto_merge',
     "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -F query=@merge.graphql', 'gh api graphql --input body.json', "gh api graphql --input body.json -f query='{ viewer { login } }'",
@@ -287,14 +287,32 @@ test('settings change only from the main session and only with the consent of th
 test('the record is written by aw and by the approval card only', () => {
   for (const text of [
     'gh issue edit 12 --body-file x.md', 'gh issue edit 12 -b x', 'gh api -X PATCH repos/a/b/issues/12 -f body=x', "gh issue create --title x --body '<!-- agent-workflow:state {} -->'",
-    "gh api repos/a/b/issues -f title=x -f 'body=<!-- agent-workflow:state {} -->'", 'node /p/scripts/hook.mjs', "echo '{}' | node \"C:/p/scripts/hook.mjs\"", 'cd /p/scripts; node hook.mjs < x', 'cd /p/scripts; node ./hook.mjs < x',
+    "gh api repos/a/b/issues -f title=x -f 'body=<!-- agent-workflow:state {} -->'", 'gh issue edit 12 --title -- -F x.md', 'gh issue edit 12 -tx --body=x', 'node /p/scripts/hook.mjs', "echo '{}' | node \"C:/p/scripts/hook.mjs\"", 'cd /p/scripts; node hook.mjs < x', 'cd /p/scripts; node ./hook.mjs < x',
   ]) assert.equal(command(text, 'orchestrator')?.decision, 'deny', text);
   assert.equal(command('node src/hook.mjs', 'orchestrator'), null);
-  assert.equal(command('gh issue edit 12 --title x', 'orchestrator'), null);
+  for (const text of ['gh issue edit 12 --title x', 'gh issue edit 12 -Rab/c -tFoo --add-label bug']) assert.equal(command(text, 'orchestrator'), null, text);
   assert.equal(command('gh issue comment 12 --body x', 'orchestrator'), null);
   assert.equal(command('gh issue close 12', 'orchestrator')?.decision, 'ask');
   for (const [name, input] of [['mcp__github__issue_write', { method: 'update', body: 'x' }], ['mcp__github__update_issue', { body: '' }], ['mcp__github__create_issue', { body: '<!-- agent-workflow:state {} -->' }]]) assert.ok(checkTool(name, input), name);
   for (const [name, input] of [['mcp__github__issue_write', { method: 'create', body: 'x' }], ['mcp__github__update_issue', { title: 'x' }], ['mcp__github__add_issue_comment', { body: 'x' }]]) assert.equal(checkTool(name, input), null, name);
+});
+
+test('nobody opens an issue with a text that the command does not show, because it could be a record with approvals', () => {
+  for (const text of [
+    'gh issue create --title x --body-file .agentic/work/body.md', 'gh issue new -t x -F x.md', 'gh issue create -t x -Fx.md', 'gh issue create -t x -b y --body-file=x.md', 'gh issue create --recover x.json', 'gh issue create -t x --editor', 'gh -R a/b issue create -t -- -F x.md',
+    'gh issue create -t x -F - <<EOF\n<!-- agent-workflow:state {} -->\nEOF', 'cat x.md | gh issue create -t x -F -', 'gh issue create -t x -b "$(cat x.md)"', 'gh issue create -t x -b "$BODY"', 'gh issue create -t x $MORE', 'cat x | xargs gh issue create -t x -b y',
+    'gh api repos/a/b/issues --input x.json', 'gh api repos/a/b/issues --input - < x.json', 'gh api repos/a/b/issues -f title=x -F body=@x.md', 'gh api -X POST repos/a/b/issues -f title=x --field=body=@-', 'gh api repos/a/b/issues -f title=x -f body="$(cat x.md)"', 'gh api repos/a/b/issues -f title=x "$MORE"',
+  ]) for (const role of ['orchestrator', 'coder']) assert.match(command(text, role)?.reason ?? '', /komutta açık yazılmalı/, text);
+  for (const text of ['gh issue create --title x --body "a plain text" --label bug', 'gh issue new -R a/b -t x -b y -a @me', 'gh api repos/a/b/issues -f title=x -f body="@me saw a=@b" -F milestone=1']) assert.equal(command(text, 'orchestrator'), null, text);
+});
+
+test('an option in front of a gh command does not hide the command', () => {
+  for (const text of [
+    'gh pr --subject x merge 12', 'gh pr -t view merge 12', 'gh pr --subject=x merge 12', 'gh pr -b x merge 12', 'gh --subject issue pr merge 12', 'gh --subject api pr merge 12', 'gh pr -t x review 12 --approve', 'gh release --title x create v1',
+    'gh issue -t x edit 12 -F x.md', 'gh issue -t issue edit 12 -F x.md', 'gh issue -c x close 12', 'gh -R --subject pr merge 12',
+  ]) assert.equal(command(text, 'orchestrator')?.decision, 'deny', text);
+  for (const text of ['gh -R a/b pr view 12', 'gh pr --repo a/b view 12 --json title', 'gh issue -Ra/b list -L 5', 'gh browse -n', 'gh browse -b x 12', 'gh status -o org', 'gh api -X GET repos/a/b', 'gh --version', 'gh pr --help']) assert.equal(command(text, 'orchestrator'), null, text);
+  for (const text of ['gh -R a/b issue close 12', 'gh issue --repo a/b close 12']) assert.match(command(text, 'orchestrator')?.reason ?? '', /a\/b.* 12/, text);
 });
 
 test('work items move only from the main session, and the user decides about the rest', () => {
