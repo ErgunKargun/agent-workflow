@@ -102,7 +102,7 @@ Sürüm bunlardan etkilenmez. Son denemenin nedeni `portfolio` etiketli kayıtta
 |---|---|
 | Bu proje portföyde gösterilmiyor | `portfolio.enabled` kapalı veya depo özel. Özel depoyu göstermek istiyorsan ayarında `true` yazmalı |
 | ... kopyalanamadı | Site deposuna erişim yok. Bulutta o depoyu oturuma ekle, bilgisayarda [anahtarın depo listesine](kurulum.md) |
-| npm ... geçmedi | Sitenin kendi denetimi. Nedeni altında yazar; coder düzeltir. Bir program eksikse sitenin README dosyasındaki kurulumu yap |
+| ... orada hiçbir denetim geçmedi. Sitenin derlendiği bilinmiyor | Site deposunda PR'ı deneyen bir GitHub Actions iş akışı yok veya çalışmamış. Birleştirmeden önce siteyi kendin dene ya da o depoya bir iş akışı ekle |
 | Kopyada çözülmemiş çakışma var | Site bu arada aynı yerde değişmiş. Coder çözer, sonra yeniden `aw portfolio send` |
 | Portföyün kopyası şu anda gönderiliyor | Gönderimin bitmesini bekle. Bitince kopya silinir; gönderilemediyse coder aynı kopyada sürer |
 | Kopya hazırlandıktan sonra ... | Yeni sürüm çıkmış veya PR kapanmış. `aw portfolio` güncel kopyayı hazırlar |

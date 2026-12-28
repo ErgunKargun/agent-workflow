@@ -203,7 +203,7 @@ export function withSite({ folder: home, github: { read, change }, env }) {
   mkdirSync(join(home, 'site'));
   const origin = workcopy(join(home, 'site'));
   origin.git('init', '-q', '-b', 'master');
-  origin.put('package.json', JSON.stringify({ scripts: { build: 'x', test: 'x', deploy: 'x' } }));
+  origin.put('package.json', JSON.stringify({ scripts: { build: 'x', test: 'x' } }));
   origin.put('src/projects.js', "export default ['https://github.com/o/r-server'];\n");
   origin.commit('site');
   Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${origin.root}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${name}.git` });

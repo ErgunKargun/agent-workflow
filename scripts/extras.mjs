@@ -6,7 +6,7 @@ import { preparePortfolio, sendPortfolio, skipPortfolio } from './portfolio.mjs'
 import { readRefactor, sendRefactor, startRefactor } from './refactor.mjs';
 
 export const USAGE = `  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
-  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
+  aw portfolio send              kopyayı commit eder, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
   aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
   aw refactor start [dal] [--scheduled]
@@ -30,10 +30,10 @@ export const commands = {
   async portfolio([action, ...rest]) {
     const project = current();
     if (action === 'send' && rest.length === 0) {
-      const { number, url, files, checked } = await sendPortfolio(project, session, await input());
+      const { number, url, files } = await sendPortfolio(project, session, await input());
       return say(
         `Portföy PR'ı #${number} incelemeye açık: ${url}`, `Değişen dosyalar: ${files.join(', ')}`,
-        checked.length ? `Geçen denetimler: ${checked.join(', ')}` : 'Sitenin package.json dosyası yok, bu yüzden derlenmedi ve denenmedi. Kullanıcıya söyle.', 'Sonucunu bir işle beklemek için: aw wait <no>',
+        'Siteyi o deponun GitHub\'daki denetimleri derler ve dener. Sonucunu bir işle beklemek için: aw wait <no>',
       );
     }
     if (action === 'skip') {

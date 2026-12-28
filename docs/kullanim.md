@@ -101,7 +101,7 @@ Production kapalı gelir. [Ayardan](ayarlar.md) açılırsa iş akışı sürüm
 
 ## Portföy
 
-Çıkan her sürüm `<hesabın>.github.io` sitende gösterilir. Coder sitenin geçici bir kopyasında çalışır, sitenin kendi derlemesi ve testleri geçerse o depoda PR açılır. PR'ı sen birleştirirsin; site o zaman yayımlanır. Sayfadaki her bilgi çıkan sürümün dosyalarından gelir, orada olmayan bir özellik veya ekran görüntüsü yazılmaz.
+Çıkan her sürüm `<hesabın>.github.io` sitende gösterilir. Coder sitenin geçici bir kopyasında çalışır, sonra o depoda PR açılır. Siteyi o deponun GitHub'daki denetimleri derler ve dener; düşen denetim coder'a döner. PR'ı sen birleştirirsin; site o zaman yayımlanır. Sayfadaki her bilgi çıkan sürümün dosyalarından gelir, orada olmayan bir özellik veya ekran görüntüsü yazılmaz.
 
 Sürüm bunu beklemez. Güncelleme yarıda kalırsa sürüm geçerli kalır ve projede `portfolio` etiketli bir kayıt açık durur; `aw portfolio` oradan sürer. Bir iş, sürümü portföyde göründüğünde veya sen istemediğini söylediğinde biter.
 
@@ -172,7 +172,7 @@ Kullanım:
 
 Portföy ve refactor:
   aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
-  aw portfolio send              kopyayı derler, dener, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
+  aw portfolio send              kopyayı commit eder, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
   aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
   aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
   aw refactor start [dal] [--scheduled]
