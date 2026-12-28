@@ -15,7 +15,7 @@ async function checksOf({ path, options }, sha) {
     const runs = await all(`${path}/actions/runs`, { head_sha: sha }, { pick: (page) => page.workflow_runs, ...options });
     const jobs = await together(runs.map(async (run) => {
       const found = await all(`${path}/actions/runs/${run.id}/jobs`, {}, { pick: (page) => page.jobs, ...options });
-      return found.length ? found : [run]; // It waits for its first job.
+      return found.length || run.conclusion === 'cancelled' ? found : [run]; // It waits for its first job.
     }));
     return jobs.flat();
   }
