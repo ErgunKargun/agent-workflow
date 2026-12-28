@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { HEADINGS } from '../scripts/documents.mjs';
 import { changeSession, readSession } from '../scripts/project.mjs';
-import { approve, EMPTY, parse, render } from '../scripts/record.mjs';
+import { approve, EMPTY, parse, render, versionOf } from '../scripts/record.mjs';
 import { readRuns } from '../scripts/runs.mjs';
 
 export const CONFIG = '.agentic/config.json';
@@ -78,9 +78,13 @@ export const documents = (number, { size = 'normal', risk = 'normal', docs = 'no
   design: `---\nsize: ${size}\nrisk: ${risk}\ndocs: ${docs}\n---\n\n${sections(HEADINGS.design, { Görevler: `### 1. Adres\n\nREQ-${number}-1` })}`,
 });
 
-/** A work item as GitHub holds it. `approved` names the documents with an approval, `record` changes its hidden state. */
+/**
+ * A work item as GitHub holds it. `approved` names the documents with an approval, `record` changes its hidden state.
+ * Runs that say nothing else have worked with these documents.
+ */
 export function item(number, { approved = [], record = {}, requirements = null, design = null, ...issue } = {}) {
-  const body = render(approve({ state: { ...EMPTY, ...record }, request: 'İstek', requirements, design }, approved, '2026-12-27T10:15:00Z'));
+  const runs = (record.runs ?? []).map((run) => ({ version: versionOf({ requirements, design }), ...run }));
+  const body = render(approve({ state: { ...EMPTY, ...record, runs }, request: 'İstek', requirements, design }, approved, '2026-12-27T10:15:00Z'));
   return { number, title: `Item ${number}`, state: 'open', state_reason: null, user: { login: 'o' }, body, ...issue };
 }
 

@@ -1,24 +1,12 @@
 /** The approval of the two documents of a work item: from the draft on disk to the record, and what a role needs of it. */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { card, example, KINDS, pathOf, readDesign, readRequirements } from './documents.mjs';
+import { card, example, KINDS, pathOf, planOf, readDesign, readDocument, readRequirements } from './documents.mjs';
 import { ROLES } from './config.mjs';
 import { currentBranch, git } from './git.mjs';
 import { changeSession, readSession } from './project.mjs';
 import { approvals, approve, fingerprint } from './record.mjs';
 import { readRuns } from './runs.mjs';
 import { failures } from './stage.mjs';
-import { changeWork, planOf, pullOf, readWork, syncRuns } from './work.mjs';
-
-/** The text of a document in a working copy, or null when it is not there. */
-export function readDocument(root, number, name) {
-  try {
-    return readFileSync(join(root, pathOf(number, name)), 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-}
+import { changeWork, pullOf, readWork, syncRuns } from './work.mjs';
 
 /** The texts a card stands for. A design answers certain requirements, so its card stands for those as well. */
 const printsOf = (record, kind) => Object.fromEntries(KINDS[kind === 'design' ? 'small' : kind].map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));

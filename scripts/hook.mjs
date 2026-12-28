@@ -215,7 +215,8 @@ const handlers = {
         if (last.work !== newRun(project, input).work) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
         const start = await readStart(project, input.session_id, place, role);
         const refused = checkStart(start);
-        if (refused?.decision === 'deny') return stop(refused.reason);
+        // Nobody can be asked about a message to a role, only about its start.
+        if (refused) return stop(refused.decision === 'ask' ? `${role} yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez. Kullanıcı istiyorsa rolü yeniden başlat; izni o zaman sorulur.` : refused.reason);
         branch = start.branch;
       }
       const begins = !last || Boolean(last.endedAt);

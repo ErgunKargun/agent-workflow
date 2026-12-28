@@ -15,6 +15,9 @@ const plain = (text) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').repl
 
 export const fingerprint = (text) => createHash('sha256').update(plain(text)).digest('hex');
 
+/** A short name for what the two documents say together, or null when one is missing. A run carries it, because its result is only good for the text it worked with. */
+export const versionOf = ({ requirements, design }) => (requirements == null || design == null ? null : fingerprint(fingerprint(requirements) + fingerprint(design)).slice(0, 12));
+
 /** The text of the issue. */
 export function render(record) {
   const lines = [`<!-- agent-workflow:state ${JSON.stringify(record.state).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')} -->`, '> Bu kaydı agent-workflow tutar. Aşağıdaki metin elle değişirse onayı düşer.'];

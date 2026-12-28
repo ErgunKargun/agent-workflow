@@ -2,9 +2,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { readDocument } from './approval.mjs';
-import { KINDS, pathOf } from './documents.mjs';
-import { attempt, commitOf, currentBranch, fileAt, git, locate, ONLY_THIS } from './git.mjs';
+import { KINDS, pathOf, readDocument } from './documents.mjs';
+import { attempt, commitOf, currentBranch, fileAt, git, KEEP_IGNORED, locate, ONLY_THIS } from './git.mjs';
 import { api, placeOf } from './github.mjs';
 import { DEBT, DEFECT } from './labels.mjs';
 import { workingIn } from './policy.mjs';
@@ -81,7 +80,7 @@ async function switchTo(root, work, name, args) {
   const drafts = Object.entries(onDisk(root, work)).filter(([document, state]) => state === 'same' && git(root, ['ls-files', '--error-unmatch', '--', pathOf(work.number, document)]) === null);
   for (const [document] of drafts) rmSync(join(root, pathOf(work.number, document)));
   try {
-    await attempt(root, `${name} dalına geçilemedi`, ['switch', '--quiet', ...args]);
+    await attempt(root, `${name} dalına geçilemedi`, ['switch', '--quiet', KEEP_IGNORED, ...args]);
   } catch (error) {
     for (const [document] of drafts) write(root, work, document);
     throw error;
@@ -94,14 +93,14 @@ async function switchTo(root, work, name, args) {
  */
 async function checkOut({ root }, work, { name, main, there, isHere, isThere, own }, earlier) {
   if (currentBranch(locate(root)) !== name) await switchTo(root, work, name, isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
-  if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
+  if (isHere && isThere) await attempt(root, `${name} GitHub'daki hâline getirilemedi`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, there]);
   let next = own('HEAD') === 0 ? main : null;
   if (!next && earlier && commitOf(root, 'HEAD') === earlier.head) {
     // The merge has squashed these commits. One more takes over the content of the default branch, so nothing is rewritten and nothing comes twice.
     next = git(root, ['commit-tree', `${main}^{tree}`, '-p', 'HEAD', '-p', main, '-m', `chore: continue ${name} from the merged state`])?.trim();
     if (!next) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
   }
-  if (next) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', next]);
+  if (next) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, next]);
 }
 
 const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
@@ -231,7 +230,7 @@ export const openPull = alone(async (project, number, { title, text = '', ready 
   if (pull?.state === 'merged') throw new Error(`PR #${pull.number} birleşti: ${pull.url}`);
   if (pull?.state === 'closed') throw new Error(`PR #${pull.number} birleşmeden kapatılmış: ${pull.url}. Yeniden açılıp açılmayacağına kullanıcı karar verir.`);
   if (ready) {
-    if (roles.length) throw new Error(`PR incelemeye açılmadı, bu roller henüz bitmedi: ${roles.join(', ')}`);
+    if (roles.length) throw new Error(`PR incelemeye açılmadı, onaylanan belgelerle şu roller henüz bitmedi: ${roles.join(', ')}`);
     const changed = openChanges(root);
     if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}`);
     const other = pathsOf(work, compare(work, (name) => fileAt(root, 'HEAD', pathOf(number, name))));
