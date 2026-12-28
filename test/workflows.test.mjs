@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PULL_HEADINGS } from '../scripts/pulls.mjs';
+import { GATE_JOB, PULL_HEADINGS } from '../scripts/pulls.mjs';
 import { defaults } from '../scripts/config.mjs';
 import { GATE } from '../scripts/work.mjs';
 import { ruleProblems, rulesetFor, survey, template, workflowProblems } from '../scripts/workflows.mjs';
@@ -30,7 +30,20 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.match(gate, /^ {10}after-merge: ci\.yml$/m);
   assert.match(ci, /^ {2}workflow_dispatch:$/m);
   // A pull request must not bring its own gate, so none of these events runs the file from its branch.
-  assert.doesNotMatch(gate, /^ {2}(pull_request\w*|push):/m);
+  assert.doesNotMatch(gate, /^ {2}(pull_request(?!_target:)\w*|push):/m);
+});
+
+test('the gate looks again as soon as a label is taken off', () => {
+  // Without "hold" it has to go on at once. GitHub starts the hourly run hours late, or never.
+  for (const file of ['.github/workflows/review-gate.yml', 'templates/review-gate.yml']) {
+    const gate = read(file);
+    assert.match(gate, /^ {2}pull_request_target:\n {4}types: \[unlabeled\]$/m, file);
+    // It may write to the repository, so nothing a pull request brings may run in it.
+    assert.deepEqual([...gate.matchAll(/^ +(?:- )?(uses|run):\s*([^\s@]+)/gm)].map(([, , what]) => what), ['ErgunKargun/agent-workflow'], file);
+    // On this event its job shows up among the checks of the pull request, and nobody may wait for it there.
+    assert.match(gate, new RegExp(`^jobs:\\n {2}${GATE_JOB}:$`, 'm'), file);
+  }
+  assert.equal(/^ {2}job:\n {4}description: .+\n {4}default: (.+)$/m.exec(read('action.yml'))[1], GATE_JOB);
 });
 
 test('the template of a pull request has the headings aw asks for', () => {
