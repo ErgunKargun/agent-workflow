@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { defaults } from '../scripts/config.mjs';
 import { branchName } from '../scripts/flow.mjs';
+import { parse } from '../scripts/record.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
-import { DESCRIPTION, documents, DONE, item, land, MAIN, onItem } from './support.mjs';
+import { withLock } from '../scripts/store.mjs';
+import { AW, DESCRIPTION, documents, DONE, HOOK, item, land, MAIN, onItem } from './support.mjs';
 
 test('a request goes from the card to a draft pull request', (t) => {
   const { origin, work, github, hook, ok, fails, branch, session } = onItem(t);
@@ -151,6 +155,67 @@ test('a step stops when another copy has changed the item since it was read', (t
   assert.deepEqual([recorded().state.branch, recorded().state.runs.length], ['feature/second', 1]);
 });
 
+test('sessions that share a working copy change its branch one after the other', async (t) => {
+  const { origin, work, env, github, branch, session, runs } = onItem(t);
+  github.change({ issues: [12, 13].map((number) => item(number, { title: `İş ${number}`, approved: ['requirements', 'design'], ...documents(number) })), slow: 50 });
+  for (const number of [12, 13]) session({ work: number }, `s${number}`);
+  const start = (args, id, input = '') => new Promise((resolve) => {
+    const program = spawn(process.execPath, args, { cwd: work.root, env: { ...env, CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: work.root } });
+    let text = '';
+    for (const stream of [program.stdout, program.stderr]) stream.on('data', (part) => { text += part; });
+    program.on('close', (status) => resolve({ status, text }));
+    program.stdin.end(input);
+  });
+  for (const { status, text } of await Promise.all([12, 13].map((number) => start([AW, 'start', String(number)], `s${number}`)))) assert.equal(status, 0, text);
+  for (const number of [12, 13]) {
+    assert.deepEqual(origin.git('ls-tree', '-r', '--name-only', `feature/REQ-${number}-is-${number}`, '.agentic/work').split('\n'), ['design', 'requirements'].map((name) => `.agentic/work/${number}/${name}.md`));
+  }
+
+  // While one of them is at it, no other one gets anywhere, and no role starts.
+  work.git('switch', '-q', 'feature/REQ-12-is-12');
+  let ended = 0;
+  const others = [
+    start([AW, 'start', '13'], 's13'), start([AW, 'resume', '13'], 's13'), start([AW, 'fix', '12', '14'], 's12'), start([AW, 'pr', '12'], 's12', DESCRIPTION), start([AW, 'docs', '12'], 's12'),
+    start([AW, 'refactor', 'start'], 's12'), start([AW, 'refactor', 'pr', 'Başlık'], 's12', DESCRIPTION),
+    start([HOOK], 's12', JSON.stringify({ session_id: 's12', cwd: work.root, hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'coder' })),
+  ].map((program) => program.then(() => { ended++; }));
+  await withLock(join(work.root, '.git', 'agentic'), 'copy', async () => {
+    await sleep(2_000);
+    assert.deepEqual([ended, branch(), runs(), github.read().pulls], [0, 'feature/REQ-12-is-12', [], []]);
+  });
+  await Promise.all(others);
+});
+
+test('nobody changes the branch under a role that is at work', (t) => {
+  const it = onItem(t);
+  const { work, github, ok, fails, branch, session } = it;
+  github.change({ issues: [...github.read().issues, item(13, { approved: ['requirements', 'design'], ...documents(13) })] });
+  ok('start 12');
+  // A role that only reads would look at the files of other work.
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'r1', role: 'security', session: 's1', root: work.root, work: 12, config: defaults }));
+  session({ work: 13 });
+  fails('start 13', /security bu kopyada hâlâ çalışıyor görünüyor \(r1\)[^]*aw runs end r1/);
+  assert.equal(parse(github.read().issues[1].body).state.branch, null);
+  ok('resume 12');
+  assert.equal(branch(), 'feature/REQ-12-e-posta-degistirme');
+  ok('runs end r1');
+  session({ work: 13 });
+  ok('start 13');
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'r2', role: 'coder', session: 's1', root: work.root, work: 13, config: defaults }));
+  fails('resume 12', /coder bu kopyada hâlâ çalışıyor görünüyor \(r2\)/);
+  assert.equal(branch(), 'feature/REQ-13-item-13');
+  // A merged item shows the default branch, which is another one too.
+  ok('pr 13', { input: DESCRIPTION });
+  land(it, github.read().pulls[0].number);
+  fails('resume 13', /\(r2\), bu yüzden dal değişmez/);
+  assert.equal(branch(), 'feature/REQ-13-item-13');
+  ok('runs end r2');
+  // Neither does a role in another copy disturb anybody.
+  saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'r3', role: 'coder', session: 's1', root: '/elsewhere', work: 13, config: defaults }));
+  ok('resume 13');
+  assert.equal(branch(), '');
+});
+
 test('a branch is named after the kind and the title of the item', () => {
   const name = (type, title) => branchName({ number: 12, title, record: { state: { type } } });
   assert.equal(name('feature', 'Çok ğüşıöç İşlem!'), 'feature/REQ-12-cok-gusioc-islem');
@@ -264,33 +329,6 @@ test('the unfinished role of another session stops resume', (t) => {
   running(Date.now() - 5 * 60_000, { id: 'mine' });
   saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'mine', role: 'designer', session: 's1', root: work.root, work: 12, config: defaults }));
   ok('resume 12');
-});
-
-test('the branch never changes under a role that is still writing', (t) => {
-  const it = onItem(t);
-  const { work, github, ok, fails, branch, session } = it;
-  const running = (id, role, more) => saveRun(join(work.root, '.git', 'agentic'), { ...begin({ id, role, session: 's2', root: work.root, config: defaults }), ...more });
-  ok('start 12');
-  ok('pr 12', { input: DESCRIPTION });
-  const mine = branch();
-  work.git('branch', 'feature/y', 'master');
-  github.change({ issues: [...github.read().issues, item(14, { ...documents(14), approved: ['requirements', 'design'], record: { branch: 'feature/y' } })] });
-  running('a1', 'coder');
-  fails('resume 14', /coder bu kopyada hâlâ çalışıyor görünüyor \(a1\), bu yüzden dal değişmez.*aw runs end a1/);
-  assert.deepEqual([branch(), session().work], [mine, 12]);
-  // Its own branch can be looked at again, and a merged item shows the default branch.
-  ok('resume 12');
-  land(it, 13);
-  fails('resume 12', /\(a1\), bu yüzden dal değişmez/);
-  assert.equal(branch(), mine);
-  ok('runs end a1');
-  // A role that only reads disturbs nobody, and neither does one in another copy.
-  running('a2', 'security');
-  running('a3', 'coder', { root: '/elsewhere' });
-  ok('resume 14');
-  assert.equal(branch(), 'feature/y');
-  ok('resume 12');
-  assert.equal(branch(), '');
 });
 
 test('a session works on one item at a time', (t) => {

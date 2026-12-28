@@ -5,13 +5,14 @@ import { all, api, hubOf, openIssue, placeOf, unlessMissing } from './github.mjs
 import { DEBT, DEFECT } from './labels.mjs';
 import { pullOf } from './pulls.mjs';
 import { linkOf } from './record.mjs';
+import { alone } from './runs.mjs';
 
 /**
  * Opens a new branch for an item that is merged, to put right what an open issue is about. The approvals still hold, because what is expected has not changed.
  * @param issue the number of an issue with the label "defect" or "docs-debt" that names the item
  * @returns the name of the branch
  */
-export async function fix(project, number, issue, wanted) {
+export const fix = alone(async (project, number, issue, wanted) => {
   const work = await approvedWork(project, number);
   const { branch, fixes } = work.record.state;
   const pull = await pullOf(project, work);
@@ -24,7 +25,7 @@ export async function fix(project, number, issue, wanted) {
   if (!label || found.state !== 'open' || linkOf(found.body) !== number) throw new Error(`#${issue}, #${number} işine ait açık bir hata veya doküman kaydı değil.`);
   const name = slug(work.title);
   return startOn(project, work, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number });
-}
+});
 
 /**
  * Opens an issue that holds up the release, or finds the open one.

@@ -38,13 +38,12 @@ export function guardsOf(config) {
   return [...new Set([...LOCAL, ...closed]), ...ROLES.map((role) => `!.claude/agents/${role}.md`)];
 }
 
-/**
- * The writing role that works in a working copy. A run whose session died stops counting when its time is over. One whose record lacks its limits counts.
- * So does one that writes into the copy of the portfolio, of which there is only one.
- */
-export const writerIn = (runs, root, now) => runs
-  .filter((run) => run.root === root && !run.endedAt && (run.portfolio || run.write?.length !== 0) && !(run.until && now > run.until))
-  .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))[0];
+/** The roles that work in a working copy, in the order they started. A run whose session died stops counting when its time is over. One whose record lacks its limits counts. */
+export const workingIn = (runs, root, now) => runs
+  .filter((run) => run.root === root && !run.endedAt && !(run.until && now > run.until))
+  .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1));
+/** The one that writes there. A role that writes into the copy of the portfolio counts too, because there is only one of that. */
+const writerIn = (runs, root, now) => workingIn(runs, root, now).find((run) => run.portfolio || run.write?.length !== 0);
 
 /** Why a role that keeps failing waits for the user, or null. */
 const exhausted = (role, retries, { number, failures }) => (failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number ? `${number} ` : ''}${role}` : null);

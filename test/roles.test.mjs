@@ -62,6 +62,32 @@ test('a role starts only on the approved text and the branch of the work item', 
   assert.match(start('analyst').permissionDecisionReason, /aw new/);
 });
 
+test('a role does not begin on another branch than the one it was checked on', (t) => {
+  const { work, hook, role, start, uses, prepare, runs, session } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  prepare();
+  assert.equal(start('coder'), undefined);
+  // Another session of this working copy is faster.
+  work.git('switch', '-q', '-c', 'feature/y');
+  hook('SubagentStart', role('coder'));
+  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /başka bir dala geçildi.*yeniden başlatılmalı/);
+  assert.ok(runs()[0].endedAt);
+  // The same when Claude Code said nothing about the start.
+  assert.match(hook('PreToolUse', { ...role('coder', { agent_id: 'b' }), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /başka bir dala geçildi/);
+  work.git('switch', '-q', 'feature/x');
+  hook('SubagentStart', role('coder', { agent_id: 'c' }));
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }, { agent_id: 'c' }), undefined);
+  hook('SubagentStop', role('coder', { agent_id: 'c' }));
+
+  // One that goes on after its end is checked again, so it goes by the branch of now. The session may have opened it in between.
+  session({ branch: 'master' });
+  assert.equal(uses('coder', 'Read', { file_path: '/x' }, { agent_id: 'c' }), undefined);
+  // What was refused leaves nothing behind for a role that was started before.
+  work.git('switch', '-q', 'feature/y');
+  assert.match(start('coder').permissionDecisionReason, /bu kopyada feature\/y açık/);
+  assert.equal(session().branch, 'master');
+});
+
 test('the runs of the roles show in the work item', (t) => {
   const { work, hook, role, prepare, recorded, runs, github, aw } = hooked(t);
   hook('SessionStart', { source: 'startup' });

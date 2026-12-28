@@ -13,7 +13,7 @@ import { checkPages } from './pages.mjs';
 import { closeRecord } from './portfolio.mjs';
 import { checkHeadings, markReady, pullOf, pullsOf } from './pulls.mjs';
 import { approvals, fingerprint } from './record.mjs';
-import { readRun } from './runs.mjs';
+import { alone, readRun } from './runs.mjs';
 import { changeWork, readFacts, readStage, readWork, syncRuns, unchanged } from './work.mjs';
 
 const MINUTE = 60_000;
@@ -109,6 +109,7 @@ async function assign(project, work, { name, isUsed, tip }, fixes) {
 
 /**
  * Opens the branch of an approved item and commits the approved documents there. Called again, it brings changed documents to the branch.
+ * Whoever calls it is `alone` in the working copy.
  * @param work the item as the caller has seen it
  * @param wanted a name for the branch, for sessions that may only push to a certain one
  * @param fixes for an item that is merged and gets another branch: the issue it is about, see `fix` in repair.mjs
@@ -124,6 +125,7 @@ export async function startOn(project, work, wanted, fixes) {
   if (other.length) throw new Error(`Bu kopyadaki ${list(other)} onaylanan metin değil. Değişiklik gerekiyorsa onaylat, gerekmiyorsa dosyayı sil.`);
 
   const branch = await look(project, known ?? wanted ?? branchName(work));
+  requireIdle(project, branch.name);
   // The record comes first. When the connection breaks after it, the next try knows whose branch it finds.
   const { earlier } = known ? before : await assign(project, work, branch, fixes);
   await openBranch(project, work, branch, earlier);
@@ -135,14 +137,14 @@ export async function startOn(project, work, wanted, fixes) {
   return branch.name;
 }
 
-export const start = async (project, number, wanted) => startOn(project, await approvedWork(project, number), wanted);
+export const start = alone(async (project, number, wanted) => startOn(project, await approvedWork(project, number), wanted));
 
 /**
  * Takes an item over into this session: its branch and its documents.
  * @param session the id of this session, or undefined in a terminal
  * @returns {Promise<{ work: object, notes: string[] }>} `notes` say what was left as it is
  */
-export async function resume(project, session, number, { takeover = false } = {}) {
+export const resume = alone(async (project, session, number, { takeover = false } = {}) => {
   const { root, folder } = project;
   const work = await openWork(project, number);
   const mine = ({ id }) => session !== undefined && readRun(folder, id)?.session === session;
@@ -165,20 +167,20 @@ export async function resume(project, session, number, { takeover = false } = {}
     if (state === 'other') notes.push(`${pathOf(number, document)} kayıttaki metinden farklı, ona dokunulmadı. Yeni metin buysa onaylat: aw card ${number} ${document}. Kayıttaki geçerliyse dosyayı silip aw resume ${number} çalıştır.`);
   }
   return { work, notes };
-}
+});
 
 /**
  * Commits the documentation of an item once it is in order: every changed file the documentation role may write, also what an earlier try has left.
  * @returns {Promise<{ files: string[], problems: string[] }>} with problems nothing was committed
  */
-export async function commitDocs(project, number) {
+export const commitDocs = alone(async (project, number) => {
   const { root, config } = project;
   ownBranch(project, await approvedWork(project, number));
   const files = openChanges(root).filter((path) => allowed(config.agents.documentation.write, path));
   const { problems } = await checkPages(root, files);
   if (files.length && problems.length === 0) await commitFiles(root, files, `docs: update the documentation of #${number}`);
   return { files, problems };
-}
+});
 
 const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
 
@@ -187,7 +189,7 @@ const PREFIX = { feature: 'feat', fix: 'fix', chore: 'chore', docs: 'docs' };
  * @param text the description; an open pull request keeps its own when this is empty
  * @param ready opens it for the review, once every role that is needed has done its work
  */
-export async function openPull(project, number, { title, text = '', ready = false }) {
+export const openPull = alone(async (project, number, { title, text = '', ready = false }) => {
   const { root } = project;
   const work = await approvedWork(project, number);
   const { type, fixes } = work.record.state;
@@ -222,7 +224,7 @@ export async function openPull(project, number, { title, text = '', ready = fals
     throw error.status === 422 && /draft/i.test(error.message) ? new Error(`Bu depoda taslak PR açılamıyor; özel depolarda bu, GitHub planına bağlı. Dal gönderildi. PR'ı roller bitince aç: aw pr ${number} ready`) : error;
   });
   return { number: opened.number, url: opened.html_url, found: false };
-}
+});
 
 /** How many minutes a review may take to start. */
 const START = 15;
