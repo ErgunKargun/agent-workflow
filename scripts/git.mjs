@@ -14,6 +14,9 @@ export function git(cwd, args, { input, timeout = 20_000, env = {} } = {}) {
   return status === 0 ? stdout : null;
 }
 
+/** Keeps git from starting hooks. They can run what stands among the files, and a role may have written that in a sandbox. */
+export const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
+
 /** Runs git for something that may take long or be refused, such as a push. Throws what git said when it fails; `short` on that error is only the problem. */
 export async function attempt(cwd, problem, args) {
   const { code, stdout, stderr } = await run('git', args, { cwd, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });

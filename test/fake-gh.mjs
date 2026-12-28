@@ -6,6 +6,7 @@
  * As in reality the cloud refuses GraphQL and `gh pr` and has the addresses with "ccr" in their place, which exist nowhere else.
  * `slow` is how many milliseconds every answer takes.
  * `meanwhile` holds { on, ...changes }: what another copy writes as soon as the first request with this part is answered.
+ * Its `run` lists scripts as { args, input } that run then, without asking GitHub anything; what they print is kept in `ran`.
  */
 import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
@@ -157,8 +158,10 @@ await withLock(dirname(file), 'hub', () => {
     if (args.includes('--include')) console.log(`HTTP/2.0 ${code} OK\r\nDate: ${new Date().toUTCString()}\r\n\r`);
     if (result !== undefined) console.log(JSON.stringify(result));
     if (hub.meanwhile && `${method} ${path}`.includes(hub.meanwhile.on)) {
-      const { on, ...changes } = hub.meanwhile;
+      const { on, run = [], ...changes } = hub.meanwhile;
       delete hub.meanwhile;
+      const ran = run.map(({ args: script, input }) => spawnSync(process.execPath, script, { input, encoding: 'utf8' }));
+      hub.ran = ran.map(({ status, stdout, stderr }) => ({ status, text: stdout + stderr }));
       Object.assign(hub, changes);
     }
   } catch (error) {

@@ -163,7 +163,8 @@ test('the portfolio keeps an item open, and the user can leave the release out o
   assert.match(text(shown({ state: 'closed', pull: { url: 'p' } })), /kapatılmış: p [^]*aw portfolio skip/);
   assert.match(text(inReview({ unresolvedThreads: 1 })), /PR'ı p: 1 inceleme yorumu açık[^]*aw portfolio send/);
   assert.match(text(inReview({ notes: [] })), /PR'ı p: [^]*aw wait 12/);
-  assert.match(text(inReview({ checks: [] })), /birleştirme sende: p Birleşince site yayımlanır/);
+  assert.match(text(inReview({ checks: [{ name: 'build', status: 'completed', conclusion: 'success' }, { name: 'build', status: 'completed', conclusion: 'success' }] })), /birleştirme sende: p\. Orada geçen denetimler: build Birleşince site yayımlanır/);
+  for (const checks of [[], [{ name: 'build', status: 'completed', conclusion: 'skipped' }]]) assert.match(text(inReview({ checks })), /hiçbir denetim geçmedi\. Sitenin derlendiği bilinmiyor: p/);
   // Before the release is out it is not asked about.
   assert.equal(at({ ...release('running'), portfolio: { state: 'none' } }, { state: 'merged' }).stage, 'RELEASE_READY');
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { wait } from '../scripts/flow.mjs';
@@ -316,4 +316,18 @@ test('what a role has written with Codex is committed by the workflow', (t) => {
   work.put('src/users.js', 'x');
   ok('run coder', plan('Commit: y', { write: 'src/own.js' }));
   assert.deepEqual(last(), ['y', 'src/own.js']);
+});
+
+test('a commit of the workflow does not start what a role has written', (t) => {
+  const settings = { version: 1, agents: { coder: { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high' } } };
+  const { work, origin, ok } = onItem(t, { settings });
+  // Hooks that stand among the files of the project, as many projects have them.
+  origin.put('.husky/pre-commit', '#!/bin/sh\n');
+  chmodSync(join(origin.root, '.husky/pre-commit'), 0o755);
+  origin.commit('hooks');
+  ok('start 12');
+  work.git('config', 'core.hooksPath', '.husky');
+  // Codex has written it in its sandbox. Outside of that it would be a program that does not exist, and Git would refuse the commit.
+  assert.match(ok('run coder', { input: 'x', FAKE_CODEX: JSON.stringify({ write: '.husky/pre-commit' }) }), /Commit edildi: \.husky\/pre-commit\n/);
+  assert.equal(work.git('show', 'HEAD:.husky/pre-commit'), 'written by the role');
 });
