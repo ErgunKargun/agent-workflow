@@ -146,9 +146,10 @@ export function changedCopies(root, { copies, guards, hidden }, defaultBranch, m
     if (!Object.hasOwn(copies ?? {}, copy)) return changedSince(copy, { head: null, dirty: {}, guards: [] }, defaultBranch, made);
     if (now.includes(copy)) return changedSince(copy, copies[copy], defaultBranch, made);
     if (!copies[copy]) return null;
-    // Of one that is gone only the work is lost that no commit has. An ignored file that is the same here was only a copy.
+    // Of one that is gone only the work is lost that its commit does not have. An ignored file that is the same here was only a copy.
     const left = { ...copies[copy].dirty, ...copies[copy].hidden };
-    return Object.fromEntries(Object.entries(left).filter(([path, print]) => print && hidden[path] !== print).map(([path]) => [path, 'deleted']));
+    const clean = committed(root, copies[copy].head, Object.keys(left));
+    return clean && Object.fromEntries(Object.entries(left).filter(([path, print]) => print && ![clean[path], hidden[path]].includes(print)).map(([path]) => [path, 'deleted']));
   };
   return Object.fromEntries([...new Set([...Object.keys(copies ?? {}), ...now])].map((copy) => [copy, changes(copy)]));
 }
