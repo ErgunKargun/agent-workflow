@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decide, describe, reviewedCommit, reviewOf } from '../decide.mjs';
-import { approve, EMPTY } from '../scripts/record.mjs';
-import { documents } from './support.mjs';
+import { approve, EMPTY, versionOf } from '../scripts/record.mjs';
+import { documents, DONE } from './support.mjs';
 
 const HEAD = 'abcdef1234567890abcdef1234567890abcdef12';
 const BOT = 'chatgpt-codex-connector[bot]';
@@ -83,10 +83,11 @@ test('asks a person when GitHub does not list every file', () => {
   assert.equal(decide(described(3_000), options).action, 'ask');
 });
 
-/** Item 12 with both documents approved, on the branch feature/x. */
+/** Item 12 with both documents approved, on the branch feature/x, after every role has worked. */
 const item = ({ plan, approved = ['requirements', 'design'], state, ...patch } = {}) => {
   const texts = documents(12, plan);
-  return { number: 12, known: true, open: true, record: approve({ state: { ...EMPTY, branch: 'feature/x', ...state }, request: 'İstek', ...texts }, approved, 'then'), documents: texts, debt: false, ...patch };
+  const runs = ['coder', 'tester', 'documentation'].map((role) => DONE(role, { version: versionOf(texts) }));
+  return { number: 12, known: true, open: true, record: approve({ state: { ...EMPTY, branch: 'feature/x', runs, ...state }, request: 'İstek', ...texts }, approved, 'then'), documents: texts, debt: false, ...patch };
 };
 const withItem = (patch, more) => decide(pr({ branch: 'feature/x', item: item(patch), ...more }), options);
 
@@ -126,6 +127,26 @@ test('documentation the design asks for has to be there or be owed', () => {
   const pays = { state: { fixes: { number: 16, label: 'docs-debt', since: 1 } }, debt: true };
   assert.equal(withItem(pays).action, 'wait');
   assert.equal(withItem(pays, { files: ['docs/x.mdx'] }).action, 'merge');
+});
+test('waits for every role that has not worked with the approved documents', () => {
+  const version = versionOf(documents(12));
+  const waits = (roles, patch) => { const { action: found, reason } = withItem(patch, { files: ['src/a.ts', 'docs/x.mdx'] }); assert.deepEqual([found, /documents of #12: (.*)$/.exec(reason)?.[1]], ['wait', roles]); };
+  waits('coder, tester', { state: { runs: [] } });
+  waits('tester', { state: { runs: [DONE('coder', { version }), DONE('tester', { version, failed: true })] } });
+  // Both have done what the documents said before.
+  waits('coder, tester', { state: { runs: [DONE('coder', { version: 'old' }), DONE('tester')] } });
+  // One is at work, for example on what the review found.
+  waits('coder', { state: { runs: [DONE('coder', { version }), DONE('tester', { version }), DONE('coder', { version, startedAt: 2, minutes: null })] } });
+  waits('security, reviewer', { plan: { risk: 'high' } });
+  const plan = { docs: 'yes' };
+  const runs = ['coder', 'tester'].map((role) => DONE(role, { version: versionOf(documents(12, plan)) }));
+  waits('documentation', { plan, state: { runs } });
+  // It is owed, or the first pull request of the item had it.
+  assert.equal(withItem({ plan, state: { runs }, debt: true }).action, 'merge');
+  const fixes = { number: 15, label: 'defect', since: 1 };
+  assert.equal(withItem({ plan, state: { runs, fixes } }).action, 'merge');
+  // What was done before a merge does not count for a correction after it.
+  waits('coder, tester', { state: { fixes: { ...fixes, since: 2 } } });
 });
 test('asks a person after too many rounds', () => {
   const notes = ['1111111', '2222222', '3333333', '4444444', '5555555'].map((commit) => ({ author: BOT, commit, body: 'Findings' }));

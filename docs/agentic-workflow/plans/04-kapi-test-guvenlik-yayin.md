@@ -49,10 +49,12 @@
 - `linkOf(text) → number | null`: metindeki ilk `Work item: #12` satırı.
 - `toWork(issue, owner)`: `work.mjs`'ten `record.mjs`'e taşınır, iki taraf da kullanır.
 - `itemProblem({ item, branch, files }, documentation) → { code, reason } | null`: kodlar `none`, `other`, `unreadable`, `closed`, `blocked`, `branch`, `unapproved`, `documents`, `docs`. `item`: `{ number, known, open, record, documents: { requirements, design }, debt }`. Aşama hesabı da aynı fonksiyonu kullanır.
+- `missingRoles({ number, record, debt }) → string[]`: onaylanan belgelerin bugünkü sürümüyle bitmemiş roller. Aşama hesabı da kapı da bunu kullanır.
+- `rolesProblem({ item }) → { code: 'roles', reason } | null`: eksik rol varsa kapı bekler.
 - `decide(pr, { reviewer, checks, maxRounds, documentation })`: `pr.item` tanımsızsa iş koşulu aranmaz. `none` ve `other` için `ask`, diğerleri için `wait`.
 - `actions/hub.mjs`: `api`, `all`, `input`, `fileAt(path, ref)`, `readSettings(branch) → config | null`.
 
-- [x] Testler: `a project without settings is judged as before`, `every check the settings name has to pass`, `a pull request without a work item goes to a person`, `a work item without a valid approval waits`, `another text on the branch than the approved one waits`, `a pull request of another branch than the item's waits`, `documentation the design asks for has to be there or be owed`, `settings that cannot be read merge nothing`, `the settings of the workflows cannot differ by environment`.
+- [x] Testler: `a project without settings is judged as before`, `every check the settings name has to pass`, `a pull request without a work item goes to a person`, `a work item without a valid approval waits`, `another text on the branch than the approved one waits`, `a pull request of another branch than the item's waits`, `documentation the design asks for has to be there or be owed`, `waits for every role that has not worked with the approved documents`, `settings that cannot be read merge nothing`, `the settings of the workflows cannot differ by environment`.
 - [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 2: `acceptance`

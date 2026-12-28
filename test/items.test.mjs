@@ -12,7 +12,7 @@ test('a pull request is opened for review only when everything is there', (t) =>
   const { work, github, texts, ok, fails, recorded } = onItem(t);
   ok('start 12');
   ok('pr 12', { input: DESCRIPTION });
-  fails('pr 12 ready', /bu roller henüz bitmedi: coder, tester/);
+  fails('pr 12 ready', /şu roller henüz bitmedi: coder, tester/);
   const { branch } = recorded().state;
   const runs = (...list) => github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, runs: list } })] });
   runs(DONE('coder'), DONE('tester', { failed: true }));
@@ -85,6 +85,42 @@ test('a pull request belongs to the branch and the approvals of its item', (t) =
   github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch, blocked: 'Anahtar bekleniyor.' } })] });
   fails('pr 12', /durduruldu: Anahtar bekleniyor/, { input: DESCRIPTION });
   assert.deepEqual(github.read().pulls, []);
+});
+
+test('roles work again when the documents were approved anew', (t) => {
+  const { work, github, texts, ok, fails, hook, recorded } = onItem(t);
+  ok('start 12');
+  ok('pr 12', { input: DESCRIPTION });
+  const works = (name, effort) => {
+    const role = { agent_id: name, agent_type: name, model: 'claude-opus-5-6', effort: { level: effort } };
+    hook('SubagentStart', role);
+    hook('PreToolUse', { ...role, tool_name: 'Read', tool_input: { file_path: '/x' } });
+    hook('SubagentStop', role);
+  };
+  const approve = (requirements) => {
+    github.change({ issues: [item(12, { ...texts, requirements, approved: ['requirements', 'design'], record: recorded().state })] });
+    work.put('.agentic/work/12/requirements.md', requirements);
+  };
+  works('coder', 'high');
+  works('tester', 'max');
+  assert.match(ok('status 12'), /aw pr 12 ready/);
+
+  approve(`${texts.requirements}\nEski adrese de haber gider.`);
+  fails('pr 12 ready', /henüz bitmedi: coder, tester/);
+  ok('start 12');
+  assert.match(ok('status 12'), /PR_OPEN[^]*coder, tester[^]*coder rolünü başlat/);
+  works('coder', 'high'); // The same agent goes on, now with the new text.
+  assert.match(ok('status 12'), /henüz bitmedi: tester/);
+  works('tester', 'max');
+  ok('pr 12 ready');
+  assert.equal(github.read().pulls[0].draft, false);
+
+  // Also when the review has begun, the gate is not said to merge what does something else.
+  approve(texts.requirements);
+  assert.match(ok('status 12'), /henüz bitmedi: coder, tester/);
+  // Other line endings are no other text.
+  approve(`${texts.requirements}\nEski adrese de haber gider.`.replaceAll('\n', '\r\n'));
+  assert.doesNotMatch(ok('status 12'), /henüz bitmedi/);
 });
 
 test('status shows the stage of every open item', (t) => {

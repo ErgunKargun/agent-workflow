@@ -122,7 +122,7 @@ test('files of a failed try are part of the next commit', (t) => {
   const failed = () => recorded().state.runs.map((entry) => entry.failed);
   assert.deepEqual(failed(), [true]);
   assert.equal(work.git('status', '--porcelain'), '?? docs/');
-  fails('pr 12 ready', /bu roller henüz bitmedi/);
+  fails('pr 12 ready', /şu roller henüz bitmedi/);
   // The next try writes another page. What the first one left goes along.
   const text = ok(command, { input: 'task', FAKE_CODEX: JSON.stringify({ write: 'docs/b.md' }) });
   assert.match(text, /the report[^]*Denetimden geçti ve commit edildi: docs\/a\.md, docs\/b\.md, docs\/docs\.json\n/);

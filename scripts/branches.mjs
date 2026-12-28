@@ -1,7 +1,7 @@
 /** The branches of a working copy and of GitHub: what they hold, how they are checked out and how they get there. It knows nothing of work items. */
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { attempt, commitOf, currentBranch, git, locate, ONLY_THIS } from './git.mjs';
+import { attempt, commitOf, currentBranch, git, KEEP_IGNORED, locate, ONLY_THIS } from './git.mjs';
 import { workingIn } from './policy.mjs';
 import { readRuns } from './runs.mjs';
 
@@ -52,12 +52,12 @@ export async function look({ root, defaultBranch: base }, name) {
  * Checks out a branch with everything GitHub has of it. One without own commits, or whose commits are all merged, starts at the newest default branch.
  * @param change switches the working copy with these arguments for `git switch`
  */
-export async function checkOut(project, { name, main, there, isHere, isThere, own }, change = (args) => attempt(project.root, `${name} dalına geçilemedi`, ['switch', '--quiet', ...args])) {
+export async function checkOut(project, { name, main, there, isHere, isThere, own }, change = (args) => attempt(project.root, `${name} dalına geçilemedi`, ['switch', '--quiet', KEEP_IGNORED, ...args])) {
   const { root } = project;
   requireIdle(project, name);
   if (currentBranch(locate(root)) !== name) await change(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
-  if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
-  if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', main]);
+  if (isHere && isThere) await attempt(root, `${name} GitHub'daki hâline getirilemedi`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, there]);
+  if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, main]);
 }
 
 /** Commits these files and nothing else. */

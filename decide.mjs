@@ -1,5 +1,6 @@
-import { readDesign } from './scripts/documents.mjs';
+import { planOf, readDesign } from './scripts/documents.mjs';
 import { allowed } from './scripts/globs.mjs';
+import { DEBT } from './scripts/labels.mjs';
 import { approvals, fingerprint } from './scripts/record.mjs';
 
 /**
@@ -103,8 +104,39 @@ export function itemProblem({ item, branch }) {
 export function docsProblem({ item: { record, debt }, files }, documentation) {
   const { fixes } = record.state;
   // A correction after the merge follows a pull request that has settled this already, unless it is there to pay the debt.
-  const wanted = fixes ? fixes.label === 'docs-debt' : readDesign(record.design, []).docs !== 'no' && !debt;
+  const wanted = fixes ? fixes.label === DEBT.name : readDesign(record.design, []).docs !== 'no' && !debt;
   return wanted && !files.some((file) => allowed(documentation, file)) ? { code: 'docs', reason: 'documentation is asked for, but none was changed' } : null;
+}
+
+/** The runs that count for an item. A correction after the merge is a new round: what the roles did before it says nothing about it. */
+export const roundOf = ({ runs, fixes }) => (fixes ? runs.filter(({ startedAt }) => startedAt >= fixes.since) : runs);
+
+/**
+ * The roles whose last run has to be a success before the pull request may be reviewed. A run that worked with an earlier version of the documents says nothing about the work now.
+ * @param plan as `planOf` returns it. What cannot be read there asks for more roles, not for fewer
+ * @param fixes the issue a merged item is corrected for, or undefined. A debt of documentation needs nobody else, a defect no new documentation
+ */
+export function neededRoles({ size, risk, docs, version }, runs, fixes) {
+  const documentation = fixes ? fixes.label === DEBT.name : docs !== 'no';
+  const code = fixes?.label === DEBT.name ? [] : ['coder', ...(size === 'small' ? [] : ['tester']), ...(risk === 'normal' ? [] : ['security', 'reviewer'])];
+  const wanted = [...code, ...(documentation ? ['documentation'] : [])];
+  const done = (role) => {
+    const last = runs.filter((run) => run.role === role).sort((a, b) => a.startedAt - b.startedAt).at(-1);
+    return last?.minutes != null && !last.failed && last.version === version;
+  };
+  return wanted.filter((role) => !done(role));
+}
+
+/** Those roles for an item. `debt` says that its documentation follows later. */
+export function missingRoles({ number, record, debt }) {
+  const plan = planOf(record, number);
+  return neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, roundOf(record.state), record.state.fixes);
+}
+
+/** Says that an approved item still needs work of a role, or null. The user can have approved something else since the pull request was opened for review. */
+export function rolesProblem({ item }) {
+  const missing = missingRoles(item);
+  return missing.length ? { code: 'roles', reason: `these roles have not finished with the approved documents of #${item.number}: ${missing.join(', ')}` } : null;
 }
 
 /**
@@ -128,7 +160,7 @@ export function decide(pr, { reviewer, checks, maxRounds, documentation }) {
   }
   if (pr.unresolvedThreads > 0) return wait(`${pr.unresolvedThreads} review threads are open`);
   if (pr.changesRequested) return wait('a reviewer asked for changes');
-  const problem = pr.item === undefined ? null : itemProblem(pr) ?? docsProblem(pr, documentation);
+  const problem = pr.item === undefined ? null : itemProblem(pr) ?? docsProblem(pr, documentation) ?? rolesProblem(pr);
   if (problem && !['none', 'other'].includes(problem.code)) return wait(problem.reason);
   const file = ruleFile(pr.files);
   if (file) return ask(`${file} sets the rules of this workflow`);

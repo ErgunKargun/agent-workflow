@@ -17,6 +17,7 @@ description: Bir şey durduğunda ne yazar, ne demektir, ne yapılır.
 | ... hâlâ çalışıyor görünüyor | Bitmesini bekle. Oturum kapandığı için yarıda kaldıysa `aw runs end <kimlik>` |
 | Rol başlarken bu kopyada başka bir dala geçildi | Aynı klasörde başka bir oturum dal değiştirmiş. `aw resume 12`, sonra rol yeniden başlatılır |
 | Başka bir aw işlemi bir dakikadır bitmedi | Aynı klasördeki diğer oturumun komutu sürüyor. Biraz sonra yeniden dene |
+| ... yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez | Rol yeniden başlatılır ve izni sana sorulur |
 | ... deneme sınırı doldu | Hata kanıtını oku. Devam etmek istersen `aw retry 12 <rol>`; portföy ve refactor çalışmasında numara yazılmaz |
 | ... rolünün dosyası ayarla aynı değildi ve yeniden yazıldı | Bir mesaj daha yaz; Claude Code yeni dosyayı o zaman okur |
 | Ayar geçersiz | Satırda hangi alanın neden yanlış olduğu yazar. Düzeltme PR ile gelir |
@@ -43,6 +44,7 @@ Alt ajanlar hiçbir projede başlamıyorsa bilgisayarda Node bulunamıyordur. `n
 | "security" başarısız | Özet, paketi ve düzeltilmiş sürümü yazar. Tarama bitmediyse "tamamlanamadı" yazar; o zaman işi yeniden çalıştır |
 | Bir iş "action.yml" bulunamadı veya "unable to find version" diyor | İş akışında yazan `ErgunKargun/agent-workflow` sürümü o action'ı içermiyor. Hangileri olduğunu `aw doctor` yazar |
 | Açığın düzeltilmiş sürümü yok | Kilit dosyasının yanına süreli bir istisna yazılabilir, örneği aşağıda. O dosyayı değiştiren PR'ı sen birleştirirsin |
+| "Onaylanan belgelerle şu roller henüz bitmedi" | Bir rol bitmemiş veya belgeler sonradan değişip yeniden onaylanmış. O roller yeni metinle yeniden çalışır; bunu orchestrator başlatır |
 | Kapı sana soruyor | PR'daki yorumda nedeni yazar. Uygunsa GitHub'da sen birleştir |
 | "check" hiç çalışmadı | Zorunlu işin adı ile `checks` ayarı aynı mı? |
 
@@ -58,6 +60,7 @@ reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 ## Komutlar
 
 - **Komut reddedildi:** nedeni ve izinli biçimi aynı satırda yazar. Bir rol komutu düzeltip yeniden dener, senin bir şey yapman gerekmez.
+- **Dalına geçilemedi, "untracked working tree files would be overwritten":** dalda, bu kopyada Git'in yok saydığı bir dosyayla aynı adda bir dosya var, örneğin `.env`. Git'in başka kopyası olmadığı için dosyana dokunulmadı. Onu başka bir yere taşı, sonra komutu yeniden çalıştır.
 - **Yetkisi dışındaki dosyalar değişti:** bir komut veya rol, yazamayacağı bir dosyaya dokunmuş ya da dosyayı o sırada sen değiştirmişsin. Hiçbir şey kendiliğinden geri alınmaz. Değişiklik seninse söyle, değilse geri aldır.
 
 ## Birleştirmeden sonra

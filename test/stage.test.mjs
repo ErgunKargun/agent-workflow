@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { neededRoles } from '../decide.mjs';
 import { approve, EMPTY } from '../scripts/record.mjs';
-import { failures, neededRoles, refactorStep, stageOf } from '../scripts/stage.mjs';
+import { failures, refactorStep, stageOf } from '../scripts/stage.mjs';
 import { GATE } from '../scripts/work.mjs';
 import { documents } from './support.mjs';
 
@@ -182,12 +183,22 @@ test('a draft names the roles that still have to work', () => {
   assert.match(at({}, { draft: true }).next, /aw pr 12 ready/);
 });
 
+test('a role that has to work again comes before a review of what there is', () => {
+  const again = (pull) => { const { stage, waitsFor, why, next } = at({ missing: ['coder', 'tester'] }, pull); return [stage, waitsFor, /coder, tester/.test(why), next]; };
+  // Nothing says that the gate will merge, and nobody waits for a review that the work of the role makes void.
+  for (const pull of [{}, { notes: [] }, { checks: [] }]) assert.deepEqual(again(pull), ['PR_OPEN', 'orchestrator', true, 'coder rolünü başlat.']);
+  // What was found is part of that work.
+  assert.equal(again({ unresolvedThreads: 1 })[0], 'CHANGES_REQUESTED');
+});
+
 test('the design decides which roles have to work', () => {
   const done = (...roles) => roles.map((role, i) => ({ role, startedAt: i, minutes: 1, failed: false }));
   const normal = { size: 'normal', risk: 'normal', docs: 'no' };
   assert.deepEqual(neededRoles(normal, []), ['coder', 'tester']);
   assert.deepEqual(neededRoles({ ...normal, risk: 'high', docs: 'yes' }, done('coder')), ['tester', 'security', 'reviewer', 'documentation']);
   assert.deepEqual(neededRoles({ size: 'small', risk: 'normal', docs: 'no' }, done('coder')), []);
+  // What nobody can read asks for every role.
+  assert.deepEqual(neededRoles({}, []), ['coder', 'tester', 'security', 'reviewer', 'documentation']);
   assert.deepEqual(neededRoles(normal, [{ role: 'coder', failed: true, minutes: 1 }, { role: 'tester', failed: false, minutes: null }]), ['coder', 'tester']);
 });
 
@@ -199,6 +210,17 @@ test('a correction needs the roles for what it corrects', () => {
   assert.deepEqual(needed('docs-debt'), ['documentation']);
   assert.deepEqual(needed('docs-debt', { docs: 'no' }), ['documentation']);
   assert.deepEqual(needed('docs-debt', {}, [{ role: 'documentation', startedAt: 1, minutes: 1, failed: false }]), []);
+});
+
+test('a role is through only with the documents that are approved now', () => {
+  const plan = { size: 'normal', risk: 'normal', docs: 'no', version: 'b' };
+  const run = (role, version, startedAt, more = {}) => ({ role, version, startedAt, minutes: 1, failed: false, ...more });
+  assert.deepEqual(neededRoles(plan, [run('coder', 'a', 1), run('tester', 'a', 2)]), ['coder', 'tester']);
+  assert.deepEqual(neededRoles(plan, [run('coder', 'a', 1), run('tester', 'a', 2), run('coder', 'b', 3)]), ['tester']);
+  assert.deepEqual(neededRoles(plan, [run('coder', 'b', 3), run('coder', 'a', 1), run('tester', 'a', 2)]), ['tester']);
+  // Going back to an earlier text does not bring its result back when the role has changed something since.
+  assert.deepEqual(neededRoles({ ...plan, version: 'a' }, [run('coder', 'a', 1), run('tester', 'a', 2), run('coder', 'b', 3)]), ['coder']);
+  assert.deepEqual(neededRoles(plan, [run('coder', undefined, 1), run('tester', null, 2)]), ['coder', 'tester']);
 });
 
 test('only tries since the last success or since the user said go on count', () => {

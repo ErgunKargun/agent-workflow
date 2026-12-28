@@ -146,7 +146,7 @@ proje/                              sistemin kurulduğu depo
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
 | Rol başlatılır | Rol kayıtlı ve açık mı, rol dosyası ayarla aynı mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
-| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor. Bitmiş bir rol sürdürülüyorsa başlangıç kontrolleri yeniden yapılır, yetkisi işin bugünkü hâline göre belirlenir ve kayıtta yeniden çalışıyor görünür. Oturum başka bir işe geçtiyse rol sürdürülemez |
+| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor. Bitmiş bir rol sürdürülüyorsa başlangıç kontrolleri yeniden yapılır, yetkisi işin bugünkü hâline göre belirlenir ve kayıtta yeniden çalışıyor görünür. Oturum başka bir işe geçtiyse veya rol yalnızca sen isteyince çalışıyorsa (`manual`) bitmiş rol sürdürülemez, yeniden başlatılır |
 | Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir. `sudo` veya `timeout` gibi başka bir programın arkasındaki komut da okunur; hangisinin çalışacağı anlaşılmıyorsa komut reddedilir. Yeni Issue'nun metni komutta açık yazılır, çünkü dosyadan gelen metin hazır onaylı bir kayıt olabilir. Rol, `&` veya `setsid` gibi bir yolla arkada program bırakamaz |
 | Ana oturumun komutu biter | Komut, orchestrator'ın yazamayacağı bir dosyayı değiştirdiyse bunu ona söyler. Değişikliği kendisi geri almaz, çünkü kullanıcı da yapmış olabilir. Arka planda süren komuta bittiği kesinleşene kadar her mesajda ve biterken bakılır |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
@@ -253,7 +253,7 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
     "design": { "sha256": "41ab...", "requirements": "9f2c...", "at": "2026-12-27T11:02:00Z" }
   },
   "runs": [{
-    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "startedAt": 1798343070372, "commit": "4f1c...", "minutes": 14, "failed": false,
+    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "version": "5d0c81e3f7a2", "startedAt": 1798343070372, "commit": "4f1c...", "minutes": 14, "failed": false,
     "tokens": { "in": 20727, "cached": 87749, "out": 3051 }, "env": "local"
   }],
   "retried": {},
@@ -266,7 +266,7 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
 
 `earlier`, dalın bu işten önceki son PR'ıdır: tek dala gönderebilen bir oturum aynı dalı arka arkaya işlerde kullanır, işin PR'ı ise yalnızca bundan sonrakiler arasında aranır. `fixes`, birleşmiş işin sonradan düzeltilen kaydını gösterir. `manual`, `[elle]` işaretli kriterleri hangi metin ve hangi commit için kontrol ettiğini söyler; metin veya birleşen commit değişince geçerliliği biter. Üçü de gerekmedikçe yazılmaz.
 
-Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
+Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. Her çalışma, rolün başlarken bulduğu iki belgenin sürümünü taşır (`version`, metinlerin özetinden). Belgeler değişip yeniden onaylanırsa eski sürümle biten roller bitmiş sayılmaz, yeniden çalışır; o zamana kadar kapı da birleştirmez. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
 
 Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. `commit`, rolün başlarken gördüğü commit'tir; o sırada commit edilmemiş dosya varsa boş kalır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
 
@@ -338,7 +338,7 @@ Aşama saklanmaz, GitHub'daki gerçeklerden hesaplanır: geçerli onay, dal, PR,
 
 Orchestrator inceleme ve CI sonucunu arka planda bekler. Oturum kapanırsa sonuç GitHub'da kalır; sonraki oturum açık işleri başta gösterir.
 
-Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. `aw resume` işin dalına geçer ve eksik belgeleri Issue'dan yazar; bu kopyada değişmiş bir belgenin veya commit edilmemiş dosyaların üzerine yazmaz. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar. Bir oturum aynı anda tek işte çalışır.
+Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. `aw resume` işin dalına geçer ve eksik belgeleri Issue'dan yazar; bu kopyada değişmiş bir belgenin, commit edilmemiş dosyaların veya Git'in yok saydığı bir dosyanın (örneğin `.env`) üzerine yazmaz. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar. Bir oturum aynı anda tek işte çalışır.
 
 ## 7. Birleştirme kapısı
 
@@ -350,10 +350,11 @@ Kapı bugün de çalışıyor. Yeni koşullar varsayılan olarak kapalı gelir. 
 | `check`, `security` ve `acceptance` geçti; başarısız veya süren başka denetim yok | Bugün tek denetim adı veriliyor, liste olacak |
 | Codex son commit'i tamamlanmış ve temiz bir sonuçla inceledi; açık yorum ve değişiklik isteği yok. Yorum gelmemesi yetmez | Bugün var |
 | PR bir iş kaydına bağlı ve daldaki iki belge onaylanan metinle aynı | Yeni |
+| Gereken roller o metinle çalışıp bitti | Yeni |
 | Tasarım doküman istiyorsa PR'da doküman değişikliği veya açık bir `docs-debt` Issue'su var | Yeni |
 | `.github/`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` değişmedi | Bugün var; `.claude/` ve `.agentic/config.json` eklenecek |
 
-PR, açıklamasındaki `Work item: #12` satırıyla iş kaydına bağlanır. Korunan bir dosya değiştiyse veya PR'ın iş kaydı yoksa kapı birleştirmez, sana sorar; Dependabot PR'ları da bu yüzden sana gelir. Onay geçersizse veya bilgi okunamıyorsa bekler.
+PR, açıklamasındaki `Work item: #12` satırıyla iş kaydına bağlanır. Korunan bir dosya değiştiyse veya PR'ın iş kaydı yoksa kapı birleştirmez, sana sorar; Dependabot PR'ları da bu yüzden sana gelir. Onay geçersizse, gereken bir rol onaylanan belgelerle henüz bitmediyse veya bilgi okunamıyorsa bekler.
 
 GitHub tarafında `master` için bir kural seti kurulur: PR zorunlu, denetimler zorunlu ve yalnızca GitHub Actions'tan kabul edilir, bütün yorumlar çözülmüş olmalı, force push ve silme kapalı, kuralı atlayabilen kimse yok. Dosyayı `aw ruleset` projenin denetim adlarıyla yazar, sen içe aktarırsın. Kapı da bu kurallara tabidir. Kendi PR'ını onaylayamadığın için gereken onay sayısı sıfır kalır.
 
