@@ -1,14 +1,15 @@
 /** The work items of a project as they stand on GitHub. */
+import { missingRoles, roundOf } from '../decide.mjs';
 import { listRecords, readAfter } from './after.mjs';
 import { ROLES } from './config.mjs';
-import { pathOf, readDesign, readRequirements } from './documents.mjs';
+import { pathOf, planOf } from './documents.mjs';
 import { all, api, fileOn, hubOf, placeOf, together, unlessMissing, withClaim } from './github.mjs';
 import { DEBT } from './labels.mjs';
 import { readPortfolio } from './portfolio.mjs';
 import { pullOf, readReview } from './pulls.mjs';
 import { approvals, EMPTY, linkOf, render, toWork } from './record.mjs';
 import { readRuns, saveRun } from './runs.mjs';
-import { failures, neededRoles, stageOf } from './stage.mjs';
+import { failures, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
 
 /** What the merge gate asks for as well, see action.yml. */
@@ -45,8 +46,8 @@ export async function createWork(project, { type, title, request }) {
 }
 
 /** What everybody may know about a run. `commit` is what the role found at its start, if the files were just that. The reason of a failure can hold file names, so it stays on this computer. */
-export const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, before, problem, tokens }, env) => ({
-  id, role, model, effort, startedAt, commit: before && Object.keys(before.dirty).length === 0 ? before.head : null, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
+export const entryOf = ({ id, role, model, effort, version, startedAt, endedAt, earlier, before, problem, tokens }, env) => ({
+  id, role, model, effort, version, startedAt, commit: before && Object.keys(before.dirty).length === 0 ? before.head : null, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
 });
 
 /** The record with the runs of this computer, whether they are new or have ended since. */
@@ -128,30 +129,24 @@ async function readPull(project, work) {
   return { ...known, documents: { requirements, design }, ...review };
 }
 
-/** What the design says about the job. */
-export const planOf = ({ requirements, design }, number) => readDesign(design ?? '', readRequirements(requirements ?? '', number).ids);
-
 /** Everything `stageOf` needs to know about a work item. */
 export async function readFacts(project, work) {
   const { number, open, done, record } = work;
   const facts = { number, open, done, record, approved: record ? approvals(record) : {}, failed: null, branch: false, pull: null, missing: [], debt: false, after: null, portfolio: null };
   if (!record || !open) return facts;
-  const { runs, retried, branch, fixes } = record.state;
-  const plan = planOf(record, number);
-  // A correction is a new round: what the roles did before it says nothing about it.
-  const round = fixes ? runs.filter(({ startedAt }) => startedAt >= fixes.since) : runs;
-  facts.failed = ROLES.find((role) => failures(round, role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
-  facts.missing = neededRoles(plan, round, fixes);
+  const { retried, branch, fixes } = record.state;
+  facts.failed = ROLES.find((role) => failures(roundOf(record.state), role, retried[role]) > (project.config.agents[role].retries ?? 0)) ?? null;
+  facts.missing = missingRoles(work);
   if (!branch) return facts;
   const { path, options } = placeOf(project);
   const [refs, pull, records] = await together([
-    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, work), plan.docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
+    api('GET', `${path}/git/matching-refs/heads/${branch}`, {}, options), readPull(project, work), planOf(record, number).docs === 'yes' && !fixes ? listRecords(hubOf(project)) : [],
   ]);
   const debt = records.some(({ item, label }) => item === number && label === DEBT.name);
   const after = pull?.state === 'merged' ? await readAfter(hubOf(project), project.defaultBranch, work, pull, project.rules) : null;
   const portfolio = after?.release?.state === 'done' ? await readPortfolio(project, after.release.tag) : null;
   // What is owed is written down and gets a pull request of its own.
-  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, portfolio, missing: neededRoles({ ...plan, docs: debt ? 'no' : plan.docs }, round, fixes) };
+  return { ...facts, branch: refs.some(({ ref }) => ref === `refs/heads/${branch}`), pull, debt, after, portfolio, missing: missingRoles({ number, record, debt }) };
 }
 
 /** Where a work item stands. */

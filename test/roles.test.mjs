@@ -149,6 +149,22 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   assert.ok(github.read().issues.length);
 });
 
+test('a role that only runs on request does not go on after its end', (t) => {
+  const { hook, role, start, uses, prepare, runs, session } = hooked(t);
+  hook('SessionStart', { source: 'startup' });
+  prepare();
+  hook('SubagentStart', role('coder'));
+  hook('SubagentStop', role('coder'));
+  const { endedAt } = runs()[0];
+  session({ overrides: { agents: { coder: { mode: 'manual' } } } });
+  // A message to it asks nobody. Its next start does.
+  assert.match(uses('coder', 'Write', { file_path: 'src/a.js' }).permissionDecisionReason, /yalnızca kullanıcı isteyince.*yeniden başlat/);
+  assert.equal(runs()[0].endedAt, endedAt);
+  assert.equal(start('coder').permissionDecision, 'ask');
+  hook('SubagentStart', role('coder', { agent_id: 'b' }));
+  assert.equal(uses('coder', 'Write', { file_path: 'src/a.js' }, { agent_id: 'b' }), undefined);
+});
+
 test('a role that goes on after its end has the limits of the job as it is now', (t) => {
   const { hook, role, start, uses, prepare, runs } = hooked(t);
   hook('SessionStart', { source: 'startup' });

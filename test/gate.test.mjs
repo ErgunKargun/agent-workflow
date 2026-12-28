@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { documents, item, runAction } from './support.mjs';
+import { documents, DONE, item, runAction } from './support.mjs';
 
 const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
 const BOT = 'chatgpt-codex-connector[bot]';
@@ -108,7 +108,7 @@ const THREE = ['check', 'security', 'acceptance'];
 /** A project with settings whose pull request belongs to the approved item 12. */
 const managed = ({ approved = ['requirements', 'design'], plan, record, ...more } = {}) => {
   const texts = documents(12, plan);
-  return run({ settings: '{ "version": 1 }', checks: THREE, body: 'Work item: #12\r\n\r\nText', issue: item(12, { ...texts, approved, user: { login: 'Me' }, record: { branch: 'feature/x', ...record } }), texts, ...more });
+  return run({ settings: '{ "version": 1 }', checks: THREE, body: 'Work item: #12\r\n\r\nText', issue: item(12, { ...texts, approved, user: { login: 'Me' }, record: { branch: 'feature/x', runs: ['coder', 'tester', 'documentation'].map((role) => DONE(role)), ...record } }), texts, ...more });
 };
 
 test('several checks can be required without settings', async () => {
@@ -136,6 +136,7 @@ test('a pull request that names no work item is a question for the user', async 
 test('a missing approval, another text and owed documentation keep it waiting', async () => {
   const waits = async (more, reason) => { const answer = await managed(more); assert.deepEqual(answer.writes, [], answer.output); assert.match(answer.output, reason); };
   await waits({ approved: ['requirements'] }, /not approved/);
+  await waits({ record: { runs: [DONE('coder')] } }, /not finished with the approved documents of #12: tester/);
   await waits({ texts: { ...documents(12), design: 'x' } }, /design\.md on the branch/);
   await waits({ issue: item(12, { user: { login: 'me' }, body: '<!-- agent-workflow:state {} -->' }) }, /cannot be read/);
   await waits({ plan: { docs: 'yes' } }, /documentation is asked for/);

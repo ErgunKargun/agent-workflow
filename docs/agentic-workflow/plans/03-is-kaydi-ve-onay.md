@@ -83,6 +83,7 @@
 
 - `stageOf(facts) → { stage, why, next, waitsFor: 'user' | 'orchestrator' | 'github' }`
 - `failures(runs, role, since) → number`: son başarılı çalışmadan veya sıfırlamadan sonraki başarısız denemeler.
+- `neededRoles(plan, runs) → string[]`: gereken rollerden, onaylanan belgelerin bugünkü sürümüyle henüz başarıyla bitmeyenler.
 
 Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPLETED'ı hesaplar. POST_MERGE_TESTING, RELEASE_READY, DEPLOYING 4. adımda; DOCUMENTING ve PORTFOLIO_UPDATING 5. adımda eklenir. O zamana kadar birleşen iş `aw done` ile kapanır.
 

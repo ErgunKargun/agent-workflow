@@ -1,4 +1,7 @@
-/** Checks the two documents of a work item before the user sees them, and writes the card that asks for the approval. */
+/** Reads and checks the two documents of a work item, and writes the card that asks for their approval. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { versionOf } from './record.mjs';
 
 /** The headings a document of a normal job has. The role texts name the same ones. */
 export const HEADINGS = {
@@ -111,6 +114,9 @@ export function readDesign(text, ids, { small = false } = {}) {
   return { problems, ...values, tasks: (small ? 0 : titles) || count(tasks.filter((line) => !heading(line))) };
 }
 
+/** What the design says about the job, and which version of the documents says so. */
+export const planOf = ({ requirements, design }, number) => ({ ...readDesign(design ?? '', readRequirements(requirements ?? '', number).ids), version: versionOf({ requirements, design }) });
+
 /** The shortest documents that pass as a small job. */
 export const example = (number) => ({
   requirements: `## Gereksinimler\n\n- REQ-${number}-1 Tek cümlelik gereksinim.\n\n## Kabul kriterleri\n\n- AC-${number}-1 (REQ-${number}-1) [test] Durum, işlem ve görülecek sonuç.\n\n## Varsayımlar\n\nyok\n\n## Açık sorular\n\nyok\n\n## Riskler\n\nyok\n`,
@@ -118,6 +124,16 @@ export const example = (number) => ({
 });
 
 export const pathOf = (number, name) => `.agentic/work/${number}/${name}.md`;
+
+/** The text of a document in a working copy, or null when it is not there. */
+export function readDocument(root, number, name) {
+  try {
+    return readFileSync(join(root, pathOf(number, name)), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
 export const APPROVE = 'Onayla';
 /** The documents each card asks for. */
