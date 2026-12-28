@@ -112,13 +112,13 @@
 **Kurallar**
 
 - `post-merge` `master`'da çalışır. Başarısız test, başarısız iş ve testi olmayan `[post-merge]` kriteri, iş başına tek bir `defect` kaydına yazılır.
-- Kaydı, hatanın kalmadığını gösteren çalışma kapatır. Bunu yalnızca `master`'ın son commit'indeki, testleri sonuna kadar çalışmış bir çalışma yapabilir. PR'a `Fixes #15` yazılmaz, çünkü GitHub kaydı testlerden önce kapatırdı.
+- Kaydı, hatanın giderildiğini gören çalışma kapatır: aynı test geçmiş, aynı iş başarılı olmuş veya aynı rapor okunmuş olmalı. Hatanın artık çıkmaması yetmez, çünkü testi atlanmış veya kaldırılmış olabilir. Bunu yalnızca `master`'ın son commit'indeki, testleri sonuna kadar çalışmış bir çalışma yapabilir. PR'a `Fixes #15` yazılmaz, çünkü GitHub kaydı testlerden önce kapatırdı.
 - Eksik dokümanı ve elle bulunan hatayı hiçbir test göstermez. O kaydı, onu gideren PR'ın birleşmesi kapatır.
 - `aw fix` yeni bir onay istemez. Dal güncel `master`'dan açılır, PR'a `Düzelttiği kayıt: #15` satırı eklenir ve rollerin eski çalışmaları sayılmaz.
 - Düzeltme sürerken işin `[post-merge]` kriterleri aranmaya devam eder.
 - `aw done` yalnızca aşama COMPLETED iken çalışır.
 
-- [x] Testler: `a failure that is on record is not reported again`, `a job that failed without a test is a failure too`, `a criterion for after the merge needs its test there`, `the stage follows the tests after the merge`, `a defect leads to a new branch without a new approval`, `a debt of documentation needs only the documentation role`, `an item with an open step cannot be closed`, `a criterion stays due while its correction is under way`, `what the user finds after the merge becomes a record like any other`, `a session with one branch uses it again after the merge`.
+- [x] Testler: `a failure that is on record is not reported again`, `a record stays open when its test was skipped, renamed or taken out`, `a run proves only what it has seen in order`, `a job that failed without a test is a failure too`, `a criterion for after the merge needs its test there`, `the stage follows the tests after the merge`, `a defect leads to a new branch without a new approval`, `a debt of documentation needs only the documentation role`, `an item with an open step cannot be closed`, `a criterion stays due while its correction is under way`, `what the user finds after the merge becomes a record like any other`, `a session with one branch uses it again after the merge`.
 - [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 5: elle kontrol ve sürüm

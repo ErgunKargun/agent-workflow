@@ -1,4 +1,4 @@
-import { compare, ended, failuresOf, report } from '../../scripts/defect.mjs';
+import { compare, ended, failuresOf, provenBy, report } from '../../scripts/defect.mjs';
 import { readRequirements } from '../../scripts/documents.mjs';
 import { DEBT, DEFECT } from '../../scripts/labels.mjs';
 import { linkOf, ownPull, toWork } from '../../scripts/record.mjs';
@@ -33,12 +33,9 @@ for (const other of works) {
 const run = { jobs: resultsOf(input('needs')), reported: input('reported').split(',').map((name) => name.trim()), ...readReports(input('reports')) };
 const unknown = run.reported.filter((name) => !(name in run.jobs));
 if (unknown.length) throw new Error(`"reported" içindeki iş "needs" içinde yok: ${unknown.join(', ')}`);
-const failures = [
-  ...failuresOf({ ...run, criteria: due }),
-  ...(work && !work.record ? [{ name: `#${work.number} kaydı okunamadı, kriterleri bilinmiyor`, criterion: null }] : []),
-];
+const failures = failuresOf({ ...run, criteria: due, unreadable: work && !work.record ? [work.number] : [] });
 const defects = (await all(`${here}/issues?state=open&labels=${DEFECT.name}`)).filter(({ user }) => user?.login === BOT);
-const { fresh, known, gone } = compare(failures, defects);
+const { fresh, known, gone, unproven } = compare(failures, defects, provenBy({ ...run, criteria: due, readable: works.filter(({ record }) => record).map(({ number }) => number) }));
 
 if (fresh.length && !await unlessMissing(api(`${here}/labels/${DEFECT.name}`))) await api(`${here}/labels`, { method: 'POST', body: DEFECT });
 const opened = [];
@@ -56,9 +53,10 @@ async function close(number, reason) {
 }
 for (const number of known) await note(number, `Hata ${commit} commit'inde de var: ${page}`);
 // A failure that is not in an older commit may have come after it.
-const proves = gone.length > 0 && ended(run) && run.problems.length === 0 && (await api(`${here}/commits/${encodeURIComponent(branchOfRun)}`)).sha === commit;
-const settled = proves ? gone : [];
+const counts = gone.length + unproven.length > 0 && ended(run) && run.problems.length === 0 && (await api(`${here}/commits/${encodeURIComponent(branchOfRun)}`)).sha === commit;
+const [settled, doubtful] = counts ? [gone, unproven] : [[], []];
 for (const number of settled) await close(number, `Bu hata ${commit} commit'inde yok: ${page}`);
+for (const number of doubtful) await note(number, `Hata ${commit} commit'inde çıkmadı, ama giderildiği de görülmedi: ${page}\n\nTesti atlanmış, adı değişmiş veya kaldırılmış olabilir. Bu yüzden kayıt açık kalıyor. Hatanın giderildiğinden eminsen kaydı sen kapat.`);
 // Missing documentation and what a person has found by hand show in no test. The pull request that puts it right closes the record.
 const fixes = work?.record?.state.fixes;
 if (fixes && work.record.state.branch === pull.head.ref) {
@@ -71,6 +69,7 @@ const result = failures.length ? 'geçmedi' : 'geçti';
 show(
   `## Birleştirme sonrası: ${result}`, '', ...failures.map(({ name }) => `- ${quoted(name)}`),
   ...(failures.length ? ['', `Hata kaydı: ${list([...opened, ...known])}`] : []), ...(settled.length ? ['', `Hatası kalmadığı için kapatıldı: ${list(settled)}`] : []),
+  ...(doubtful.length ? ['', `Giderildiği görülmediği için açık kaldı: ${list(doubtful)}`] : []),
 );
 console.log(`Birleştirme sonrası: ${result}`);
 if (failures.length) fail(`${failures.length} hata, kaydı ${list([...opened, ...known])}: ${failures.map(({ name }) => name).join('; ')}`);

@@ -9,7 +9,7 @@ description: Use in a project with roles and work items (the `aw` command, agent
 
 ## The tests after the merge
 
-The gate starts `post-merge.yml` after every merge. `aw wait 12` waits for it. What fails becomes an issue with the label `defect`, once for each failure. While one is open, no version comes out. It closes by itself when a later run shows that the failure is gone.
+The gate starts `post-merge.yml` after every merge. `aw wait 12` waits for it. What fails becomes an issue with the label `defect`, once for each failure. While one is open, no version comes out. It closes by itself when a later run has seen the same test pass, so a correction keeps the name of that test. A test that is skipped, renamed or taken out proves nothing: the record then stays open and says so in a comment, and only the user closes it.
 
 1. Find the cause in the log of the run. If something outside failed, such as a service that was away, start the tests again: `aw test`.
 2. Otherwise `aw fix 12 34` opens a branch for record 34. The approvals of item 12 still hold, because what is expected has not changed. Coder and tester work as before, then `aw pr 12`.

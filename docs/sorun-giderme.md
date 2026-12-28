@@ -66,7 +66,8 @@ reason = "Düzeltilmiş sürüm yok; bu fonksiyonu kullanmıyoruz"
 ## Birleştirmeden sonra
 
 - **Testler başlamadı:** `aw test`. İş akışı yoksa `aw init` ekler.
-- **Hata kaydı açıldı:** düzeltme aynı işin onayına dayanır, `aw fix 12 <kayıt>` dalını açar. Hata ortamdan geldiyse `aw test` ile yeniden dene; testler geçince kayıt kendiliğinden kapanır.
+- **Hata kaydı açıldı:** düzeltme aynı işin onayına dayanır, `aw fix 12 <kayıt>` dalını açar. Hata ortamdan geldiyse `aw test` ile yeniden dene; aynı test geçince kayıt kendiliğinden kapanır.
+- **Hata kaydı testler geçtiği hâlde açık kaldı:** o test atlanmış, kaldırılmış veya adı değişmiş olabilir; yorumda yazar. Hatanın giderildiğinden eminsen kaydı GitHub'da sen kapat.
 - **Sürüm kartı gelmiyor:** `aw release` engelleri tek tek yazar.
 - **Production başarısız:** sürüm geçerli kalır. Çalışmanın sayfasında projenin geri alma adımları gösterilir.
 
