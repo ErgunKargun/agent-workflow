@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -54,20 +54,32 @@ export function workcopy(root) {
   return { root, git, put, commit: (message, ...paths) => { git('add', '-A', ...paths); git('commit', '-q', '-m', message); } };
 }
 
-/** A project cloned from an "origin" whose default branch holds these settings; null leaves them out. */
-export function clone(t, settings = { version: 1 }) {
-  const home = folder(t);
+const models = new Map();
+/** A folder with a project and its "origin", made once for the same settings. Copying it takes far less time on Windows than starting Git for each step. */
+function model(settings) {
+  if (models.has(settings)) return models.get(settings);
+  const home = folder({ after: (remove) => process.once('exit', remove) });
   mkdirSync(join(home, 'origin'));
   const origin = workcopy(join(home, 'origin'));
   origin.git('init', '-q', '-b', 'master');
   origin.put('src/a.js', 'one\n');
-  if (settings) origin.put(CONFIG, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  if (settings) origin.put(CONFIG, settings);
   origin.commit('first');
   origin.git('clone', '-q', origin.root, join(home, 'work'));
-  const work = workcopy(join(home, 'work'));
+  workcopy(join(home, 'work')).git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
+  // Otherwise Git starts another program after many commands, to see whether it should clean up.
+  for (const name of ['origin', 'work']) appendFileSync(join(home, name, '.git', 'config'), '[maintenance]\n\tauto = false\n[receive]\n\tautogc = false\n');
+  models.set(settings, home);
+  return home;
+}
+
+/** A project cloned from an "origin" whose default branch holds these settings; null leaves them out. */
+export function clone(t, settings = { version: 1 }) {
+  const home = folder(t);
+  cpSync(model(settings && (typeof settings === 'string' ? settings : JSON.stringify(settings))), home, { recursive: true });
+  const [origin, work] = ['origin', 'work'].map((name) => workcopy(join(home, name)));
   // It looks like a project on GitHub, but Git reads and writes the folder beside it.
-  work.git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
-  work.git('config', `url.${origin.root}.insteadOf`, 'https://github.com/o/r.git');
+  appendFileSync(join(work.root, '.git', 'config'), `[url ${JSON.stringify(origin.root)}]\n\tinsteadOf = https://github.com/o/r.git\n`);
   return { folder: home, origin, work };
 }
 
