@@ -32,6 +32,7 @@ Bunlar tamamlanana kadar rolleri yalnızca deneme projesine kur. Birleştirme ka
 - Herkese açık depoda iş kaydı, gereksinimler ve tasarım da herkese açıktır.
 - Bir işin iki belgesi birlikte 65.536 karakteri geçemez. Geçerse iş bölünür.
 - Dependabot PR'ları bir işe bağlı olmadığı için birleştirme sana kalır.
+- PR açıldıktan sonra `master` ilerlediyse GitHub onu `master`'ın eski hâliyle karşılaştırabilir. Kapı o zaman `master`'da zaten olan bir `.github/` dosyasını PR'ın değişikliği sanıp sana sorar. `gh api -X PATCH repos/<sahip>/<depo>/pulls/<numara> -f base=master` listeyi tazeler.
 - Bir oturum, başladığı projenin kurallarıyla çalışır. Orchestrator yeni bir depo açabilir ama sistemi aynı oturumdan oraya kuramaz.
 
 **Oturumlar ve kota**
