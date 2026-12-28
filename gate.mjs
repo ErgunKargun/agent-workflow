@@ -1,7 +1,8 @@
 import { all, api, fileAt, input, owner, readSettings, repository as repo, unlessMissing } from './actions/hub.mjs';
 import { decide, describe } from './decide.mjs';
 import { pathOf } from './scripts/documents.mjs';
-import { linkOf, toWork } from './scripts/record.mjs';
+import { DEBT } from './scripts/labels.mjs';
+import { linkOf, owed, toWork } from './scripts/record.mjs';
 
 const MARK = '<!-- agent-workflow -->';
 
@@ -28,10 +29,10 @@ async function readItem({ body, head: { sha } }, debts) {
   const work = issue && toWork(issue, owner);
   if (!work) return { number, known: false };
   const [requirements, design] = await Promise.all(['requirements', 'design'].map((name) => fileAt(pathOf(number, name), sha)));
-  return { ...work, known: true, documents: { requirements, design }, debt: debts.some((debt) => linkOf(debt.body) === number) };
+  return { ...work, known: true, documents: { requirements, design }, debt: debts.includes(number) };
 }
 
-/** @param debts the open issues about missing documentation, or undefined when the project has no work items */
+/** @param debts the items whose documentation may follow later, or undefined when the project has no work items */
 async function read(pull, debts) {
   const { number, head: { sha } } = pull;
   const [checks, statuses, comments, reviews, files, unresolved, item] = await Promise.all([
@@ -61,7 +62,7 @@ const options = {
   documentation: settings?.agents.documentation.write,
 };
 if (options.checks.length === 0) throw new Error('No check has to pass. Name at least one in "required-check".');
-const debts = settings ? await all(`repos/${repo}/issues?state=open&labels=docs-debt`) : undefined;
+const debts = settings ? owed(await all(`repos/${repo}/issues?state=open&labels=${DEBT.name}`), owner) : undefined;
 let merged = false;
 for (const pr of await all(`repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}`)) {
   const state = await read(pr, debts);

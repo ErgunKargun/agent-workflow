@@ -351,7 +351,7 @@ Kapı bugün de çalışıyor. Yeni koşullar varsayılan olarak kapalı gelir. 
 | Codex son commit'i tamamlanmış ve temiz bir sonuçla inceledi; açık yorum ve değişiklik isteği yok. Yorum gelmemesi yetmez | Bugün var |
 | PR bir iş kaydına bağlı ve daldaki iki belge onaylanan metinle aynı | Yeni |
 | Gereken roller o metinle çalışıp bitti | Yeni |
-| Tasarım doküman istiyorsa PR'da doküman değişikliği veya açık bir `docs-debt` Issue'su var | Yeni |
+| Tasarım doküman istiyorsa PR'da doküman değişikliği veya deponun sahibinin açtığı, açık bir `docs-debt` Issue'su var | Yeni |
 | `.github/`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` değişmedi | Bugün var; `.claude/` ve `.agentic/config.json` eklenecek |
 
 PR, açıklamasındaki `Work item: #12` satırıyla iş kaydına bağlanır. Korunan bir dosya değiştiyse veya PR'ın iş kaydı yoksa kapı birleştirmez, sana sorar; Dependabot PR'ları da bu yüzden sana gelir. Onay geçersizse, gereken bir rol onaylanan belgelerle henüz bitmediyse veya bilgi okunamıyorsa bekler.
