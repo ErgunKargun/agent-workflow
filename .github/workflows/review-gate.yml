@@ -8,6 +8,10 @@ on:
     workflows: [CI]
     types: [completed]
   status:
+  # Taking "hold" off lets the gate go on. The job never fetches what a pull request brings.
+  pull_request_target:
+    types: [unlabeled]
+  # A safety net only: GitHub starts this hours late, or not at all.
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -33,4 +37,5 @@ jobs:
       - uses: ErgunKargun/agent-workflow@e80775dacb40c1d55d717064fbbd414c99f72672
         with:
           required-check: check
+          max-rounds: 10
           after-merge: ci.yml

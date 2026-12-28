@@ -58,7 +58,7 @@ Belgede bir kriterin sonundaki işaret, neyle doğrulanacağını söyler:
 | DESIGN_APPROVED, IMPLEMENTING | Dal açılıyor, kod yazılıyor | orchestrator |
 | PR_OPEN | Taslak PR açık, roller çalışıyor | orchestrator |
 | REVIEWING, CI_VALIDATION | Codex inceliyor, denetimler çalışıyor | GitHub |
-| CHANGES_REQUESTED | Bulgular düzeltiliyor. Beş turdan sonra sana sorulur | orchestrator, sen |
+| CHANGES_REQUESTED | Bulgular düzeltiliyor. On turdan sonra sana sorulur | orchestrator, sen |
 | READY_TO_MERGE | Koşullar tamam. Kuralları belirleyen dosya varsa sen birleştirirsin | GitHub, sen |
 | MERGED, POST_MERGE_TESTING | Geniş testler çalışıyor veya hata bulundu | GitHub, orchestrator |
 | DOCUMENTING | Doküman eksik | orchestrator |
@@ -76,7 +76,7 @@ Bir oturum tek işte çalışır. İki işi aynı anda yürütmek için ikinci o
 Kapı bir PR'ı ancak son commit'i için bütün koşullar tamamsa birleştirir. Şunlardan biri varsa beklerler:
 
 - Codex'in temiz sonucu son commit'e ait değil, bir denetim yeşil değil veya açık bir yorum var.
-- PR taslak, bir fork'tan geliyor veya `hold` etiketi taşıyor.
+- PR taslak, bir fork'tan geliyor veya `hold` etiketi taşıyor. Etiketi kaldırdığında kapı hemen yeniden bakar.
 - PR onayladığın bir işe bağlı değil. Dependabot PR'ları da bu yüzden sana gelir.
 - Daldaki belgeler onayladığın metin değil veya bir kriterin geçen testi yok.
 - Bağımlılıkta yüksek düzeyde bir açık veya commit'lerde gizli bilgi var.

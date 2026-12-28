@@ -48,6 +48,7 @@ Alt ajanlar hiçbir projede başlamıyorsa bilgisayarda Node bulunamıyordur. `n
 | "Onaylanan belgelerle şu roller henüz bitmedi" | Bir rol bitmemiş veya belgeler sonradan değişip yeniden onaylanmış. O roller yeni metinle yeniden çalışır; bunu orchestrator başlatır |
 | Kapı sana soruyor | PR'daki yorumda nedeni yazar. Uygunsa GitHub'da sen birleştir |
 | "check" hiç çalışmadı | Zorunlu işin adı ile `checks` ayarı aynı mı? |
+| Son açık yorumu kapattın, kapı bakmadı | GitHub bunu iş akışlarına bildirmez. Actions sayfasında "Review gate" iş akışını "Run workflow" ile başlat |
 
 Bilinen bir açık için istisna, `osv-scanner.toml` dosyasında. Süresi bitince açık yeniden durdurur:
 

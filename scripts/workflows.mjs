@@ -66,7 +66,7 @@ export function workflowProblems(files, { checks, release }) {
   const open = Object.entries(files).filter(([file, text]) => text.includes(GAP) && (file !== RELEASE || release.production)).map(([file]) => file);
   return [
     ...(gate ? [] : ['Birleştirme kapısı yok (review-gate.yml), hiçbir PR kendiliğinden birleşmez.']),
-    ...(gate && unheard.length ? [`${gate.file} şu iş akışlarının bittiğini duymuyor, bu yüzden kapı ancak saatte bir bakar: ${unheard.join(', ')}. Adlarını workflow_run altındaki listeye yaz.`] : []),
+    ...(gate && unheard.length ? [`${gate.file} şu iş akışlarının bittiğini duymuyor, bu yüzden kapı hazır bir PR'ı saatlerce bekletebilir: ${unheard.join(', ')}. Adlarını workflow_run altındaki listeye yaz.`] : []),
     ...(gate && !next.includes(TESTS) ? [`${gate.file} birleştirmeden sonra ${TESTS} iş akışını başlatmıyor. Gereken satır: after-merge: ${[...next, TESTS].join(', ')}`] : []),
     ...(missing.length ? [`PR'da çalışan şu işler yok: ${missing.join(', ')}. Ayardaki "checks" onları istediği için hiçbir PR birleşmez.`] : []),
     ...(checks.includes('acceptance') && !ours.some(({ text }) => /^\s*name:\s*['"]?junit/m.test(text)) ? ['PR\'da çalışan hiçbir iş test raporunu "junit" adıyla yüklemiyor, bu yüzden kriterlerin testi görülemez.'] : []),
