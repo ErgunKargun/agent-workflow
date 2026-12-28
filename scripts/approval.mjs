@@ -20,8 +20,10 @@ export function readDocument(root, number, name) {
   }
 }
 
-const printsOf = (record, names) => Object.fromEntries(names.map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** The texts a card stands for. A design answers certain requirements, so its card stands for those as well. */
+const printsOf = (record, kind) => Object.fromEntries(KINDS[kind === 'design' ? 'small' : kind].map((name) => [name, record[name] === null ? null : fingerprint(record[name])]));
+/** Whether an answer to the card still means the texts in the record. */
+const stands = (record, { kind, prints }) => JSON.stringify(printsOf(record, kind)) === JSON.stringify(prints) && (kind !== 'design' || approvals(record).requirements);
 
 /** The card for the texts that are in the record now. */
 function cardOf({ number, title, url, record }, kind) {
@@ -49,7 +51,7 @@ async function prepare(project, { number }, kind) {
     return { ...record, ...Object.fromEntries(names.map((name) => [name, texts[name]])) };
   });
   const given = approvals(work.record);
-  return names.every((name) => given[name]) ? null : { about: { number, mark: `#${number}`, prints: printsOf(work.record, names) }, question: cardOf(work, kind) };
+  return names.every((name) => given[name]) ? null : { about: { number, mark: `#${number}`, prints: printsOf(work.record, kind) }, question: cardOf(work, kind) };
 }
 
 /** A card for documents, see CARDS in cards.mjs. */
@@ -58,12 +60,12 @@ export const documentCard = (kind) => ({
 
   async show(project, { number, prints }) {
     const work = await readWork(project, number);
-    return work.record && same(printsOf(work.record, KINDS[kind]), prints) ? { question: cardOf(work, kind) } : { refused: `#${number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${number} ${kind}` };
+    return work.record && stands(work.record, { kind, prints }) ? { question: cardOf(work, kind) } : { refused: `#${number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${number} ${kind}` };
   },
 
   async approve(project, { number, prints }) {
     await changeWork(project, number, (record) => {
-      if (!same(printsOf(record, KINDS[kind]), prints)) throw new Error('metin, kart açıkken değişmiş');
+      if (!stands(record, { kind, prints })) throw new Error('metin, kart açıkken değişmiş');
       return approve(record, KINDS[kind], new Date().toISOString());
     });
     return `Onay #${number} kaydına yazıldı (${KINDS[kind].map((name) => `${name}.md`).join(' ve ')}). Sıradaki adım: aw status ${number}`;
@@ -94,7 +96,7 @@ async function selected(project, session, place) {
     const merged = pull?.state === 'merged';
     const differs = (name) => record[name] === null || fingerprint(readDocument(place.root, number, name) ?? '') !== fingerprint(record[name]);
     return {
-      number, open, blocked, branch, current: currentBranch(place), merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: Object.keys(printsOf(record, KINDS.small)).filter(differs),
+      number, open, blocked, branch, current: currentBranch(place), merged, shown: merged && shows(place, project.defaultBranch, pull.merge_commit_sha), approvals: approvals(record), differs: KINDS.small.filter(differs),
       failures: Object.fromEntries(Object.keys(project.config.agents).map((role) => [role, failures(runs, role, retried[role])])), small,
     };
   } catch (error) {

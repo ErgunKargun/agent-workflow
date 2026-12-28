@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaults, readProject } from '../scripts/project.mjs';
 import { begin, claim, saveRun } from '../scripts/runs.mjs';
 import { changeWork, createWork, listWork, readFacts, readWork, syncRuns } from '../scripts/work.mjs';
-import { clone, documents, hub, item, standIns } from './support.mjs';
+import { clone, documents, folder, hub, item, standIns } from './support.mjs';
 
 /** A project on a stand-in for GitHub. The module under test calls `gh`, so the path of this process points at the stand-in. */
 function project(t, { env = {}, settings } = {}) {
@@ -51,6 +52,51 @@ test('a change reads the record again and keeps what others wrote', async (t) =>
   const { writes } = github.read();
   await changeWork(p, 1, (r) => r);
   assert.equal(github.read().writes.length, writes.length);
+});
+
+/** Another copy of the project, such as one in the cloud. It shares nothing with the first one but GitHub. */
+const copyOf = (t, p) => ({ ...p, folder: join(folder(t), 'agentic'), environment: 'cloud' });
+const changes = (p, number, state) => changeWork(p, number, (r) => ({ ...r, state: { ...r.state, ...state, retried: { ...r.state.retried, ...state.retried } } }));
+
+test('two copies of a project never undo what the other one wrote', async (t) => {
+  const { github, project: here } = project(t);
+  github.change({ issues: [item(1)] });
+  const there = copyOf(t, here);
+  await Promise.all([changes(here, 1, { retried: { coder: 1 } }), changes(there, 1, { blocked: 'Dur.' }), changes(here, 1, { retried: { tester: 1 } }), changes(there, 1, { branch: 'feature/x' })]);
+  const { blocked, branch, retried } = (await readWork(here, 1)).record.state;
+  assert.deepEqual([blocked, branch, retried], ['Dur.', 'feature/x', { coder: 1, tester: 1 }]);
+  assert.deepEqual(github.read().reactions, []);
+});
+
+test('a copy waits for the claim of another one, but not for one that was left behind', async (t) => {
+  const { github, project: p } = project(t);
+  const claim = (seconds) => ({ id: 5, issue: '1', content: 'eyes', user: { login: 'o' }, created_at: new Date(Date.now() - seconds * 1000).toISOString() });
+  github.change({ issues: [item(1)], reactions: [claim(5)] });
+  await failsWith(changes({ ...p, within: 2_000 }, 1, { blocked: 'Dur.' }), /#1 .*başka bir kopya.*yeniden dene/);
+  assert.deepEqual([github.read().writes, github.read().reactions.length], [[], 1]);
+  // Reading, and a role that has nothing new to tell, need no claim.
+  assert.equal((await syncRuns({ ...p, within: 2_000 }, 1)).number, 1);
+  github.change({ reactions: [claim(90)] });
+  await changes(p, 1, { blocked: 'Dur.' });
+  assert.deepEqual([(await readWork(p, 1)).record.state.blocked, github.read().reactions], ['Dur.', []]);
+});
+
+test('a change that fails gives its claim back, one without an answer keeps it', async (t) => {
+  const { github, project: p } = project(t);
+  github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', status: 502, times: 1 }] });
+  await failsWith(changes(p, 1, { blocked: 'Dur.' }), /HTTP 502/);
+  await failsWith(changeWork(p, 1, () => { throw new Error('geçersiz'); }), /geçersiz/);
+  assert.deepEqual(github.read().reactions, []);
+  // The write may still arrive.
+  await failsWith(changeWork(p, 1, () => { throw Object.assign(new Error('cevap gelmedi'), { timedOut: true }); }), /cevap gelmedi/);
+  assert.equal(github.read().reactions.length, 1);
+});
+
+test('only the account of the owner changes a record', async (t) => {
+  const { github, project: p } = project(t);
+  github.change({ issues: [item(1)], login: 'someone' });
+  await failsWith(changes(p, 1, { blocked: 'Dur.' }), /gh someone hesabıyla.*sahibi o /);
+  assert.deepEqual([github.read().writes, github.read().reactions], [[], []]);
 });
 
 test('two roles that end together are both kept', async (t) => {
