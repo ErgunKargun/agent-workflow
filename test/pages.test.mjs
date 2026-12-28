@@ -84,6 +84,9 @@ test('a check that cannot run does not pass', (t) => {
   // Without npx nothing can be said about the pages. The folder of the stand-ins comes first on the path.
   const others = env.PATH.split(delimiter).slice(1).filter((place) => !find('npx', { PATH: place, PATHEXT: process.env.PATHEXT }));
   fails('docs', /denetlenemedi \(mint validate\): npx bulunamadı/, { PATH: others.join(delimiter) });
+  // Without the list of files it would look as if there were no site and no page at all.
+  work.put('.git/index', 'broken');
+  fails('docs', /Projenin dosyaları okunamadı/);
 });
 
 test('commits only documentation, and only when it is in order', (t) => {

@@ -13,7 +13,11 @@ const BEFORE = '2026-12-20T00:00:00Z';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
 /** The files of a project that match, without those git ignores. */
-const filesOf = (root, ...patterns) => (git(root, ['ls-files', '-coz', '--exclude-standard', '--', ...patterns]) ?? '').split('\0').filter((path) => path && existsSync(join(root, path)));
+function filesOf(root, ...patterns) {
+  const files = git(root, ['ls-files', '-coz', '--exclude-standard', '--', ...patterns]);
+  if (files === null) throw new Error('Projenin dosyaları okunamadı, bu yüzden doküman denetlenemedi. Git\'in nedenini görmek için: git ls-files');
+  return files.split('\0').filter((path) => path && existsSync(join(root, path)));
+}
 
 /** The folder of the Mintlify site nearest to the root, or null. Other tools call their files docs.json too. */
 export function siteOf(root) {
