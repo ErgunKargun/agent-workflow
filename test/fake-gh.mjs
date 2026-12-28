@@ -3,11 +3,13 @@
  * With `unlabelled` it leaves out the labels of new issues, as GitHub does without a word for those who may not set them.
  * Branches are those of the folder that plays "origin". `refuse` lists { on, status, times }: part of a request, the code it gets, how often.
  * `others` holds further repositories by their name, each with an `origin`, `issues`, `pulls` and so on of its own.
+ * `slow` is how many milliseconds every answer takes.
  */
 import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { readJson, withLock, writeJson } from '../scripts/store.mjs';
 
 const { file } = JSON.parse(process.env.FAKE_GH);
@@ -129,6 +131,7 @@ function request() {
 
 const { method, path, data } = request();
 let code = 200;
+await sleep(readJson(file)?.slow ?? 0); // Windows may refuse to open it for a moment.
 await withLock(dirname(file), 'hub', () => {
   const hub = readJson(file);
   hub.calls = (hub.calls ?? 0) + 1;
