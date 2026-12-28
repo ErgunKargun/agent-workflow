@@ -2,7 +2,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { attempt, commitOf, currentBranch, git, locate, ONLY_THIS } from './git.mjs';
-import { writerIn } from './policy.mjs';
+import { workingIn } from './policy.mjs';
 import { readRuns } from './runs.mjs';
 
 /** Some file names for a sentence. */
@@ -21,10 +21,14 @@ export function requireClean(root) {
   if (changed.length) throw new Error(`Çalışma kopyasında commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
 }
 
-/** Stops when a role is still writing in this copy. Whatever it commits would land on the branch that comes next. */
-export function requireIdle({ root, folder }) {
-  const writer = writerIn(readRuns(folder), root, Date.now());
-  if (writer) throw new Error(`${writer.role} bu kopyada hâlâ çalışıyor görünüyor (${writer.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
+/**
+ * Stops when the copy would show something else while a role works there. The role would go on with the files of other work, and commit to its branch.
+ * @param name the branch it would show, or nothing when that is no branch
+ */
+export function requireIdle({ root, folder }, name) {
+  if (name && currentBranch(locate(root)) === name) return;
+  const [found] = workingIn(readRuns(folder), root, Date.now());
+  if (found) throw new Error(`${found.role} bu kopyada hâlâ çalışıyor görünüyor (${found.id}), bu yüzden dal değişmez. Bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${found.id}`);
 }
 
 /**
@@ -50,10 +54,8 @@ export async function look({ root, defaultBranch: base }, name) {
  */
 export async function checkOut(project, { name, main, there, isHere, isThere, own }, change = (args) => attempt(project.root, `${name} dalına geçilemedi`, ['switch', '--quiet', ...args])) {
   const { root } = project;
-  if (currentBranch(locate(root)) !== name) {
-    requireIdle(project);
-    await change(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
-  }
+  requireIdle(project, name);
+  if (currentBranch(locate(root)) !== name) await change(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main]);
   if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
   if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', main]);
 }

@@ -117,10 +117,10 @@
 - `aw refactor pr <başlık>`: dalı gönderir, incelemeye açık PR'ı açar veya günceller. PR'ın iş kaydı yoktur; kapı onu bu yüzden sana bırakır.
 - `aw refactor wait`: sıra GitHub'dan çıkana kadar bekler. `aw refactor`: rolün durumunu ve açık PR'ı gösterir.
 - Refactor rolü yalnızca bu komutun açtığı dalda başlar. Bir iş üzerinde olmadığı için deneme sınırını bu bilgisayardaki kayıtlar sayar; sınırı `aw retry refactor` kaldırır.
-- `requireIdle(project)` (`branches.mjs`): kopyada bir rol yazarken dalı değiştiren her komut durur.
+- `requireIdle(project, name)` (`branches.mjs`): kopyada bir rol çalışırken dalı değiştiren her komut durur. `alone` (`runs.mjs`) bu komutları ve rollerin başlangıcını sıraya koyar.
 - Beceri, üç cümlenin ("aktif et", "haftalık çalışsın", "durdur") hangi ayarı ve zamanlanmış görevi değiştireceğini anlatır. Görevin adı `agent-workflow refactor: <sahip>/<depo>` olduğu için ikinci kez oluşturulmaz. Durdurmak görevi duraklatır, geçmişi kalır.
 
-- [x] Testler: `nothing starts while the role is off`, `a refactoring gets a branch of its own`, `an open refactoring holds up the next one`, `the role works only on that branch`, `its pull request names no work item, so the merge is up to the user`, `a refactoring that was broken off goes on where it was`, `a role that keeps failing waits for the user, also without an item`, `the branch never changes under a role that is still writing`.
+- [x] Testler: `nothing starts while the role is off`, `a refactoring gets a branch of its own`, `an open refactoring holds up the next one`, `the role works only on that branch`, `its pull request names no work item, so the merge is up to the user`, `a refactoring that was broken off goes on where it was`, `a role that keeps failing waits for the user, also without an item`, `nobody changes the branch under a role that is at work`.
 - [x] Yazılır, testler geçer, commit edilir.
 
 ## Görev 6: yeni depo

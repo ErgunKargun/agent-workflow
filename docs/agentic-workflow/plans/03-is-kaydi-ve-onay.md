@@ -141,7 +141,7 @@ Bu adım DISCOVERY'den MERGED'e kadar olan aşamaları, BLOCKED, FAILED ve COMPL
 | `aw retry <no> <rol>` | Deneme sayısını sıfırlar |
 | `aw done <no>`, `aw cancel <no>` | Birleşen işi özetiyle kapatır; işi iptal eder |
 
-- [x] Testler: `the branch starts at the newest default branch and holds the approved documents`, `new, start and pr find what an interrupted try left`, `an item is continued where it was left, and a draft is never overwritten`, `a pull request is opened for review only when everything is there`, `the unfinished role of another session stops resume`, `status shows the stage of every open item`.
+- [x] Testler: `the branch starts at the newest default branch and holds the approved documents`, `new, start and pr find what an interrupted try left`, `an item is continued where it was left, and a draft is never overwritten`, `a pull request is opened for review only when everything is there`, `the unfinished role of another session stops resume`, `sessions that share a working copy change its branch one after the other`, `nobody changes the branch under a role that is at work`, `status shows the stage of every open item`.
 - [x] Orchestrator talimatı ve README güncellenir. Oturum başındaki metin 10.000 karakteri aşmaz.
 - [x] Gerçek konuşma: istekten onaya, daldan taslak PR'a kadar (GitHub yerine deneme programı). İkinci oturum aynı işi sürdürür; Issue, dal ve PR sayısı değişmez (senaryo 14).
 - [x] Commit edilir.
