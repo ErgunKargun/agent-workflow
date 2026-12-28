@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { run } from './run.mjs';
 
 /** Runs git without ever asking a question. Returns its output, or null when it failed. */
 export function git(cwd, args, { input, timeout = 20_000, env = {} } = {}) {
@@ -11,6 +12,13 @@ export function git(cwd, args, { input, timeout = 20_000, env = {} } = {}) {
     env: { ...inherited, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_OPTIONAL_LOCKS: '0', ...env },
   });
   return status === 0 ? stdout : null;
+}
+
+/** Runs git for something that may take long or be refused, such as a push. Throws what git said when it fails. */
+export async function attempt(cwd, problem, args) {
+  const { code, stdout, stderr } = await run('git', args, { cwd, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
+  if (code !== 0) throw new Error(`${problem}: ${stderr.trim() || 'cevap gelmedi'}`);
+  return stdout.trim();
 }
 
 /**
@@ -45,6 +53,9 @@ export function currentBranch({ gitDir }) {
   }
 }
 
+/** For every command that brings other files into a working copy. By itself Git replaces a file that it ignores without a word, and nobody has another copy of that one. */
+export const KEEP_IGNORED = '--no-overwrite-ignore';
+
 /** Keeps Git's settings from sending tags or the repositories inside this one along with a push. */
 export const ONLY_THIS = ['--no-follow-tags', '--no-recurse-submodules'];
 
@@ -73,23 +84,25 @@ export function pushSettings(root) {
  */
 export function defaultBranch(root, { online = false, known } = {}) {
   if (!git(root, ['remote'])?.split(/\r?\n/).includes('origin')) return null;
-  const commitOf = (branch) => git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`])?.trim() ?? null;
+  const newest = (branch) => commitOf(root, `refs/remotes/origin/${branch}`);
   if (online) {
     const answer = git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], { timeout: 8_000 }) ?? '';
     const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(answer)?.[1];
     if (branch) {
-      const newest = /^([0-9a-f]{40,64})\s+HEAD$/m.exec(answer)?.[1];
-      if (newest !== commitOf(branch)) git(root, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { timeout: 12_000 });
-      return { branch, commit: commitOf(branch) };
+      if (/^([0-9a-f]{40,64})\s+HEAD$/m.exec(answer)?.[1] !== newest(branch)) git(root, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { timeout: 12_000 });
+      return { branch, commit: newest(branch) };
     }
   }
   const onlyUsual = () => {
-    const found = ['master', 'main'].filter(commitOf);
+    const found = ['master', 'main'].filter(newest);
     return found.length === 1 ? found[0] : null;
   };
   const branch = known ?? git(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])?.trim().replace('refs/remotes/origin/', '') ?? onlyUsual();
-  return { branch, commit: branch && commitOf(branch) };
+  return { branch, commit: branch && newest(branch) };
 }
+
+/** The name of a commit, a branch or anything else Git knows, as the number of a commit. Null when there is none. */
+export const commitOf = (root, name) => git(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`])?.trim() ?? null;
 
 /** The text of a file in a commit; undefined when the commit has no such file, null when it cannot be read. */
 export function fileAt(root, commit, path) {

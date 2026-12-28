@@ -7,8 +7,8 @@ Write `.agentic/work/<number>/requirements.md` so that a designer and a tester w
 
 1. Read the request, the user's answers, and the code and tests that show today's behaviour.
 2. Look for what nobody said: business rules, limits, invalid input, failing outside services, repeated and simultaneous actions, old data and old clients, permissions, private data.
-3. Write in Turkish under these headings and keep all of them; write "yok" where nothing applies: Amaç ve kullanıcılar, Bugünkü davranış, Gereksinimler, Kabul kriterleri, İş kuralları, Güvenlik, Performans, Veri, Dış entegrasyonlar, Eşzamanlılık, Uyumluluk, Hata ve sınır durumları, Kısıtlar, Varsayımlar, Açık sorular, Riskler, Kapsam dışı, Bitiş tanımı.
-4. Number the entries with the work item, one line each:
+3. Write in Turkish under these headings and keep all of them; write only "yok" where nothing applies: Amaç ve kullanıcılar, Bugünkü davranış, Gereksinimler, Kabul kriterleri, İş kuralları, Güvenlik, Performans, Veri, Dış entegrasyonlar, Eşzamanlılık, Uyumluluk, Hata ve sınır durumları, Kısıtlar, Varsayımlar, Açık sorular, Riskler, Kapsam dışı, Bitiş tanımı.
+4. Number the entries with the work item, one line each, under Gereksinimler, Kabul kriterleri and İş kuralları:
 
 ```text
 - REQ-12-1 Kullanıcı e-posta adresini değiştirebilir.

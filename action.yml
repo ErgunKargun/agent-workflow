@@ -12,7 +12,7 @@ inputs:
     default: check
   max-rounds:
     description: Reviews without a clean result before a person is asked.
-    default: '5'
+    default: '10'
   after-merge:
     description: Workflow file to start on the default branch after a merge, for example ci.yml.
     default: ''

@@ -30,6 +30,8 @@ test('reads the commands that really run', () => {
     ["bash <<'EOF'\ngit push\nEOF\nls", ['bash', 'git push', 'ls']],
     ['cat <<EOF\n$(git push)\nEOF', ['git push', 'cat']],
     ['git push # origin', ['git push']],
+    ['git -c a=b push', ['git -c a=b push']],
+    ['git push origin x>log 2>&1 < in', ['git push origin x']],
     ['ls "\\"" && git push', ['ls "', 'git push']],
     ['ls ${x:-"a b"} && git push', ['ls ${x:-"a b"}', 'git push']],
   ]) assert.deepEqual(argv(text)?.map((c) => c.replace(/\s*\$\(\)/g, '')).filter((c) => c && !/^echo$/.test(c)).sort(), [...expected].sort(), text);
@@ -79,13 +81,28 @@ test('knows when a text leaves a program running', () => {
 test('marks what it cannot know', () => {
   assert.deepEqual(argv('git push origin "$(git branch --show-current)"').at(-1), 'git push origin $()');
   assert.deepEqual(argv('git push origin $B ${B}'), ['git push origin $B ${B}']);
-  for (const text of ["echo 'open", 'echo "open', 'echo $(ls', 'echo `ls', 'cat <<EOF\nno end']) assert.equal(commands(text), null, text);
+  for (const text of ["echo 'open", 'echo "open', 'echo $(ls', 'echo `ls', 'echo ${x', 'cat <<EOF\nno end', 'cat <<EOF']) assert.equal(commands(text), null, text);
 });
 
-test('lists the files that are written by a redirect or tee', () => {
+test('follows the variables that the text sets itself', () => {
+  for (const [text, expected] of [
+    ['B=master; git push origin $B', 'git push origin master'],
+    ['R=o/r\nP="repos/$R/issues x"\ngh api "${P}"', 'gh api repos/o/r/issues x'],
+    ['AW="node /p/scripts/aw.mjs"; $AW cancel 1', 'node /p/scripts/aw.mjs cancel 1'],
+    ['B=x; bash -c "git push origin $B"', 'git push origin x'],
+    ['B=$(git branch --show-current); git push origin $B', 'git push origin $()'],
+    ...['B=x; B=master;', 'B=x; if true; then B=master; fi;', 'B=x; B+=y;', 'B=x; read B;', 'B=x; export B=master;', 'B=x; . ./env;', 'B=x', 'C=x;'].map((before) => [`${before} git push origin $B`, 'git push origin $B']),
+    ['B=x; for B in master; do git push origin $B; done', 'git push origin $B'],
+  ]) assert.equal(argv(text).at(-1), expected, text);
+  assert.deepEqual(commands('LOG=out.txt; npm test > "$LOG"').at(-1).writes, ['out.txt']);
+});
+
+test('lists the files that are written by a redirect, tee or an edit in place', () => {
   const writes = (text) => commands(text).flatMap((c) => c.writes);
   assert.deepEqual(writes('cat > src/a.js <<EOF\nx\nEOF'), ['src/a.js']);
   assert.deepEqual(writes('a >> "b c" 2>err.log; d 2>&1 >&2 < in'), ['b c', 'err.log']);
   assert.deepEqual(writes('echo x | sudo tee -a one two'), ['one', 'two']);
   assert.deepEqual(writes('bash -c "ls > one" > two; > three'), ['one', 'two', 'three']);
+  for (const edit of ["sed -i 's/a/b/' x y", "sed -E -i.bak 's/a/b/' x y", "sed -i '' 's/a/b/' x y", "sed -n -i -e 's/a/b/' -e 's/c/d/' x y", "sed --in-place --expression='s/a/b/' x y", "perl -pi -e 's/a/b/' x y", "perl -i.bak -pe 's/a/b/' x y"]) assert.deepEqual(writes(edit), ['x', 'y'], edit);
+  for (const reading of ["sed -n 's/-i/b/p' x", "sed 's/a/b/' x", "perl -MList::Util -ne 'print' x", "grep -i a x"]) assert.deepEqual(writes(reading), [], reading);
 });

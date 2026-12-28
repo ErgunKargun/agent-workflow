@@ -50,6 +50,7 @@ test('names every wrong field instead of guessing', () => {
   wrong({ agents: { coder: { efort: 'low' } } }, 'agents.coder.efort');
   wrong({ agents: { sre: { model: 'claude-opus-5-6' } } }, 'agents.sre');
   wrong({ colour: 'red' }, 'colour');
+  for (const checks of [[], 'check', [''], null]) wrong({ checks }, 'checks');
   wrong(JSON.parse('{ "__proto__": { "checks": [] } }'), '__proto__');
   // An alias moves to a newer model on its own, which would be a silent change.
   wrong({ agents: { coder: { model: 'opus' } } }, 'agents.coder.model');

@@ -1,4 +1,4 @@
-import { decide } from './decide.mjs';
+import { decide, describe } from './decide.mjs';
 
 const input = (name) => (process.env[`INPUT_${name.toUpperCase()}`] ?? '').trim();
 const repo = process.env.GITHUB_REPOSITORY;
@@ -39,32 +39,17 @@ async function unresolvedThreads(number) {
   }
 }
 
-async function read(pr) {
-  const sha = pr.head.sha;
-  const [checks, statuses, comments, reviews, files, threads] = await Promise.all([
+async function read(pull) {
+  const { number, head: { sha } } = pull;
+  const [checks, statuses, comments, reviews, files, unresolved] = await Promise.all([
     all(`repos/${repo}/commits/${sha}/check-runs`, (page) => page.check_runs),
     api(`repos/${repo}/commits/${sha}/status`).then((s) => s.statuses),
-    all(`repos/${repo}/issues/${pr.number}/comments`),
-    all(`repos/${repo}/pulls/${pr.number}/reviews`),
-    all(`repos/${repo}/pulls/${pr.number}/files`),
-    unresolvedThreads(pr.number),
+    all(`repos/${repo}/issues/${number}/comments`),
+    all(`repos/${repo}/pulls/${number}/reviews`),
+    all(`repos/${repo}/pulls/${number}/files`),
+    unresolvedThreads(number),
   ]);
-  const latest = new Map(reviews.filter((r) => r.state !== 'COMMENTED' && r.user).map((r) => [r.user.login, r.state]));
-  return {
-    head: sha, draft: pr.draft, sameRepository: pr.head.repo?.full_name === repo, labels: pr.labels.map((l) => l.name),
-    checks: [
-      ...checks.filter((c) => c.name !== input('job')),
-      ...statuses.map((s) => ({ name: s.context, status: s.state === 'pending' ? 'in_progress' : 'completed', conclusion: s.state === 'success' ? 'success' : 'failure' })),
-    ],
-    notes: [
-      ...comments.map((c) => ({ author: c.user?.login, commit: null, body: c.body })),
-      ...reviews.map((r) => ({ author: r.user?.login, commit: r.commit_id, body: r.body })),
-    ],
-    files: files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)),
-    unresolvedThreads: threads,
-    changesRequested: [...latest.values()].includes('CHANGES_REQUESTED'),
-    comments,
-  };
+  return { ...describe({ pull, repository: repo, checks: checks.filter((c) => c.name !== input('job')), statuses, comments, reviews, files, unresolvedThreads: unresolved }), comments };
 }
 
 async function askOnce(number, comments, reason) {

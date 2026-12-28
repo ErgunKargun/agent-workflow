@@ -71,7 +71,7 @@ export async function withLock(folder, name, action) {
     } catch (error) {
       if (!['EEXIST', ...BUSY].includes(error.code)) throw error;
       if (abandoned(path)) rmSync(path, { force: true });
-      else if (Date.now() > end) throw new Error(`Başka bir işlem ${name} kaydını bir dakikadır bırakmadı. Yeniden dene.`);
+      else if (Date.now() > end) throw new Error(`Başka bir aw işlemi bir dakikadır bitmedi (${name}). Biraz sonra yeniden dene.`);
     }
   }
   try {

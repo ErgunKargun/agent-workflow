@@ -1,37 +1,23 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { repositoryOf } from '../scripts/github.mjs';
-import { defaults, readSession, saveSession } from '../scripts/project.mjs';
+import { defaults } from '../scripts/project.mjs';
 import { find } from '../scripts/run.mjs';
 import { begin, claim, readRuns, saveRun } from '../scripts/runs.mjs';
 import { withLock } from '../scripts/store.mjs';
-import { alive, clone, CONFIG, folder, standIns, waitFor, workcopy } from './support.mjs';
+import { alive, AW, clone, CONFIG, folder, installed, waitFor, workcopy } from './support.mjs';
 
-const AW = fileURLToPath(new URL('../scripts/aw.mjs', import.meta.url));
 const REVIEWER = { version: 1, agents: { reviewer: { approval: [] } } };
 
-/** A project with an open session, in which `aw` runs with stand-ins for the programs it calls. */
-function project(t, settings, plans = {}) {
-  const { folder: home, origin, work } = clone(t, settings);
-  const log = join(home, 'github.log');
-  const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
-  const env = { ...standIns(t, { claude: {}, codex: {}, ...plans, gh: { log, ...plans.gh } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
-  const place = { common: join(work.root, '.git') };
-  saveSession(place, { id: 's1', root: work.root, startedAt: 1, overrides: {} });
-  const aw = (args, { input = '', cwd = work.root, ...more } = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [AW, ...args.split(' ')], { cwd, input, encoding: 'utf8', env: { ...env, ...more } });
-    return { status, text: stdout + stderr };
-  };
-  return {
-    home, origin, work, env, aw,
-    overrides: () => readSession(place, 's1').overrides, runs: () => readRuns(join(place.common, 'agentic')),
-    effort: (role, root = work.root) => /\neffort: (.+)\n/.exec(readFileSync(join(root, '.claude', 'agents', `${role}.md`), 'utf8'))[1],
-    github: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []),
-  };
+/** A project with an open session. Its first pull request gets the number 7. */
+function project(t, settings, plans) {
+  const it = installed(t, settings, plans);
+  it.github.change({ issues: [{ number: 6, state: 'closed', body: '', user: { login: 'o' } }] });
+  it.session({});
+  return { ...it, overrides: () => it.session().overrides, effort: (role, root = it.work.root) => /\neffort: (.+)\n/.exec(readFileSync(join(root, '.claude', 'agents', `${role}.md`), 'utf8'))[1] };
 }
 
 test('init adds what is missing and keeps what is there', (t) => {
@@ -68,7 +54,7 @@ test('shows the roles and the settings with their mistakes', (t) => {
 });
 
 test('set changes the settings of this session only and at once', (t) => {
-  const { work, home, aw, overrides, effort } = project(t);
+  const { folder: home, work, aw, overrides, effort } = project(t);
   const { status, text } = aw('config set agents.coder.effort max agents.coder.maxTurns 40');
   assert.equal(status, 0, text);
   assert.match(text, /agents\.coder\.effort = "max"[^]*aw config publish/);
@@ -142,7 +128,7 @@ test('nothing is asked of Claude when the API would be billed for it', (t) => {
 });
 
 test('publish opens a pull request without touching the working copy', (t) => {
-  const { origin, work, aw, github, env } = project(t, { version: 1, agents: { coder: { effort: 'high' } }, local: { agents: { tester: { effort: 'high' } } } });
+  const { origin, work, aw, github } = project(t, { version: 1, agents: { coder: { effort: 'high' } }, local: { agents: { tester: { effort: 'high' } } } });
   work.put('src/a.js', 'half done\n');
   work.put('src/b.js', 'staged\n');
   work.git('add', 'src/b.js');
@@ -164,34 +150,33 @@ test('publish opens a pull request without touching the working copy', (t) => {
   assert.equal(origin.git('rev-parse', `${branch}^`), origin.git('rev-parse', 'master'));
   // A value the project sets for this environment is changed there. One that is already so is left out.
   assert.deepEqual(JSON.parse(origin.git('show', `${branch}:${CONFIG}`)), { version: 1, agents: { coder: { effort: 'max' } }, local: { agents: { tester: { effort: 'xhigh' } } } });
-  const [opened, label] = github();
-  assert.deepEqual([opened.body.head, opened.body.base], [branch, 'master']);
-  assert.match(opened.body.body, /`agents\.coder\.effort` \| `"high"` \| `"max"`/);
+  const [opened, label] = github.read().writes;
+  assert.deepEqual([opened.data.head, opened.data.base], [branch, 'master']);
+  assert.match(opened.data.body, /`agents\.coder\.effort` \| `"high"` \| `"max"`/);
   // Without this label a gate that does not know the file would merge the change by itself.
-  assert.match(label.path, /issues\/7\/labels$/);
-  assert.deepEqual(label.body, { labels: ['hold'] });
+  assert.deepEqual([label.path, label.data], ['issues/7/labels', { labels: ['hold'] }]);
 
   // Anybody can open a pull request from a fork with a branch of the same name; it is never taken for ours.
-  const pull = (number, ref, from) => ({ number, head: { ref, repo: from && { full_name: from } }, html_url: `https://github.com/o/r/pull/${number}` });
-  const pulls = [pull(8, branch, 'stranger/r'), pull(9, 'chore/agentic-config-x', null), pull(7, branch, 'O/r'), pull(3, 'chore/agentic-config-old', 'o/r')];
-  const again = aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls }) });
+  const pull = (number, head, from) => ({ number, state: 'open', head, from, base: 'master' });
+  github.change({ pulls: [pull(8, branch, 'stranger/r'), pull(9, 'chore/agentic-config-x', null), pull(7, branch, 'O/r'), pull(3, 'chore/agentic-config-old', 'o/r')] });
+  const again = aw('config publish');
   assert.match(again.text, /pull\/7[^]*eski PR[^]*pull\/3/);
   assert.doesNotMatch(again.text, /pull\/[89]/);
   // The gate would merge a settings change that lacks its label, whoever failed to set it or took it away.
-  const { method, path, body } = github().at(-1);
-  assert.deepEqual([github().length, method, path, body], [3, 'POST', 'repos/o/r/issues/7/labels', { labels: ['hold'] }]);
-  const labelled = pulls.map((pr) => ({ ...pr, labels: [{ name: 'hold' }] }));
-  assert.equal(aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls: labelled }) }).status, 0);
-  assert.equal(github().length, 3);
-  const refused = aw('config publish', { FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), pulls, refuse: '/labels' }) });
+  const { writes } = github.read();
+  assert.deepEqual([writes.length, writes[2].method, writes[2].path, writes[2].data], [3, 'POST', 'issues/7/labels', { labels: ['hold'] }]);
+  assert.equal(aw('config publish').status, 0);
+  assert.equal(github.read().writes.length, 3);
+  github.change({ pulls: [pull(7, branch, 'o/r')], refuse: [{ on: '/labels', status: 404 }] });
+  const refused = aw('config publish');
   assert.equal(refused.status, 1);
   assert.match(refused.text, /"hold" etiketi konamadı.*pull\/7/);
 });
 
 test('publish says what went wrong, and a second try continues from there', (t) => {
-  const { origin, work, env, aw, github } = project(t);
+  const { origin, work, aw, github } = project(t);
   aw('config set agents.coder.effort max');
-  const refusing = (refuse) => ({ FAKE_GH: JSON.stringify({ ...JSON.parse(env.FAKE_GH), refuse }) });
+  const refusing = (on) => github.change({ refuse: [{ on, status: 404 }] });
   const branches = () => origin.git('branch', '--list', 'chore/*').split('\n').filter(Boolean).length;
   assert.match(aw('config publish', { GIT_AUTHOR_NAME: '' }).text, /user\.name/);
   origin.git('config', 'receive.hideRefs', 'refs/heads/chore');
@@ -199,13 +184,15 @@ test('publish says what went wrong, and a second try continues from there', (t) 
   origin.git('config', '--unset', 'receive.hideRefs');
   assert.equal(branches(), 0);
 
-  assert.match(aw('config publish', { ...refusing('POST repos/o/r/pulls'), GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' }).text, /HTTP 404/);
+  refusing('POST repos/o/r/pulls');
+  assert.match(aw('config publish', { GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' }).text, /HTTP 404/);
   assert.equal(branches(), 1);
-  const { status, text } = aw('config publish', refusing('/labels'));
+  refusing('/labels');
+  const { status, text } = aw('config publish');
   assert.equal(status, 1);
   assert.match(text, /"hold" etiketi konamadı.*pull\/7/);
   assert.equal(branches(), 1);
-  assert.equal(github().length, 1);
+  assert.equal(github.read().writes.length, 1);
 
   work.git('remote', 'remove', 'origin');
   assert.match(aw('config publish').text, /PR açılamaz/);
@@ -215,20 +202,20 @@ test('publish refuses a change that would break the settings of the cloud', (t) 
   const { aw, github } = project(t, { version: 1, cloud: { agents: { documentation: { model: 'gpt-6-sol' } } } });
   assert.equal(aw('config set agents.documentation.provider anthropic agents.documentation.model claude-opus-5-6').status, 0);
   assert.match(aw('config publish').text, /cloud\.agents\.documentation\.model/);
-  assert.deepEqual(github(), []);
+  assert.deepEqual(github.read().writes, []);
 });
 
 test('run hands the task to Codex and records the run', (t) => {
-  const { home, work, aw, runs } = project(t, REVIEWER, { codex: { record: '../record.json' } });
+  const { folder: home, work, aw, runs } = project(t, REVIEWER, { codex: { record: '../record.json' } });
   const { status, text } = aw('run reviewer', { input: 'Look at src/a.js. Ölç.' });
   assert.equal(status, 0, text);
-  assert.match(text, /^the report\n[^]*reviewer: gpt-6\.3-astra, max, 1 dakika, girdi 10 ve çıktı 3 token/);
+  assert.match(text, /^the report\n[^]*reviewer: gpt-6\.3-astra, max, 1 dakika, girdi 6, önbellekten 4, çıktı 3 token/);
   const { args, input, cwd } = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8'));
   assert.equal(cwd, work.root);
   assert.ok(args.includes('read-only'));
   assert.match(input, /# Reviewer[^]*You may not change any file[^]*## Your task\n\nLook at src\/a\.js\. Ölç\./);
   const [run] = runs();
-  assert.deepEqual([run.role, run.session, run.model, run.effort, run.problem, run.usage.output_tokens], ['reviewer', 's1', 'gpt-6.3-astra', 'max', null, 3]);
+  assert.deepEqual([run.role, run.session, run.model, run.effort, run.problem, run.tokens], ['reviewer', 's1', 'gpt-6.3-astra', 'max', null, { in: 6, cached: 4, out: 3 }]);
   assert.ok(run.endedAt);
   assert.deepEqual([run.write, run.until], [[], run.startedAt + (defaults.agents.reviewer.timeoutMinutes + 10) * 60_000]);
   assert.match(aw('runs').text, /\| reviewer \| codex-\w+ \| gpt-6\.3-astra \| max \| 1 dakika \| bitti \|/);
@@ -237,7 +224,7 @@ test('run hands the task to Codex and records the run', (t) => {
 test('run starts nothing that may not start', (t) => {
   const { aw, runs } = project(t);
   for (const [args, input, expected] of [
-    ['run reviewer', 'x', /Onay kaydı okunamıyor/], ['run coder', 'x', /Agent aracı/], ['run pilot', 'x', /kayıtlı bir rol değil/], ['run', 'x', /Kullanım/],
+    ['run reviewer', 'x', /seçili iş yok.*aw new/], ['run coder', 'x', /Agent aracı/], ['run pilot', 'x', /kayıtlı bir rol değil/], ['run', 'x', /Kullanım/],
   ]) assert.match(aw(args, { input }).text, expected);
   assert.match(project(t, REVIEWER).aw('run reviewer').text, /Görev boş/);
   assert.match(project(t, { version: 1, agents: { reviewer: { approval: [], enabled: false } } }).aw('run reviewer', { input: 'x' }).text, /kapalı/);
@@ -251,6 +238,23 @@ test('a Codex role that changed foreign files has no usable result', (t) => {
   assert.match(text, /src\/a\.js \(değişti\)/);
   assert.doesNotMatch(text, /the report/);
   assert.match(runs()[0].problem, /src\/a\.js/);
+});
+
+test('a Codex role does not begin when the branch has changed since its start was checked', async (t) => {
+  const { folder: home, work, env, runs } = project(t, REVIEWER, { codex: { record: '../record.json' } });
+  const child = spawn(process.execPath, [AW, 'run', 'reviewer'], { cwd: work.root, env });
+  t.after(() => child.kill());
+  let text = '';
+  child.stderr.on('data', (part) => { text += part; });
+  const closed = new Promise((resolve) => child.on('close', resolve));
+  // A pipe does not hold that much. When it is through, the program reads its task, which it does after the check.
+  await new Promise((resolve) => child.stdin.write('x'.repeat(1 << 20), resolve));
+  work.git('switch', '-q', '-c', 'feature/y');
+  child.stdin.end();
+  assert.equal(await closed, 1);
+  assert.match(text, /başka bir dala geçildi/);
+  assert.ok(runs()[0].endedAt);
+  assert.equal(existsSync(join(home, 'record.json')), false);
 });
 
 test('a Codex role that is stopped leaves no open record', { skip: process.platform === 'win32' && 'Windows ends a program without telling it' }, async (t) => {
@@ -272,7 +276,7 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
 function slowly(t, more = {}) {
   const writer = { provider: 'openai', model: 'gpt-6.3-astra', effort: 'high', enabled: true, approval: [] };
   const all = project(t, { version: 1, agents: { refactor: writer, documentation: writer } }, more);
-  const { home, work, env } = all;
+  const { folder: home, work, env } = all;
   const at = (name) => join(home, name);
   mkdirSync(at('slow'));
   writeFileSync(at('slow/git'), `#!/bin/sh\ncase "$*" in status*) : > "${at('looks')}"; while [ ! -e "${at('go')}" ]; do sleep 0.05; done;; esac\nexec "${find('git')}" "$@"\n`, { mode: 0o755 });
@@ -317,8 +321,9 @@ test('a Codex role that is stopped while it looks at the files leaves no open re
 });
 
 test('runs that start at the same moment get their places one after the other', async (t) => {
-  const home = folder(t);
-  const run = (id) => ({ id, startedAt: 1, until: 11, endedAt: null, before: null });
+  const { root } = clone(t).work;
+  const home = join(root, '.git', 'agentic');
+  const run = (id) => ({ id, root, startedAt: 1, until: 11, endedAt: null });
   saveRun(home, { ...run('from a clock that was ahead'), startedAt: Date.now() + 60_000 });
   const places = [];
   for (const { startedAt, until } of await Promise.all(['a', 'b', 'c'].map((id) => claim(home, run(id))))) {
@@ -355,15 +360,18 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   assert.doesNotMatch(text, /✗/);
   assert.match(text, /✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/);
 
-  const { aw } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' } } }, {
-    claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' }, gh: { refuse: 'repos/' },
+  const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' } } }, {
+    claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' },
   });
+  github.change({ refuse: [{ on: 'repos/', status: 404 }] });
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
   for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(high\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
+  github.change({ refuse: [], login: 'someone' });
+  assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh someone hesabıyla/);
   const elsewhere = project(t, null);
   elsewhere.work.git('remote', 'set-url', 'origin', elsewhere.origin.root);
-  assert.match(elsewhere.aw('doctor').text, /✗ GitHub\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
+  assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
 });
 
 test('only an address on GitHub names a repository there', (t) => {

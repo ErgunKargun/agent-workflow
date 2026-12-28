@@ -3,10 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { valueAt, values, withValue } from './config.mjs';
-import { git, ONLY_THIS } from './git.mjs';
-import { api, repositoryOf } from './github.mjs';
+import { attempt, git, ONLY_THIS } from './git.mjs';
+import { all, api, repositoryOf } from './github.mjs';
 import { SETTINGS, withOverrides } from './project.mjs';
-import { run } from './run.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const show = (value) => `\`${JSON.stringify(value) ?? 'yok'}\``;
@@ -28,8 +27,7 @@ async function push(root, tree, parent, branch, message) {
   if (git(root, ['ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]) !== null) return;
   const commit = git(root, ['commit-tree', tree, '-p', parent, '-m', message])?.trim();
   if (!commit) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
-  const { code, stderr } = await run('git', ['push', '--quiet', ...ONLY_THIS, 'origin', `${commit}:refs/heads/${branch}`], { cwd: root, timeoutMs: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  if (code !== 0) throw new Error(`${branch} dalı gönderilemedi: ${stderr.trim() || 'cevap gelmedi'}`);
+  await attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, 'origin', `${commit}:refs/heads/${branch}`]);
 }
 
 /**
@@ -57,7 +55,7 @@ export async function publish(project) {
   const branch = `chore/agentic-config-${tree.slice(0, 10)}`;
   // A branch of the same name in a fork belongs to somebody else.
   const ours = ({ head }) => head.repo?.full_name.toLowerCase() === repository.toLowerCase() && head.ref.startsWith('chore/agentic-config-');
-  const open = (await api('GET', `repos/${repository}/pulls`, { state: 'open', per_page: 100 })).filter(ours);
+  const open = (await all(`repos/${repository}/pulls`, { state: 'open' })).filter(ours);
   const others = open.filter((pr) => pr.head.ref !== branch).map((pr) => pr.html_url);
   // A gate that does not know this file yet would merge the change without asking.
   const hold = ({ number, html_url: url, labels = [] }) => labels.some(({ name }) => name === 'hold') || api('POST', `repos/${repository}/issues/${number}/labels`, { labels: ['hold'] })

@@ -3,7 +3,7 @@ import { claudeProblems, claudeVersion } from './claude.mjs';
 import { codexProblems } from './codex.mjs';
 import { resolve } from './config.mjs';
 import { git } from './git.mjs';
-import { api, repositoryOf } from './github.mjs';
+import { api, repositoryOf, together } from './github.mjs';
 import { compareClaude } from './init.mjs';
 import { defaults } from './project.mjs';
 
@@ -20,8 +20,10 @@ const version = (name, found, wanted, fix) => ({ name: `${name} ${found ?? ''}`.
 async function github(root) {
   const repository = root && repositoryOf(root);
   try {
-    await api('GET', repository ? `repos/${repository}` : 'user');
-    return root && !repository ? { name: 'GitHub', problems: ['bu projenin origin adresi GitHub\'da değil; PR ve birleştirme çalışmaz'] } : { name: `GitHub (${repository ?? 'giriş'})`, problems: [] };
+    const [{ login }] = await together([api('GET', 'user'), ...(repository ? [api('GET', `repos/${repository}`)] : [])]);
+    if (!repository) return { name: `GitHub (${login})`, problems: root ? ['bu projenin origin adresi GitHub\'da değil; iş kaydı, PR ve birleştirme çalışmaz'] : [] };
+    const [owner] = repository.split('/');
+    return { name: `GitHub (${repository})`, problems: owner.toLowerCase() === login.toLowerCase() ? [] : [`gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`] };
   } catch (error) {
     return { name: 'GitHub', problems: [`${error.message}. Giriş için: gh auth login`] };
   }

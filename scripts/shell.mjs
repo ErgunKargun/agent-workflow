@@ -73,6 +73,17 @@ function readings(words) {
   return found;
 }
 
+/** The files that `tee`, `sed -i` and `perl -i` write. */
+function changed([name, ...args]) {
+  const words = args.filter((a) => a && !a.startsWith('-'));
+  if (name === 'tee') return words;
+  if (!/^(g?sed|perl)$/.test(name) || !args.some((a) => /^(-[^-IM]*i|--in-place)/.test(a))) return [];
+  // The script is the first word, unless an option brings it along.
+  const scripts = args.filter((_, i) => /^(-[a-zA-Z]*[ef]|--expression|--file)$/.test(args[i - 1]));
+  if (scripts.length) return words.filter((word) => !scripts.includes(word));
+  return args.some((a) => /^--(expression|file)=/.test(a)) ? words : words.slice(1);
+}
+
 /** Reads a text for the two questions below. Gives null when it cannot be read, for example because of an open quote. */
 function read(text) {
   const found = [];
@@ -85,10 +96,29 @@ function read(text) {
     goesOn ||= also;
     found.push(...more.map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
   };
+  const values = new Map(); // What the variables hold, null when that cannot be known.
+  const known = (word) => word.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, braced, bare) => values.get(braced ?? bare) ?? all);
 
-  function finish({ words, writes }) {
-    const ways = readings(words);
+  /** Follows the variables. Whatever else touches one, such as "read" or "for", makes it unknown. */
+  function remember(words, programs) {
+    if (programs.length) {
+      if (programs.some((name) => ['source', '.', 'eval'].includes(name))) values.clear();
+      for (const word of words) values.set(word.replace(/\+?=[^]*$/, ''), null);
+      return;
+    }
+    for (const word of words.filter((w) => ASSIGNMENT.test(w))) {
+      const [, name, value] = /^(\w+)(\+?=[^]*)$/.exec(word);
+      values.set(name, values.has(name) || !value.startsWith('=') ? null : known(value.slice(1)));
+    }
+  }
+
+  function finish({ words: [first = '', ...rest], writes: written }) {
+    // A command that comes out of a variable falls apart into words.
+    const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
+    const ways = readings([...start, ...rest.map(known)].filter((word, i) => word || i));
+    const writes = written.map(known);
     goesOn ||= ways.some(({ detached }) => detached);
+    remember([first, ...rest], ways.map(({ argv: [name] }) => name));
     if (ways.length === 0 && writes.length) found.push({ argv: [], writes, elsewhere: false });
     ways.forEach(({ argv, elsewhere, text: inner }, i) => {
       const [name, ...args] = argv;
@@ -98,7 +128,7 @@ function read(text) {
       const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
       if (flag >= 0 && args[flag + 1] !== undefined) nested(args[flag + 1], elsewhere);
       else if (name === 'eval') nested(args.join(' '), elsewhere);
-      else { found.push({ argv, writes: name === 'tee' ? [...files, ...args.filter((a) => !a.startsWith('-'))] : files, elsewhere }); return; }
+      else { found.push({ argv, writes: [...files, ...changed(argv)], elsewhere }); return; }
       if (files.length) found.push({ argv: [], writes: files, elsewhere });
     });
   }
@@ -217,7 +247,7 @@ function read(text) {
 
 /**
  * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
- * A substitution leaves "$()" in the word it was part of.
+ * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
  * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
  * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
  *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings

@@ -1,8 +1,11 @@
 /** The record of every role that worked in this repository, whichever program ran it. */
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { changedCopies, changedSince, snapshot } from './changes.mjs';
+import { readDocument } from './documents.mjs';
+import { currentBranch, locate } from './git.mjs';
 import { checkChanges, guardsOf, limitsOf } from './policy.mjs';
+import { versionOf } from './record.mjs';
 import { readFolder, readJson, withLock, writeJson } from './store.mjs';
 
 const file = (folder, id) => join(folder, 'runs', `${id.replace(/[^\w-]/g, '_')}.json`);
@@ -10,28 +13,63 @@ export const readRun = (folder, id) => readJson(file(folder, id));
 export const readRuns = (folder) => readFolder(join(folder, 'runs'));
 export const saveRun = (folder, run) => writeJson(file(folder, run.id), run);
 
-/** A role that starts now, together with what the settings allow it. */
-export function begin({ id, role, session, root, config }) {
+/**
+ * A role that starts now, together with what the settings allow it.
+ * @param work the number of the work item it belongs to
+ * @param small whether that item is a small job
+ * @param branch what the working copy showed when the start was checked
+ */
+export function begin({ id, role, session, root, work = null, small = false, branch, config }) {
   const startedAt = Date.now();
-  return { id, role, session, root, startedAt, endedAt: null, ...limitsOf(config, { role, startedAt }), guards: guardsOf(config), model: null, effort: null, corrections: 0, problem: null, told: false };
+  return {
+    id, role, session, root, work, small, branch, startedAt, endedAt: null, ...limitsOf(config, { role, small, startedAt }), guards: guardsOf(config),
+    earlier: 0, model: null, effort: null, tokens: null, corrections: 0, problem: null, told: false,
+  };
 }
 
 /**
+ * A role that had finished and goes on. Its time, its files and its limits are judged from here; `earlier` keeps the time it already used.
+ * @param now the run as it would be if the role started now, because its item can have been approved anew since
+ */
+export const goOn = ({ earlier, startedAt, endedAt, tokens }, now) => ({ ...now, earlier: earlier + endedAt - startedAt, tokens });
+
+/** Lets only one process at a time change the branch of a working copy or start a role there. */
+const inCopy = (root, action) => withLock(join(locate(root).gitDir, 'agentic'), 'copy', action);
+/** A step for a project that changes the branch of its working copy or needs it to stay as it is. */
+export const alone = (step) => (project, ...more) => inCopy(project.root, () => step(project, ...more));
+
+/**
  * Gives a run that starts its place behind all the others and saves it. Whoever looks afterwards sees every run whose place is before their own.
- * @returns the run with that time and with the files it finds; one that goes on keeps those it found at first
+ * @returns the run with that time, with the files it finds and with the version of the documents among them. It has ended with a problem when the branch is no longer the one its start was checked on
  */
 export async function claim(folder, run) {
-  const placed = await withLock(folder, 'runs', () => {
+  const placed = await inCopy(run.root, () => withLock(folder, 'runs', () => {
     const startedAt = Math.max(Date.now(), ...readRuns(folder).map((other) => other.startedAt + 1));
-    const it = { ...run, startedAt, until: run.until + startedAt - run.startedAt };
+    const moved = run.branch !== undefined && run.branch !== currentBranch(locate(run.root));
+    const version = run.work ? versionOf(Object.fromEntries(['requirements', 'design'].map((name) => [name, readDocument(run.root, run.work, name)]))) : null;
+    const it = { ...run, version, startedAt, until: run.until + startedAt - run.startedAt, ...(moved && { endedAt: startedAt, problem: 'Rol başlarken bu kopyada başka bir dala geçildi.' }) };
     saveRun(folder, it);
     return it;
-  });
-  if ('before' in run) return placed;
+  }));
   // What somebody else wrote until now does not belong to this run.
   const ready = { ...placed, before: snapshot(run.root, run.guards) };
   saveRun(folder, ready);
   return ready;
+}
+
+/** What a role used, added up from its transcript, or null when that cannot be read. A message can stand on several lines; the last one counts. */
+export function tokensOf(transcript) {
+  const messages = new Map();
+  try {
+    for (const line of readFileSync(transcript, 'utf8').split('\n').filter(Boolean)) {
+      const { type, message } = JSON.parse(line);
+      if (type === 'assistant' && message?.usage) messages.set(message.id, message.usage);
+    }
+  } catch {
+    return null;
+  }
+  const sum = (name) => [...messages.values()].reduce((all, usage) => all + (usage[name] ?? 0), 0);
+  return messages.size ? { in: sum('input_tokens') + sum('cache_creation_input_tokens'), cached: sum('cache_read_input_tokens'), out: sum('output_tokens') } : null;
 }
 
 /** Notes a command that a role has running in the background. Each has its own file, because a role can use several tools at once. */

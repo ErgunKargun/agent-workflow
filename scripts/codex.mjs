@@ -51,16 +51,19 @@ export function readEvents(text) {
   return result;
 }
 
+/** The numbers in the form runs.mjs keeps them. Codex counts what came from its cache among the input. */
+const tokensOf = ({ input_tokens: all, cached_input_tokens: cached = 0, output_tokens: out }) => (Number.isInteger(all) && Number.isInteger(out) ? { in: all - cached, cached, out } : null);
+
 /**
  * @param prompt the instructions of the role and its task
  * @param deadline when the role has to be over, with everything that happens here
- * @returns {Promise<{ text: string, usage: object | null, problem: string | null }>} with a problem the text must not be used
+ * @returns {Promise<{ text: string, tokens: object | null, problem: string | null }>} with a problem the text must not be used
  */
 export async function runCodex({ prompt, model, effort, writes, cwd, deadline }) {
   const left = () => Math.max(1, deadline - Date.now());
   const [blocked] = await codexProblems([{ model, effort }], left());
-  if (!(Date.now() < deadline)) return { text: '', usage: null, problem: LATE };
-  if (blocked) return { text: '', usage: null, problem: blocked };
+  if (!(Date.now() < deadline)) return { text: '', tokens: null, problem: LATE };
+  if (blocked) return { text: '', tokens: null, problem: blocked };
   const { code, stdout, stderr, timedOut } = await run('codex', [
     'exec', '--model', model, '--effort', effort, '--sandbox', writes ? 'workspace-write' : 'read-only', '--ephemeral',
     '--ignore-user-config', '--ignore-rules', '--web-search', 'disabled', '--no-subagents', '--json', '-',
@@ -71,5 +74,5 @@ export async function runCodex({ prompt, model, effort, writes, cwd, deadline })
     if (code !== 0 || !usage) return `Codex işi bitirmeden kapandı (kod ${code}): ${lastLine(stderr) || 'açıklama yok'}`;
     return text ? null : 'Codex boş cevap verdi';
   };
-  return { text, usage, problem: problem ?? missing() };
+  return { text, tokens: tokensOf(usage ?? {}), problem: problem ?? missing() };
 }

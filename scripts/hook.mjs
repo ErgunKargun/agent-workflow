@@ -5,12 +5,16 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { instructions, overview } from './agents.mjs';
 import { ANSWERS, answers } from './answers.mjs';
+import { readStart, showCard, takeAnswer } from './approval.mjs';
 import { ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
-import { checkCommand, checkModel, checkRun, checkSpawn, checkTool, checkWrite, limitsOf, mayWrite, writtenFiles } from './policy.mjs';
-import { lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
-import { begin, claim, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, watch } from './runs.mjs';
+import { together } from './github.mjs';
+import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
+import { changeSession, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
+import { quit } from './run.mjs';
+import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
+import { isPublic, listWork, recordRun } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
@@ -60,7 +64,14 @@ function workplace(project, input) {
   return place?.common === project.common ? place : project;
 }
 
-const newRun = (project, input) => begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, config: project.config });
+/**
+ * A role that starts now, for the work item its session is on.
+ * @param branch the one its start was checked on, just now or when the main session called it
+ */
+function newRun(project, input, branch) {
+  const { work, small, branch: called } = readSession(project, input.session_id) ?? {};
+  return begin({ id: input.agent_id, role: input.agent_type, session: input.session_id, root: workplace(project, input).root, work, small, branch: branch === undefined ? called : branch, config: project.config });
+}
 
 /**
  * Sends a role back to put its files and commands in order, at most twice; after that its result is unusable.
@@ -76,8 +87,23 @@ function review(project, run, open = []) {
   return { problem: [problem, ...(open.length ? [`Rol, arka plandaki komutu sürerken bitti: ${open.join(', ')}. Dosyalar kontrolden sonra değişmiş olabilir.`] : [])].filter(Boolean).join(' ') || null };
 }
 
+/** Who can read the work items, and the open ones in one line each, so that work an earlier session left is not forgotten. */
+async function onGitHub(project) {
+  const quick = { ...project, within: 8_000 };
+  try {
+    const [open, items] = await together([isPublic(quick), listWork(quick)]);
+    const first = items.slice(0, 10).map(({ number, title }) => `  - #${number} ${title.slice(0, 100)}`);
+    return [
+      `- Depo ${open ? 'herkese açık, iş kayıtlarını ve belgeleri herkes okuyabilir' : 'özel'}.`,
+      ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...first, ...(items.length > 10 ? [`  - ve ${items.length - 10} iş daha`] : [])] : ['- Açık iş yok.']),
+    ];
+  } catch (error) {
+    return [`- Açık işler okunamadı: ${error.message}`];
+  }
+}
+
 /** What the main session needs to know at its start. */
-function briefing({ config, errors, overrides, source, environment }, ended) {
+function briefing({ config, errors, overrides, source, environment }, { ended, work, hub }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config.agents.orchestrator),
@@ -85,6 +111,8 @@ function briefing({ config, errors, overrides, source, environment }, ended) {
     `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
     ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
+    ...(work ? [`- Bu oturumun işi: #${work}`] : []),
+    ...hub,
     ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
     ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
   ].join('\n');
@@ -100,6 +128,11 @@ function allowances(project, id) {
 }
 
 const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
+/** The project of an event. A hook has a minute, so its requests to GitHub get only a part of that. */
+function open(input) {
+  const project = openProject(home(input));
+  return project && { ...project, within: 20_000 };
+}
 
 /** Reads the settings for a session and prepares the role files. */
 function prepare(input, online = false) {
@@ -108,7 +141,7 @@ function prepare(input, online = false) {
 }
 
 /** Introduces the workflow to a session. */
-function introduce(event, input, online) {
+async function introduce(event, input, online) {
   const { dir } = home(input);
   const project = prepare(input, online);
   if (project?.notice) return say(event, project.notice);
@@ -120,14 +153,16 @@ function introduce(event, input, online) {
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
   if (!known) saveSession(project, { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, allowed: answers(project.root).allowed });
-  return { ...say(event, briefing(project, ended)), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+  // After a summary the session goes on with what it knows.
+  const hub = input.source === 'compact' ? [] : await onGitHub(project);
+  return { ...say(event, briefing(project, { ended, hub, work: known?.work })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
 }
 
 const handlers = {
   SessionStart: (input) => introduce('SessionStart', input, ['startup', 'resume'].includes(input.source)),
 
   UserPromptSubmit(input) {
-    const project = openProject(home(input));
+    const project = open(input);
     // The plugin may have been loaded after the session had started; then this is the first chance.
     if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
     prepare(input);
@@ -137,7 +172,7 @@ const handlers = {
   },
 
   async PreToolUse(input) {
-    const project = openProject(home(input));
+    const project = open(input);
     if (!project) return null;
     const { tool_name: tool, tool_input: call = {}, agent_id: agent } = input;
     const { config, errors, folder } = project;
@@ -146,22 +181,42 @@ const handlers = {
     const used = { model: input.model, effort: input.effort?.level };
 
     if (tool === 'Agent') {
-      // Approvals are part of the work record, which does not exist yet. Unknown means that no role that needs one starts.
-      const decision = checkSpawn({ config, errors, call, caller: { agent: agent && role, ...used }, runs: readRuns(folder), root: place.root, now: Date.now(), approvals: null });
+      const start = await readStart(project, input.session_id, place, call.subagent_type);
+      const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used } });
       if (decision?.decision === 'deny') return decide(decision);
       if (isRole(call.subagent_type)) {
         const written = writeRoles(project);
         if (written.errors.length) return deny(written.errors.join('\n'));
         if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
+        // The role begins a moment later. Until then another session can change the branch, so claim in runs.mjs compares it with this one.
+        if (readSession(project, input.session_id)) changeSession(project, input.session_id, { branch: start.branch });
       }
       return decision && decide(decision);
     }
 
+    if (tool === 'AskUserQuestion' && !agent) {
+      const card = await showCard(project, input.session_id, input.tool_use_id, call.questions ?? []);
+      if (card?.refused) return deny(card.refused);
+      if (card) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Onay kartı', updatedInput: { questions: card.questions } } };
+    }
+
+    let run = null;
+    let branch;
     if (agent && isRole(role)) {
       const last = readRun(folder, agent);
-      // Another hook may keep a role going after its end was noted. Meanwhile somebody else may have started to write.
-      const known = !last ? await claim(folder, newRun(project, input)) : last.endedAt ? await claim(folder, { ...last, endedAt: null, problem: null, told: false }) : last;
-      const run = { ...known, ...used, ...limitsOf(config, known) };
+      if (last?.endedAt) {
+        // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
+        if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
+        if (last.work !== newRun(project, input).work) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
+        const start = await readStart(project, input.session_id, place, role);
+        const refused = checkStart(start);
+        // Nobody can be asked about a message to a role, only about its start.
+        if (refused) return stop(refused.decision === 'ask' ? `${role} yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez. Kullanıcı istiyorsa rolü yeniden başlat; izni o zaman sorulur.` : refused.reason);
+        branch = start.branch;
+      }
+      const begins = !last || Boolean(last.endedAt);
+      const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input, branch)) : newRun(project, input)) : last;
+      run = { ...known, ...used, ...limitsOf(config, known) };
       saveRun(folder, run);
       if (tool === 'SubagentHandback') {
         const wrong = checkModel({ config, role, ...used });
@@ -169,16 +224,19 @@ const handlers = {
         saveRun(folder, { ...run, corrections: run.corrections + (again ? 1 : 0), problem: problem ?? null });
         return again ? deny(again) : wrong ? stop(wrong) : null;
       }
-      const reason = checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
+      const reason = (begins ? known.problem : null) ?? checkRun({ config, errors, run, runs: readRuns(folder), ...used, now: Date.now() });
       if (reason) {
-        saveRun(folder, { ...run, endedAt: Date.now(), problem: reason });
+        await recordRun(project, { ...run, endedAt: Date.now(), problem: reason });
         return stop(reason);
       }
+      // Other copies ask before they take over an item somebody works on.
+      if (begins) await recordRun(project, run);
     }
 
+    const mine = { ...project, config: settingsFor(config, { role, small: run?.small }) };
     const files = FILE_TOOLS[tool] && call[FILE_TOOLS[tool]] ? [call[FILE_TOOLS[tool]]] : SHELL_TOOLS.includes(tool) ? writtenFiles(call.command ?? '') : [];
     for (const file of files) {
-      const reason = checkFile(project, input, role, file);
+      const reason = checkFile(mine, input, role, file);
       if (reason) return deny(reason);
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
@@ -193,13 +251,14 @@ const handlers = {
   },
 
   async SubagentStart(input) {
-    const project = isRole(input.agent_type) ? openProject(home(input)) : null;
-    if (project) await claim(project.folder, newRun(project, input));
+    const project = isRole(input.agent_type) ? open(input) : null;
+    // One that is known goes on; its next tool call checks whether it may.
+    if (project && !readRun(project.folder, input.agent_id)) await recordRun(project, await claim(project.folder, newRun(project, input)));
     return null;
   },
 
-  SubagentStop(input) {
-    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
+  async SubagentStop(input) {
+    const project = isRole(input.agent_type) && input.agent_id ? open(input) : null;
     const run = project && readRun(project.folder, input.agent_id);
     if (!run) return null;
     const used = { model: input.model ?? run.model, effort: input.effort?.level ?? run.effort };
@@ -209,21 +268,22 @@ const handlers = {
       saveRun(project.folder, { ...run, ...used, corrections: run.corrections + 1 });
       return { decision: 'block', reason: again };
     }
-    saveRun(project.folder, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null });
+    await recordRun(project, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null, tokens: tokensOf(input.agent_transcript_path) ?? run.tokens });
     return null;
   },
 
   /** A role that ends with an API error, such as a model that does not exist, never reaches SubagentStop. */
-  StopFailure(input) {
-    const project = isRole(input.agent_type) && input.agent_id ? openProject(home(input)) : null;
+  async StopFailure(input) {
+    const project = isRole(input.agent_type) && input.agent_id ? open(input) : null;
     const run = project && readRun(project.folder, input.agent_id);
-    if (run) saveRun(project.folder, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
+    if (run) await recordRun(project, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
     return null;
   },
 
-  PostToolUse(input) {
-    const project = openProject(home(input));
+  async PostToolUse(input) {
+    const project = open(input);
     if (!project) return null;
+    if (input.tool_name === 'AskUserQuestion') return say('PostToolUse', await takeAnswer(project, input.session_id, input.tool_use_id, input.tool_response));
     const { status, agentId, backgroundTaskId, taskId = backgroundTaskId } = input.tool_response ?? {};
     if (SHELL_TOOLS.includes(input.tool_name)) {
       const { command = '', run_in_background: aside } = input.tool_input ?? {};
@@ -241,7 +301,7 @@ const handlers = {
     }
     const run = agentId && readRun(project.folder, agentId);
     // A role that was stopped by a hook or by an error may never have reached its own end.
-    if (run && status === 'completed' && !run.endedAt) saveRun(project.folder, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
+    if (run && status === 'completed' && !run.endedAt) await recordRun(project, { ...run, endedAt: Date.now(), problem: run.problem ?? inspect(project, run).problem });
     const files = settle(project, ({ session, problem }) => session === input.session_id && problem);
     return say('PostToolUse', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
@@ -252,7 +312,7 @@ const handlers = {
   /** The end of a turn of the main session. Only here Claude Code says which tasks still run. */
   Stop(input) {
     const tasks = input.background_tasks;
-    const project = Array.isArray(tasks) ? openProject(home(input)) : null;
+    const project = Array.isArray(tasks) ? open(input) : null;
     if (!project) return null;
     const ended = ({ open, task, agent }) => !(open && !task) && !tasks.some(({ id, type }) => id === task || (agent && type !== 'shell'));
     return say('Stop', settle(project, (command) => command.session === input.session_id && ended(command)));
@@ -263,15 +323,24 @@ let text = '';
 for await (const chunk of process.stdin) text += chunk;
 const input = JSON.parse(text);
 let answer;
+let late = false;
+/** Claude Code lets a call through when its hook takes too long. So the hook gives up before that, after the seconds hooks.json gives it. */
+const giveUp = (seconds) => new Promise((_, reject) => {
+  setTimeout(() => { late = true; reject(new Error('Denetim zamanında bitmedi. GitHub yavaşsa biraz sonra yeniden dene.')); }, seconds * 1000).unref();
+});
 try {
-  answer = await handlers[input.hook_event_name]?.(input);
+  const work = handlers[input.hook_event_name]?.(input);
+  answer = await (process.argv[2] ? Promise.race([work, giveUp(Number(process.argv[2]))]) : work);
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
-  const risky = input.hook_event_name === 'PreToolUse' && (input.tool_name === 'Agent' || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
+  const risky = input.hook_event_name === 'PreToolUse' && (['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
   if (risky) answer = deny(`agent-workflow kancası çalışamadı, bu yüzden işlem durduruldu: ${error.message}`);
   else {
     console.error(`agent-workflow: ${error.stack}`);
     process.exitCode = 1;
   }
 }
-if (answer) process.stdout.write(JSON.stringify(answer));
+// A request that is still on its way would keep this program running until its time is over.
+const end = () => late && quit(process.exitCode ?? 0);
+if (answer) process.stdout.write(JSON.stringify(answer), end);
+else end();
