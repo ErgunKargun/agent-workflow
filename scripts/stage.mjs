@@ -9,17 +9,21 @@ export function failures(runs, role, since = 0) {
   return own.length - 1 - own.findLastIndex((run) => !run.failed);
 }
 
-/** The roles whose last run has to be a success before the pull request may be reviewed. */
-export function neededRoles({ size, risk, docs }, runs) {
+/**
+ * The roles whose last run has to be a success before the pull request may be reviewed. A run that worked with an earlier version of the documents says nothing about the work now.
+ * @param plan as `planOf` returns it
+ */
+export function neededRoles({ size, risk, docs, version }, runs) {
   const wanted = ['coder', ...(size === 'small' ? [] : ['tester']), ...(risk === 'high' ? ['security', 'reviewer'] : []), ...(docs === 'yes' ? ['documentation'] : [])];
   const done = (role) => {
     const last = byStart(runs).findLast((run) => run.role === role);
-    return last?.minutes != null && !last.failed;
+    return last?.minutes != null && !last.failed && last.version === version;
   };
   return wanted.filter((role) => !done(role));
 }
 
 const step = (stage, waitsFor, why, next, more) => ({ stage, waitsFor, why, next, ...more });
+const rolesFirst = (state, missing) => step('PR_OPEN', 'orchestrator', `${state} Onaylanan belgelerle şu roller henüz bitmedi: ${missing.join(', ')}.`, `${missing[0]} rolünü başlat.`);
 
 /** What is missing before the work on the branch may go on, or null. */
 function beforeTheBranch({ number, record, approved, branch, pull }) {
@@ -39,7 +43,7 @@ function onTheBranch({ number, pull, missing }, { reviewer, checks, maxRounds })
   if (pull.state === 'closed') return step('BLOCKED', 'user', `PR #${pull.number} birleşmeden kapatılmış.`, 'Kullanıcıya sor: PR yeniden açılsın mı, iş iptal mi edilsin?');
   if (pull.draft) {
     return missing.length
-      ? step('PR_OPEN', 'orchestrator', `Taslak PR açık. Bu roller henüz bitmedi: ${missing.join(', ')}.`, `${missing[0]} rolünü başlat.`)
+      ? rolesFirst('Taslak PR açık.', missing)
       : step('PR_OPEN', 'orchestrator', 'Taslak PR açık ve gereken roller bitti.', `aw pr ${number} ready`);
   }
   const { clean, running, rounds } = reviewOf(pull.notes, pull.head, reviewer);
@@ -48,6 +52,8 @@ function onTheBranch({ number, pull, missing }, { reviewer, checks, maxRounds })
   if (pull.unresolvedThreads > 0) return step('CHANGES_REQUESTED', 'orchestrator', `${pull.unresolvedThreads} inceleme yorumu açık.`, 'Bulguları coder rolüne ver; düzelince cevapla ve kapat.');
   if (pull.changesRequested) return step('CHANGES_REQUESTED', 'orchestrator', 'Bir inceleyen değişiklik istedi.', 'İsteneni coder rolüne ver.');
   if (check?.failed) return step('CI_VALIDATION', 'orchestrator', `"${check.name}" denetimi başarısız.`, 'Hatanın nedenini bul ve ilgili role ver.');
+  // Their work changes the commit, so a review of this one is no use.
+  if (missing.length) return rolesFirst('PR incelemeye açık.', missing);
   const latest = pull.head.slice(0, 7);
   if (!clean && running) return step('REVIEWING', 'github', `Codex son commit'i (${latest}) inceliyor.`, `Bekle: aw wait ${number}`);
   // Nothing but a new review helps then, and it may have to be asked for.

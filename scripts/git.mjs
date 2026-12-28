@@ -53,6 +53,9 @@ export function currentBranch({ gitDir }) {
   }
 }
 
+/** For every command that brings other files into a working copy. By itself Git replaces a file that it ignores without a word, and nobody has another copy of that one. */
+export const KEEP_IGNORED = '--no-overwrite-ignore';
+
 /** Keeps Git's settings from sending tags or the repositories inside this one along with a push. */
 export const ONLY_THIS = ['--no-follow-tags', '--no-recurse-submodules'];
 

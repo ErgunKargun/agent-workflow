@@ -2,9 +2,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { readDocument } from './approval.mjs';
-import { KINDS, pathOf } from './documents.mjs';
-import { attempt, commitOf, currentBranch, fileAt, git, locate, ONLY_THIS } from './git.mjs';
+import { KINDS, pathOf, readDocument } from './documents.mjs';
+import { attempt, commitOf, currentBranch, fileAt, git, KEEP_IGNORED, locate, ONLY_THIS } from './git.mjs';
 import { api } from './github.mjs';
 import { workingIn } from './policy.mjs';
 import { approvals, fingerprint } from './record.mjs';
@@ -75,14 +74,14 @@ async function checkOut({ root }, work, { name, main, there, isHere, isThere, ow
     const drafts = Object.entries(onDisk(root, work)).filter(([document, state]) => state === 'same' && git(root, ['ls-files', '--error-unmatch', '--', pathOf(work.number, document)]) === null);
     for (const [document] of drafts) rmSync(join(root, pathOf(work.number, document)));
     try {
-      await attempt(root, `${name} dalına geçilemedi`, ['switch', '--quiet', ...(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main])]);
+      await attempt(root, `${name} dalına geçilemedi`, ['switch', '--quiet', KEEP_IGNORED, ...(isHere ? [name] : isThere ? ['-c', name, '--track', `origin/${name}`] : ['-c', name, '--no-track', main])]);
     } catch (error) {
       for (const [document] of drafts) write(root, work, document);
       throw error;
     }
   }
-  if (isHere && isThere) await attempt(root, `${name} bu kopyada ve GitHub'da farklı ilerlemiş`, ['merge', '--quiet', '--ff-only', there]);
-  if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', main]);
+  if (isHere && isThere) await attempt(root, `${name} GitHub'daki hâline getirilemedi`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, there]);
+  if (own('HEAD') === 0) await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, main]);
 }
 
 const push = (root, branch) => attempt(root, `${branch} dalı gönderilemedi`, ['push', '--quiet', ...ONLY_THIS, '-u', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
@@ -190,7 +189,7 @@ export const openPull = alone(async (project, number, { title, text = '', ready 
   if (pull?.state === 'merged') throw new Error(`PR #${pull.number} birleşti: ${pull.url}`);
   if (pull?.state === 'closed') throw new Error(`PR #${pull.number} birleşmeden kapatılmış: ${pull.url}. Yeniden açılıp açılmayacağına kullanıcı karar verir.`);
   if (ready) {
-    if (roles.length) throw new Error(`PR incelemeye açılmadı, bu roller henüz bitmedi: ${roles.join(', ')}`);
+    if (roles.length) throw new Error(`PR incelemeye açılmadı, onaylanan belgelerle şu roller henüz bitmedi: ${roles.join(', ')}`);
     const changed = openChanges(root);
     if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}`);
     const other = pathsOf(work, compare(work, (name) => fileAt(root, 'HEAD', pathOf(number, name))));

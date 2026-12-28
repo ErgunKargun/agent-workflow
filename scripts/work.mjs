@@ -3,7 +3,7 @@ import { describe } from '../decide.mjs';
 import { ROLES } from './config.mjs';
 import { readDesign, readRequirements } from './documents.mjs';
 import { all, api, repositoryOf, together, withClaim } from './github.mjs';
-import { approvals, EMPTY, parse, render } from './record.mjs';
+import { approvals, EMPTY, parse, render, versionOf } from './record.mjs';
 import { readRuns, saveRun } from './runs.mjs';
 import { failures, neededRoles, stageOf } from './stage.mjs';
 import { withLock } from './store.mjs';
@@ -60,8 +60,8 @@ export async function createWork(project, { type, title, request }) {
 }
 
 /** What everybody may know about a run. The reason of a failure can hold file names, so it stays on this computer. */
-const entryOf = ({ id, role, model, effort, startedAt, endedAt, earlier, problem, tokens }, env) => ({
-  id, role, model, effort, startedAt, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
+const entryOf = ({ id, role, model, effort, version, startedAt, endedAt, earlier, problem, tokens }, env) => ({
+  id, role, model, effort, version, startedAt, minutes: endedAt ? Math.max(1, Math.round((earlier + endedAt - startedAt) / 60_000)) : null, failed: Boolean(problem), tokens, env,
 });
 
 /** The record with the runs of this computer, whether they are new or have ended since. */
@@ -184,8 +184,8 @@ async function readPull(project, branch) {
   return { number, url, title, state, ...describe({ pull, repository: place.repository, checks, statuses, comments, reviews, files, unresolvedThreads }) };
 }
 
-/** What the design says about the job. */
-export const planOf = ({ requirements, design }, number) => readDesign(design ?? '', readRequirements(requirements ?? '', number).ids);
+/** What the design says about the job, and which version of the documents says so. */
+export const planOf = ({ requirements, design }, number) => ({ ...readDesign(design ?? '', readRequirements(requirements ?? '', number).ids), version: versionOf({ requirements, design }) });
 
 /** Everything `stageOf` needs to know about a work item. */
 export async function readFacts(project, work) {

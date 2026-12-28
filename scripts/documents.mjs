@@ -1,4 +1,6 @@
-/** Checks the two documents of a work item before the user sees them, and writes the card that asks for the approval. */
+/** Reads and checks the two documents of a work item, and writes the card that asks for their approval. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** The headings a document of a normal job has. The role texts name the same ones. */
 export const HEADINGS = {
@@ -115,6 +117,16 @@ export const example = (number) => ({
 });
 
 export const pathOf = (number, name) => `.agentic/work/${number}/${name}.md`;
+
+/** The text of a document in a working copy, or null when it is not there. */
+export function readDocument(root, number, name) {
+  try {
+    return readFileSync(join(root, pathOf(number, name)), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
 export const APPROVE = 'Onayla';
 /** The documents each card asks for. */

@@ -146,7 +146,7 @@ proje/                              sistemin kurulduğu depo
 |---|---|
 | Oturum başlar | Ayarı doğrular, rol dosyalarını üretir, orchestrator talimatını ve açık işleri ekler |
 | Rol başlatılır | Rol kayıtlı ve açık mı, rol dosyası ayarla aynı mı, çağrıda başka model veya efor istenmiş mi, gereken onaylar geçerli mi, yazan başka rol var mı, deneme sınırı doldu mu, ana oturum doğru model ve eforda mı |
-| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor. Bitmiş bir rol sürdürülüyorsa başlangıç kontrolleri yeniden yapılır, yetkisi işin bugünkü hâline göre belirlenir ve kayıtta yeniden çalışıyor görünür. Oturum başka bir işe geçtiyse rol sürdürülemez |
+| Araç kullanılır | Alt ajanın gerçek modeli ve eforu ayarla aynı mı, süresi doldu mu; orchestrator veya rol yetkisi dışındaki bir dosyaya mı yazıyor. Bitmiş bir rol sürdürülüyorsa başlangıç kontrolleri yeniden yapılır, yetkisi işin bugünkü hâline göre belirlenir ve kayıtta yeniden çalışıyor görünür. Oturum başka bir işe geçtiyse veya rol yalnızca sen isteyince çalışıyorsa (`manual`) bitmiş rol sürdürülemez, yeniden başlatılır |
 | Komut çalışır | `master`'a push, force push, PR birleştirme, koruma ayarı, onaysız sürüm, production onayı ve onay kaydını elle yazma engellenir. `sudo` veya `timeout` gibi başka bir programın arkasındaki komut da okunur; hangisinin çalışacağı anlaşılmıyorsa komut reddedilir. Yeni Issue'nun metni komutta açık yazılır, çünkü dosyadan gelen metin hazır onaylı bir kayıt olabilir. Rol, `&` veya `setsid` gibi bir yolla arkada program bırakamaz |
 | Ana oturumun komutu biter | Komut, orchestrator'ın yazamayacağı bir dosyayı değiştirdiyse bunu ona söyler. Değişikliği kendisi geri almaz, çünkü kullanıcı da yapmış olabilir. Arka planda süren komuta bittiği kesinleşene kadar her mesajda ve biterken bakılır |
 | Onay kartı açılır ve cevaplanır | Kart doğru metne mi ait; cevap "Onayla" ise kaydı yazar |
@@ -252,7 +252,7 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
     "design": { "sha256": "41ab...", "requirements": "9f2c...", "at": "2026-12-27T11:02:00Z" }
   },
   "runs": [{
-    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "startedAt": 1798343070372, "minutes": 14, "failed": false,
+    "id": "a27755a40bed01cab", "role": "coder", "model": "claude-opus-5-6", "effort": "high", "version": "5d0c81e3f7a2", "startedAt": 1798343070372, "minutes": 14, "failed": false,
     "tokens": { "in": 20727, "cached": 87749, "out": 3051 }, "env": "local"
   }],
   "retried": {},
@@ -260,7 +260,7 @@ Issue'nun gövdesinde iki belge ve gizli bir durum bloğu bulunur:
 }
 ```
 
-Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
+Tasarım onayı, o günkü gereksinim metnine de bağlıdır; gereksinim değişirse ikisi birden düşer. Her çalışma, rolün başlarken bulduğu iki belgenin sürümünü taşır (`version`, metinlerin özetinden). Belgeler değişip yeniden onaylanırsa eski sürümle biten roller bitmiş sayılmaz, yeniden çalışır. İş boyu, risk ve doküman etkisi burada durmaz, onaylanan `design.md` dosyasının başından okunur. İş kapanırken Türkçe özet üçüncü bölüm olarak eklenir.
 
 Rol başlarken `runs` listesine girer, bitince süresi, sonucu ve token sayısı yazılır. Başarısızlığın nedeni yazılmaz, çünkü dosya adı taşıyabilir ve public depoda herkes okur. Durum ve onay için yalnızca depo sahibinin açtığı Issue'nun gövdesi okunur; yorumlar hiçbir zaman onay sayılmaz. Tanınmayan bir `v` sürümü okunamaz kabul edilir: hiçbir rol başlamaz, kapı bekler.
 
@@ -332,7 +332,7 @@ Aşama saklanmaz, GitHub'daki gerçeklerden hesaplanır: geçerli onay, dal, PR,
 
 Orchestrator inceleme ve CI sonucunu arka planda bekler. Oturum kapanırsa sonuç GitHub'da kalır; sonraki oturum açık işleri başta gösterir.
 
-Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. `aw resume` işin dalına geçer ve eksik belgeleri Issue'dan yazar; bu kopyada değişmiş bir belgenin veya commit edilmemiş dosyaların üzerine yazmaz. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar. Bir oturum aynı anda tek işte çalışır.
+Her adım yapmadan önce sonucunu arar: dal varsa onu kullanır, dalın açık PR'ı varsa yenisini açmaz, aynı hatanın Issue'su varsa ona ekler, sürüm varsa atlar. `aw resume` işin dalına geçer ve eksik belgeleri Issue'dan yazar; bu kopyada değişmiş bir belgenin, commit edilmemiş dosyaların veya Git'in yok saydığı bir dosyanın (örneğin `.env`) üzerine yazmaz. Son yarım saatte başka bir oturum bu işte rol çalıştırdıysa ve bitirmediyse, devam etmeden önce sana sorar. Bir oturum aynı anda tek işte çalışır.
 
 ## 7. Birleştirme kapısı
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvals, approve, EMPTY, fingerprint, parse, render } from '../scripts/record.mjs';
+import { approvals, approve, EMPTY, fingerprint, parse, render, versionOf } from '../scripts/record.mjs';
 
 const RECORD = {
   state: { ...EMPTY, type: 'fix', branch: 'fix/REQ-12-x', blocked: 'a --> b <i>' },
@@ -23,6 +23,16 @@ test('an edit on github.com with other line endings keeps the approval', () => {
   const edited = render(record).replaceAll('\n', '\r\n').replace('## Gereksinimler', '## Gereksinimler  ');
   assert.deepEqual(approvals(parse(edited)), { requirements: true, design: true });
   assert.equal(fingerprint('\uFEFFa \r\nb\r\n\r\n'), fingerprint('a\nb'));
+});
+
+test('the two documents together have a name that every change of the text changes', () => {
+  const { requirements, design } = RECORD;
+  const version = versionOf(RECORD);
+  assert.match(version, /^[0-9a-f]{12}$/);
+  assert.equal(versionOf({ requirements: `${requirements.replaceAll('\n', '\r\n')}\n`, design }), version);
+  const others = [{ requirements: `${requirements}.`, design }, { requirements, design: `${design}.` }, { requirements: design, design: requirements }, { requirements: `${requirements}\n${design}`, design: '' }].map(versionOf);
+  assert.equal(new Set([version, ...others]).size, 5);
+  for (const missing of [{ requirements, design: null }, { requirements: undefined, design }]) assert.equal(versionOf(missing), null);
 });
 
 test('any other change of the text ends it', () => {
