@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { defaults } from '../scripts/config.mjs';
 import { HEADINGS } from '../scripts/documents.mjs';
 import { changeSession, readSession } from '../scripts/project.mjs';
 import { approve, EMPTY, parse, render, versionOf } from '../scripts/record.mjs';
@@ -166,6 +167,8 @@ export function useStandIns(t, plans) {
 export const HOOK = fileURLToPath(new URL('../scripts/hook.mjs', import.meta.url));
 export const AW = fileURLToPath(new URL('../scripts/aw.mjs', import.meta.url));
 export const MAIN = { model: 'claude-opus-5-6', effort: { level: 'max' } };
+/** What Claude Code says about a role that works with the standard effort. */
+export const acting = (role) => ({ agent_type: role, model: 'claude-opus-5-6', effort: { level: defaults.agents[role]?.effort ?? 'max' } });
 export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalContext ?? '';
 
 /**
@@ -222,7 +225,7 @@ export function hooked(t, settings) {
     if (event === 'SessionStart' && session(null, options.session)) session({ work: 12 }, options.session);
     return answer;
   };
-  const role = (name, more = {}) => ({ agent_id: `id-${name}`, agent_type: name, model: 'claude-opus-5-6', effort: { level: ['coder', 'devops', 'refactor'].includes(name) ? 'high' : 'max' }, ...more });
+  const role = (name, more = {}) => ({ agent_id: `id-${name}`, ...acting(name), ...more });
   const start = (type, more = {}) => hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: type, prompt: 'x', ...more } })?.hookSpecificOutput;
   const uses = (who, tool_name, tool_input, more = {}) => hook('PreToolUse', { ...(who ? role(who) : MAIN), tool_name, tool_input, ...more })?.hookSpecificOutput;
   /** Puts the documents of item 12 on GitHub and into the working copy, on its branch. */

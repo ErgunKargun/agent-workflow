@@ -6,7 +6,7 @@ import { wait } from '../scripts/flow.mjs';
 import { afterWaiting } from '../scripts/items.mjs';
 import { readProject } from '../scripts/project.mjs';
 import { readStage, readWork } from '../scripts/work.mjs';
-import { DESCRIPTION, DONE, item, land, onItem, tested } from './support.mjs';
+import { acting, DESCRIPTION, DONE, item, land, onItem, tested } from './support.mjs';
 
 test('a pull request is opened for review only when everything is there', (t) => {
   const { work, github, texts, ok, fails, recorded } = onItem(t);
@@ -91,8 +91,8 @@ test('roles work again when the documents were approved anew', (t) => {
   const { work, github, texts, ok, fails, hook, recorded } = onItem(t);
   ok('start 12');
   ok('pr 12', { input: DESCRIPTION });
-  const works = (name, effort) => {
-    const role = { agent_id: name, agent_type: name, model: 'claude-opus-5-6', effort: { level: effort } };
+  const works = (name) => {
+    const role = { agent_id: name, ...acting(name) };
     hook('SubagentStart', role);
     hook('PreToolUse', { ...role, tool_name: 'Read', tool_input: { file_path: '/x' } });
     hook('SubagentStop', role);
@@ -101,17 +101,17 @@ test('roles work again when the documents were approved anew', (t) => {
     github.change({ issues: [item(12, { ...texts, requirements, approved: ['requirements', 'design'], record: recorded().state })] });
     work.put('.agentic/work/12/requirements.md', requirements);
   };
-  works('coder', 'high');
-  works('tester', 'max');
+  works('coder');
+  works('tester');
   assert.match(ok('status 12'), /aw pr 12 ready/);
 
   approve(`${texts.requirements}\nEski adrese de haber gider.`);
   fails('pr 12 ready', /henüz bitmedi: coder, tester/);
   ok('start 12');
   assert.match(ok('status 12'), /PR_OPEN[^]*coder, tester[^]*coder rolünü başlat/);
-  works('coder', 'high'); // The same agent goes on, now with the new text.
+  works('coder'); // The same agent goes on, now with the new text.
   assert.match(ok('status 12'), /henüz bitmedi: tester/);
-  works('tester', 'max');
+  works('tester');
   ok('pr 12 ready');
   assert.equal(github.read().pulls[0].draft, false);
 
@@ -142,14 +142,14 @@ test('what GitHub missed about a role counts here at once, and the next command 
   const refuse = (...refused) => github.change({ refuse: refused });
   const last = () => recorded().state.runs.at(-1);
   /** The role does its work, but GitHub does not take the change at its end. */
-  const missed = (name, effort) => {
-    const role = { agent_id: name, agent_type: name, model: 'claude-opus-5-6', effort: { level: effort } };
+  const missed = (name) => {
+    const role = { agent_id: name, ...acting(name) };
     hook('SubagentStart', role);
     refuse({ on: 'PATCH', status: 502 });
     hook('SubagentStop', role);
     assert.deepEqual([last().role, last().minutes], [name, null]);
   };
-  missed('coder', 'high');
+  missed('coder');
   // As long as that goes on, nobody is told to start the coder again.
   for (const args of ['status 12', 'status', 'wait 12']) {
     const { status, text } = aw(args);
@@ -162,7 +162,7 @@ test('what GitHub missed about a role counts here at once, and the next command 
   assert.match(ok('status 12'), /henüz bitmedi: tester/);
   assert.equal(last().minutes, 1);
   for (const [name, args] of [['tester', 'status'], ['security', 'wait 12']]) {
-    missed(name, 'max');
+    missed(name);
     refuse();
     assert.doesNotMatch(ok(args), new RegExp(name));
     assert.deepEqual([last().role, last().minutes], [name, 1]);

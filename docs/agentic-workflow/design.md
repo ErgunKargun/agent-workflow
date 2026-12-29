@@ -167,13 +167,13 @@ Kanca çökerse veya Node bulunamazsa rol başlatılmaz ve nedeni yazılır; oku
 | orchestrator | `claude-opus-5-6` | max | İş kaydı ve küçük işin belgeleri | Ana oturum |
 | analyst | `claude-opus-5-6` | max | `requirements.md` | Alt ajan |
 | designer | `claude-opus-5-6` | max | `design.md` | Alt ajan |
-| coder | `claude-opus-5-6` | high | İş dalı; kabul testleri ve korunan dosyalar hariç | Alt ajan |
+| coder | `claude-opus-5-6` | xhigh | İş dalı; kabul testleri ve korunan dosyalar hariç | Alt ajan |
 | reviewer | `gpt-6.3-astra` | max | Yok | GitHub'da otomatik; riskli işte ayrıca yerel Codex, salt okunur |
 | tester | `claude-opus-5-6` | max | Test dosyaları | Alt ajan |
 | security | `claude-opus-5-6` | max | Yok | Alt ajan |
-| documentation | `gpt-6.3-astra` | high | Doküman dosyaları | Yerel Codex |
-| devops | `claude-opus-5-6` | high | `.github/` ve derleme dosyaları | Alt ajan |
-| refactor | `claude-opus-5-6` | high | Kendi dalı | **Kapalı** |
+| documentation | `gpt-6.3-astra` | xhigh | Doküman dosyaları | Yerel Codex |
+| devops | `claude-opus-5-6` | xhigh | `.github/` ve derleme dosyaları | Alt ajan |
+| refactor | `gpt-6.3-astra` | xhigh | Kendi dalı | Yerel Codex, **kapalı** |
 
 Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte aynı anda yalnızca bir yazan rol çalışır, salt okuyan roller birlikte çalışabilir. İki işi aynı anda yürütmek için ikinci oturumu `Worktree` açık başlatırsın; bulut oturumları zaten ayrı kopyada çalışır.
 
@@ -185,7 +185,7 @@ Hiçbir rol kendi altında ajan başlatamaz; tester da tek ajandır. Bir işte a
 {
   "version": 1,
   "agents": {
-    "coder": { "effort": "high", "timeoutMinutes": 60, "retries": 2, "maxTurns": 80 },
+    "coder": { "effort": "xhigh", "timeoutMinutes": 60, "retries": 2, "maxTurns": 80 },
     "refactor": { "enabled": false, "schedule": "weekly" }
   },
   "cloud": { "agents": { "documentation": { "timeoutMinutes": 40 } } },

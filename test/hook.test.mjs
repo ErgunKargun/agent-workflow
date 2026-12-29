@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readSession, saveSession } from '../scripts/project.mjs';
+import { defaults } from '../scripts/config.mjs';
 import { CONFIG, contextOf, HOOK, hooked, item, MAIN } from './support.mjs';
 
 
@@ -19,14 +20,14 @@ test('a project without settings is left alone', (t) => {
 });
 
 test('the start of a session introduces the workflow and writes the role files', (t) => {
-  const { work, hook, agentFile } = hooked(t, { version: 1, agents: { coder: { effort: 'xhigh' } } });
+  const { work, hook, agentFile } = hooked(t, { version: 1, agents: { coder: { effort: 'low' } } });
   const text = contextOf(hook('SessionStart', { source: 'startup' }));
   assert.match(text, /You are the orchestrator/);
   assert.match(text, /node "[^"\\]+\/scripts\/aw\.mjs"/);
   assert.match(text, /origin\/master \([0-9a-f]{7}\)\. Ortam: bilgisayar/);
-  assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| xhigh \|/);
+  assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| low \|/);
   assert.ok(text.length < 10_000);
-  assert.match(readFileSync(agentFile('coder'), 'utf8'), /\neffort: xhigh\n/);
+  assert.match(readFileSync(agentFile('coder'), 'utf8'), /\neffort: low\n/);
   assert.equal(work.git('status', '--porcelain'), '');
   assert.match(contextOf(hook('SessionStart', { source: 'compact' }, { env: { CLAUDE_CODE_REMOTE: 'true' } })), /Ortam: bulut/);
 });
@@ -42,7 +43,7 @@ test('only the settings on the default branch count', (t) => {
   origin.put(CONFIG, '{"version":1,"agents":{"refactor":{"enabled":true}}}');
   origin.commit('switched on');
   hook('SessionStart', { source: 'startup' }, { session: 's2' });
-  assert.match(start('refactor').permissionDecisionReason, /yalnızca kendi dalında/);
+  assert.match(start('refactor').permissionDecisionReason, /aw run refactor/);
 });
 
 test('settings that were not merged yet are announced and change nothing', (t) => {
@@ -274,7 +275,7 @@ test('temporary settings belong to one session', (t) => {
   assert.equal(effort(), 'max');
   // The next session works with the settings of the project and says so. The first one keeps its own.
   assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /bu oturumda geçerli değil: agents\.coder\.effort = "max"/);
-  assert.equal(effort(), 'high');
+  assert.equal(effort(), defaults.agents.coder.effort);
   hook('UserPromptSubmit', { prompt: 'x' });
   assert.equal(effort(), 'max');
   assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Bu oturumun geçici ayarı: agents\.coder\.effort = "max"/);

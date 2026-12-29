@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextOf, DESCRIPTION, documents, land, MAIN, onItem, release, tested } from './support.mjs';
+import { acting, contextOf, DESCRIPTION, documents, land, MAIN, onItem, release, tested } from './support.mjs';
 
 /** Item 12 with its pull request 13 merged and tested. `mark` says how its only criterion is checked. */
 function merged(t, { mark = '[test]', settings, ...issue } = {}) {
@@ -75,7 +75,7 @@ test('only the card starts the release', (t) => {
   assert.deepEqual([work.git('rev-parse', 'HEAD'), work.git('branch', '--show-current')], [commit, '']);
   assert.equal(start('security'), undefined);
   assert.match(start('coder').permissionDecisionReason, refused);
-  const role = { agent_id: 'sec', agent_type: 'security', model: 'claude-opus-5-6', effort: { level: 'max' } };
+  const role = { agent_id: 'sec', ...acting('security') };
   hook('SubagentStart', role);
   fails('release 0.1.0', /security rolü/);
   hook('SubagentStop', { ...role, last_assistant_message: 'x' });

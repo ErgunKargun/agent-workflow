@@ -11,7 +11,7 @@ description: Bilgisayarda, bulutta, GitHub'da ve Codex'te yapılacaklar.
 | Git | 2.29 | |
 | Claude Code | 2.1.345 | Kancaların gerçek modeli görebilmesi |
 | GitHub CLI (`gh`) | | Deponun sahibi olan hesapla giriş yapılmış olmalı |
-| Codex CLI | | Yalnızca Codex rolleri için: reviewer ve documentation |
+| Codex CLI | | Yalnızca Codex rolleri için: reviewer, documentation ve açarsan refactor |
 
 Yalnızca birleştirme kapısını kullanacaksan Claude Code ve Node yeter. Node'u atlama: eklenti açıkken bulunamazsa Claude Code hiçbir projede alt ajan başlatmaz.
 

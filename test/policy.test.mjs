@@ -7,6 +7,8 @@ import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool
 const settings = (...values) => resolve({ project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
 const { config } = settings();
 const MINUTE = 60_000;
+/** The model and the effort the settings want for a role. */
+const of = (role) => ({ model: config.agents[role].model, effort: config.agents[role].effort });
 
 test('write rules: the last match counts and letter case does not', () => {
   const rules = ['**', '!.github/**', '!AGENTS.md', '!**/acceptance/**'];
@@ -158,11 +160,11 @@ test('a Codex role passes the same checks before it starts', () => {
 
 test('a running role must keep the configured model, effort and time', () => {
   const run = { id: 'b', role: 'coder', root: '/p', startedAt: 0 };
-  const check = (change) => checkRun({ config, errors: [], run, runs: [run], model: 'claude-opus-5-6', effort: 'high', now: 0, ...change });
+  const check = (change) => checkRun({ config, errors: [], run, runs: [run], ...of('coder'), now: 0, ...change });
   assert.equal(check(), null);
   assert.match(check({ model: 'claude-opus-5-5' }), /claude-opus-5-6.*claude-opus-5-5/);
   assert.match(check({ model: undefined }), /okunamadı/);
-  assert.match(check({ effort: 'low' }), /high.*low/);
+  assert.match(check({ effort: 'low' }), new RegExp(`${of('coder').effort}.*low`));
   assert.match(check({ now: 60 * MINUTE + 1 }), /60 dakika/);
   assert.match(check({ errors: ['x: yanlış'] }), /x: yanlış/);
   assert.match(check({ config: settings(['agents.coder.enabled', false]).config }), /kapatıldı/);
@@ -171,13 +173,13 @@ test('a running role must keep the configured model, effort and time', () => {
 test('of two writing roles that started together only the first goes on', () => {
   const first = working({ id: 'a', role: 'coder', startedAt: 5 });
   const second = working({ id: 'b', role: 'tester', startedAt: 5 });
-  const check = (run, runs, effort) => checkRun({ config, errors: [], run, runs, model: 'claude-opus-5-6', effort, now: 6 });
-  assert.equal(check(first, [second, first], 'high'), null);
-  assert.match(check(second, [second, first], 'max'), /coder.*daha önce/);
-  assert.equal(check(second, [second, { ...first, endedAt: 6 }], 'max'), null);
-  assert.equal(check(second, [second, { ...first, root: '/q' }], 'max'), null);
+  const check = (run, runs) => checkRun({ config, errors: [], run, runs, ...of(run.role), now: 6 });
+  assert.equal(check(first, [second, first]), null);
+  assert.match(check(second, [second, first]), /coder.*daha önce/);
+  assert.equal(check(second, [second, { ...first, endedAt: 6 }]), null);
+  assert.equal(check(second, [second, { ...first, root: '/q' }]), null);
   const reader = working({ id: 'b', role: 'security', startedAt: 5 });
-  assert.equal(check(reader, [reader, first], 'max'), null);
+  assert.equal(check(reader, [reader, first]), null);
 });
 
 test('files changed during a run are judged by everybody who worked then', () => {

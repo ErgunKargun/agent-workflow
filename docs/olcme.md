@@ -78,6 +78,8 @@ Sonuçlar `evals/results/` klasöründe durur ve depoya commit edilir, böylece 
 
 Tester'ın iki puanı silindi. O gün dört hata aynı kodda birlikte deneniyordu; tek birini gören test, ötekileri de yakalamış sayılıyordu. Artık her hata ayrı denenir. Tester yeni ölçüyle henüz ölçülmedi.
 
+Coder o gün `high` eforla ölçüldü; varsayılanı 29 Aralık'ta `xhigh` oldu ve henüz bununla ölçülmedi.
+
 Bu işte küçük ayar, `max` efordaki orchestrator, analyst ve designer ile neredeyse aynı puanı çok daha az token'la aldı. Varsayılanlar yine de değişmedi: iş küçük, her ayar bir kez ölçüldü ve ölçütler bir belgenin derinliğini görmüyor. Aynı puanı alan iki belge aynı değerde olmayabilir.
 
 `max` ile `high` arasındaki fark henüz ölçülmedi. Kotan yetmezse önce onu dene; en çok token harcayan roller analyst, tester ve designer:
