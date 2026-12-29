@@ -1,10 +1,13 @@
 /** The record of a work item as it stands in the body of a GitHub issue. Everything here is pure. */
 import { createHash } from 'node:crypto';
 
-/** What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself. */
-export const EMPTY = { v: 1, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
+/**
+ * What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself.
+ * `v` also stands for the headings and marks of the documents. Whoever changes them raises it, because an older reader would find no criteria in a new document and take it for done.
+ */
+export const EMPTY = { v: 2, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
 
-const TITLES = { request: 'İstek', requirements: 'Gereksinimler', design: 'Tasarım', summary: 'Özet' };
+const TITLES = { request: 'Request', requirements: 'Requirements', design: 'Design', summary: 'Summary' };
 const SECTIONS = Object.keys(TITLES);
 const MARK = /^\s*<!-- (\/?agent-workflow:[^\n]*?) -->\s*$/;
 /** GitHub refuses more than 65,536 characters. */
@@ -20,14 +23,14 @@ export const versionOf = ({ requirements, design }) => (requirements == null || 
 
 /** The text of the issue. */
 export function render(record) {
-  const lines = [`<!-- agent-workflow:state ${JSON.stringify(record.state).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')} -->`, '> Bu kaydı agent-workflow tutar. Aşağıdaki metin elle değişirse onayı düşer.'];
+  const lines = [`<!-- agent-workflow:state ${JSON.stringify(record.state).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')} -->`, '> agent-workflow keeps this record. If the text below is changed by hand, its approval ends.'];
   for (const name of SECTIONS.filter((section) => record[section] != null)) {
     const text = plain(record[name]);
-    if (text.split('\n').some((line) => MARK.test(line))) throw new Error(`${TITLES[name]} metninde kaydın kendi işareti geçiyor (<!-- agent-workflow:... -->). O satırı değiştir.`);
+    if (text.split('\n').some((line) => MARK.test(line))) throw new Error(`${TITLES[name]} contains a mark of the record itself (<!-- agent-workflow:... -->). Change that line.`);
     lines.push('', `# ${TITLES[name]}`, `<!-- agent-workflow:${name} -->`, '', text, '', `<!-- /agent-workflow:${name} -->`);
   }
   const body = `${lines.join('\n')}\n`;
-  if (body.length > LIMIT) throw new Error(`İki belge birlikte GitHub'ın sınırını aşıyor (${body.length} karakter, en çok ${LIMIT}). İşi daha küçük işlere böl.`);
+  if (body.length > LIMIT) throw new Error(`Together the two documents are longer than GitHub allows (${body.length} characters, at most ${LIMIT}). Split the item into smaller ones.`);
   return body;
 }
 

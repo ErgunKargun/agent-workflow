@@ -13,7 +13,7 @@ function fake(t, plan) {
   useStandIns(t, { codex: plan(home) });
   return home;
 }
-const ask = (change = {}) => runCodex({ prompt: 'Görev: "ölç" & bitir', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), deadline: Date.now() + 20_000, ...change });
+const ask = (change = {}) => runCodex({ prompt: 'Task: "measure" & leave', model: 'gpt-6.3-astra', effort: 'max', writes: false, cwd: process.cwd(), deadline: Date.now() + 20_000, ...change });
 
 test('returns the last answer and the used tokens', async (t) => {
   fake(t, () => ({}));
@@ -28,7 +28,7 @@ test('passes the model, the effort and the narrowest sandbox, and never an API k
   mkdirSync(cwd);
   await ask({ cwd });
   const seen = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8'));
-  assert.equal(seen.input, 'Görev: "ölç" & bitir');
+  assert.equal(seen.input, 'Task: "measure" & leave');
   assert.equal(realpathSync.native(seen.cwd), cwd);
   assert.deepEqual(seen.keys, []);
   const value = (name) => seen.args[seen.args.indexOf(name) + 1];
@@ -40,11 +40,11 @@ test('passes the model, the effort and the narrowest sandbox, and never an API k
 
 test('does not start without the subscription, the model or the effort', async (t) => {
   for (const [plan, change, expected] of [
-    [{ login: 'Not logged in' }, {}, /giriş yapılmamış/],
-    [{ login: 'Logged in using an API key - sk-1' }, {}, /ücretli/],
-    [{ models: 'no json' }, {}, /model listesi okunamadı/],
-    [{}, { model: 'gpt-9' }, /gpt-9 modeli yok\. Olanlar: gpt-6\.3-astra$/],
-    [{}, { effort: 'none' }, /none eforu yok\. Olanlar: low, medium, high, xhigh, max/],
+    [{ login: 'Not logged in' }, {}, /not logged in/],
+    [{ login: 'Logged in using an API key - sk-1' }, {}, /costs money/],
+    [{ models: 'no json' }, {}, /list of models of Codex could not be read/],
+    [{}, { model: 'gpt-9' }, /no model gpt-9\. It has: gpt-6\.3-astra$/],
+    [{}, { effort: 'none' }, /no effort none\. It has: low, medium, high, xhigh, max/],
   ]) {
     const home = fake(t, (f) => ({ ...plan, record: join(f, 'record.json') }));
     assert.match((await ask(change)).problem, expected);
@@ -55,7 +55,7 @@ test('does not start without the subscription, the model or the effort', async (
 test('names a missing program', async (t) => {
   const home = fake(t, () => ({}));
   process.env.PATH = join(home, 'empty');
-  assert.match((await codexProblems([]))[0], /kurulu değil/);
+  assert.match((await codexProblems([]))[0], /not installed/);
   assert.equal(find('codex'), null);
 });
 
@@ -65,15 +65,15 @@ test('a result of another model is never accepted', async (t) => {
     { type: 'item.completed', item: { type: 'agent_message', text: 'looks fine' } },
     { type: 'turn.completed', usage: {} },
   ] }));
-  assert.match((await ask()).problem, /gpt-6\.3-astra yerine gpt-6-luna/);
+  assert.match((await ask()).problem, /request for gpt-6\.3-astra on to gpt-6-luna/);
 });
 
 test('a turn that failed or never ended is a problem', async (t) => {
   for (const [plan, expected] of [
     [{ events: [{ type: 'turn.failed', error: { message: 'usage limit reached' } }], exit: 1 }, /usage limit reached/],
-    [{ events: [], exit: 1, stderr: 'warning\nno network' }, /kod 1\): no network/],
-    [{ events: [{ type: 'item.completed', item: { type: 'agent_message', text: 'half' } }] }, /bitirmeden kapandı/],
-    [{ events: [{ type: 'turn.completed', usage: {} }] }, /boş cevap/],
+    [{ events: [], exit: 1, stderr: 'warning\nno network' }, /code 1\): no network/],
+    [{ events: [{ type: 'item.completed', item: { type: 'agent_message', text: 'half' } }] }, /stopped before it was done/],
+    [{ events: [{ type: 'turn.completed', usage: {} }] }, /empty answer/],
   ]) {
     fake(t, () => plan);
     assert.match((await ask()).problem, expected);
@@ -82,7 +82,7 @@ test('a turn that failed or never ended is a problem', async (t) => {
 
 test('when the time is over the program ends with everything it started', async (t) => {
   const home = fake(t, (f) => ({ hang: join(f, 'pid') }));
-  assert.match((await ask({ deadline: Date.now() + 1_500 })).problem, /süresi doldu/);
+  assert.match((await ask({ deadline: Date.now() + 1_500 })).problem, /time .* over/);
   await waitFor(() => !alive(readFileSync(join(home, 'pid'), 'utf8')));
 });
 
@@ -91,7 +91,7 @@ test('looking at Codex first is part of the time of the role', async (t) => {
   const took = async (slow, time) => {
     const home = fake(t, (f) => ({ slow, hang: join(f, 'pid'), record: join(f, 'record.json') }));
     const began = Date.now();
-    assert.match((await ask({ deadline: began + time })).problem, /süresi doldu/);
+    assert.match((await ask({ deadline: began + time })).problem, /time .* over/);
     return [Date.now() - began, existsSync(join(home, 'record.json'))];
   };
   const [first, second] = [await took(20_000, 1_000), await took(2_000, 6_000)];
@@ -101,7 +101,7 @@ test('looking at Codex first is part of the time of the role', async (t) => {
   assert.ok(second[0] < 8_000, `${second[0]} ms`);
   // Without an end nothing starts at all.
   const home = fake(t, (f) => ({ record: join(f, 'record.json') }));
-  assert.match((await ask({ deadline: undefined })).problem, /süresi doldu/);
+  assert.match((await ask({ deadline: undefined })).problem, /time .* over/);
   assert.equal(existsSync(join(home, 'record.json')), false);
 });
 

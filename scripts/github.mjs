@@ -19,7 +19,7 @@ function addressOf(root) {
 
 /** Where a project lives on GitHub, and how long a request for it may take. One without a working copy names its `repository`. */
 export function placeOf({ root, within, repository = addressOf(root) }) {
-  if (!repository) throw new Error('İş kaydı GitHub\'da durur, ama bu projenin origin adresi GitHub\'da değil.');
+  if (!repository) throw new Error('Work items are kept on GitHub, but the origin of this project is not there.');
   return { path: `repos/${repository}`, repository, owner: repository.split('/')[0], options: { within } };
 }
 
@@ -44,13 +44,13 @@ export async function api(method, path, data = {}, { within = 60_000, whole = fa
   const args = ['api', '--method', method, path, ...(method === 'GET' ? query : ['--input', '-']), ...(whole ? ['--include'] : [])];
   for (let pause = 400; ; pause *= 3) {
     const { code, stdout, stderr, missing, timedOut } = await run('gh', args, { input: JSON.stringify(data), timeoutMs: Math.max(1, end - Date.now()) });
-    if (missing) throw new Error('gh kurulu değil: https://cli.github.com');
+    if (missing) throw new Error('gh is not installed: https://cli.github.com');
     if (code === 0) return whole ? withHead(stdout) : json(stdout);
     const status = Number(/\(HTTP (\d{3})\)/.exec(stderr)?.[1]) || undefined;
     const reads = method === 'GET' || path === 'graphql'; // Only questions go to GraphQL from here.
     const passing = !(status < 500);
     if (reads && passing && pause < 10_000 && Date.now() + pause < end) await sleep(pause);
-    else throw Object.assign(new Error(`GitHub isteği başarısız (${method} ${path}): ${timedOut ? 'cevap gelmedi' : stderr.trim().slice(0, 500) || `kod ${code}`}`), { status, passing, timedOut, short: 'GitHub isteği başarısız' });
+    else throw Object.assign(new Error(`Request to GitHub failed (${method} ${path}): ${timedOut ? 'no answer' : stderr.trim().slice(0, 500) || `code ${code}`}`), { status, passing, timedOut, short: 'Request to GitHub failed' });
   }
 }
 
@@ -74,7 +74,7 @@ export async function withClaim(issue, owner, { within = 60_000 } = {}, action) 
     if (status === 201) {
       let unsure = false;
       try {
-        if (login.toLowerCase() !== owner.toLowerCase()) throw new Error(`gh ${login} hesabıyla çalışıyor, ama iş kaydını yalnızca deponun sahibi ${owner} değiştirebilir. Hesabı değiştirmek için: gh auth switch`);
+        if (login.toLowerCase() !== owner.toLowerCase()) throw new Error(`gh works with the account ${login}, but only the owner of the repository, ${owner}, can change the record of an item. To change the account: gh auth switch`);
         return await action(() => Math.max(1, start + Math.min(USED, within) - Date.now()));
       } catch (error) {
         unsure = error.timedOut;
@@ -84,7 +84,7 @@ export async function withClaim(issue, owner, { within = 60_000 } = {}, action) 
       }
     }
     if (date - Date.parse(since) > LEFT) await give(id);
-    else if (Date.now() + 500 > end) throw Object.assign(new Error(`#${issue.split('/').at(-1)} kaydını şu anda başka bir kopya değiştiriyor. Bir dakika sonra yeniden dene`), { passing: true });
+    else if (Date.now() + 500 > end) throw Object.assign(new Error(`Another copy is changing the record of #${issue.split('/').at(-1)} at the moment. Try again in a minute`), { passing: true });
   }
 }
 
@@ -109,7 +109,7 @@ export async function openIssue(project, label, { title, body }) {
   if (!await unlessMissing(api('GET', `${path}/labels/${label.name}`, {}, options))) await api('POST', `${path}/labels`, label, options);
   const issue = await api('POST', `${path}/issues`, { title, body, labels: [label.name] }, options);
   // GitHub leaves a label out without a word when the user may not set it. Without it nobody finds the issue again.
-  if (!issue.labels.some(({ name }) => name === label.name)) throw new Error(`Kayıt açıldı ama "${label.name}" etiketi konamadı. Etiketi elle ekle: ${issue.html_url}`);
+  if (!issue.labels.some(({ name }) => name === label.name)) throw new Error(`The record was opened, but not its label "${label.name}". Add it by hand: ${issue.html_url}`);
   return issue;
 }
 

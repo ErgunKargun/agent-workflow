@@ -18,13 +18,13 @@ const environmentOf = (env) => (env.CLAUDE_CODE_REMOTE === 'true' ? 'cloud' : 'l
 function readSettings({ root }, { online, old }) {
   const onDisk = existsSync(join(root, SETTINGS));
   const main = defaultBranch(root, { online, known: old?.branch ?? undefined }) ?? (old?.branch ? { branch: old.branch, commit: null } : null);
-  if (!main) return onDisk ? { source: 'çalışma kopyası', project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) } : {};
+  if (!main) return onDisk ? { source: 'the working copy', project: parseSettings(readFileSync(join(root, SETTINGS), 'utf8')) } : {};
   const text = main.commit ? fileAt(root, main.commit, SETTINGS) : null;
   const name = `origin/${main.branch ?? '?'}`;
   if (typeof text === 'string') return { branch: main.branch, commit: main.commit, source: `${name} (${main.commit.slice(0, 7)})`, project: parseSettings(text) };
   if (text === null ? !onDisk && !old?.source : !onDisk) return {};
-  if (text === undefined) return { notice: `Bu depodaki ${SETTINGS} henüz ${name} dalında değil. Ajan sistemi, onu ekleyen PR birleşince açılır.` };
-  return { branch: main.branch, source: name, project: null, problem: 'GitHub\'daki varsayılan dal okunamadı, bu yüzden geçerli ayar bilinmiyor. `git fetch origin` çalışıyor mu?' };
+  if (text === undefined) return { notice: `${SETTINGS} in this repository is not on ${name} yet. The agent system starts when the pull request that adds it is merged.` };
+  return { branch: main.branch, source: name, project: null, problem: 'The default branch on GitHub could not be read, so the settings in force are unknown. Does `git fetch origin` work?' };
 }
 
 const sessionFile = ({ common }, id) => join(common, 'agentic', 'sessions', `${id.replace(/[^\w-]/g, '_')}.json`);

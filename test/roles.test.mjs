@@ -16,7 +16,7 @@ test('a role on another model is stopped, and the main session hears of it once'
   assert.match(answer.stopReason, /claude-opus-5-6.*claude-opus-4-8/);
   assert.equal(answer.hookSpecificOutput.permissionDecision, 'deny');
   assert.ok(runs()[0].endedAt);
-  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_response: { status: 'completed', agentId: 'id-analyst' } })), /analyst rolünün sonucu.*claude-opus-4-8/);
+  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_response: { status: 'completed', agentId: 'id-analyst' } })), /analyst role should run with.*claude-opus-4-8|result of the analyst role.*claude-opus-4-8/);
   assert.equal(hook('UserPromptSubmit', { prompt: 'x' }), null);
 });
 
@@ -25,7 +25,7 @@ test('a role that never used a tool is checked at its end', (t) => {
   hook('SessionStart', { source: 'startup' });
   hook('SubagentStart', role('analyst'));
   assert.equal(hook('SubagentStop', role('analyst', { effort: { level: 'low' } })), null);
-  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /max eforuyla.*low/);
+  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /effort max.*low/);
 });
 
 test('a role that ends with an API error no longer counts as working', (t) => {
@@ -46,16 +46,16 @@ test('a role starts only on the approved text and the branch of the work item', 
   assert.equal(start('designer'), undefined);
   assert.match(start('coder').permissionDecisionReason, /aw start 12/);
   github.change({ issues: [item(12, { ...texts, approved: ['requirements', 'design'], record: { branch: 'feature/x' } })] });
-  assert.match(start('coder').permissionDecisionReason, /feature\/x dalında/);
+  assert.match(start('coder').permissionDecisionReason, /on branch feature\/x/);
   work.git('switch', '-q', '-c', 'feature/x');
   assert.equal(start('coder'), undefined);
-  work.put('.agentic/work/12/design.md', `${texts.design}\nbir satır daha`);
-  assert.match(start('coder').permissionDecisionReason, /design\.md onaylanan metin değil/);
+  work.put('.agentic/work/12/design.md', `${texts.design}\nanother line`);
+  assert.match(start('coder').permissionDecisionReason, /design\.md in this copy is not the approved text/);
   assert.equal(start('designer'), undefined);
   work.put('.agentic/work/12/design.md', texts.design.replaceAll('\n', '\r\n'));
   assert.equal(start('coder'), undefined);
   github.change({ refuse: [{ on: 'GET', status: 403 }] });
-  assert.match(start('coder').permissionDecisionReason, /okunamıyor.*HTTP 403/);
+  assert.match(start('coder').permissionDecisionReason, /cannot be read.*HTTP 403/);
   // Whoever reads for the main session needs no work item.
   assert.equal(start('Explore'), undefined);
   session({ work: undefined });
@@ -70,10 +70,10 @@ test('a role does not begin on another branch than the one it was checked on', (
   // Another session of this working copy is faster.
   work.git('switch', '-q', '-c', 'feature/y');
   hook('SubagentStart', role('coder'));
-  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /başka bir dala geçildi.*yeniden başlatılmalı/);
+  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /another branch was checked out.*(has to be started again|Start )/);
   assert.ok(runs()[0].endedAt);
   // The same when Claude Code said nothing about the start.
-  assert.match(hook('PreToolUse', { ...role('coder', { agent_id: 'b' }), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /başka bir dala geçildi/);
+  assert.match(hook('PreToolUse', { ...role('coder', { agent_id: 'b' }), tool_name: 'Read', tool_input: { file_path: '/x' } }).stopReason, /another branch was checked out/);
   work.git('switch', '-q', 'feature/x');
   hook('SubagentStart', role('coder', { agent_id: 'c' }));
   assert.equal(uses('coder', 'Read', { file_path: '/x' }, { agent_id: 'c' }), undefined);
@@ -84,7 +84,7 @@ test('a role does not begin on another branch than the one it was checked on', (
   assert.equal(uses('coder', 'Read', { file_path: '/x' }, { agent_id: 'c' }), undefined);
   // What was refused leaves nothing behind for a role that was started before.
   work.git('switch', '-q', 'feature/y');
-  assert.match(start('coder').permissionDecisionReason, /bu kopyada feature\/y açık/);
+  assert.match(start('coder').permissionDecisionReason, /but feature\/y is checked out in this copy/);
   assert.equal(session().branch, 'master');
 });
 
@@ -135,17 +135,17 @@ test('a role that goes on after its end is checked like one that starts', (t) =>
   hook('SubagentStop', role('coder'));
   // Its context belongs to the item it was started for.
   session({ work: 13 });
-  assert.match(reads().stopReason, /başka bir iş üzerinde/);
+  assert.match(reads().stopReason, /works on something else/);
   session({ work: 12 });
   assert.ok(runs()[0].endedAt);
 
   prepare({ approved: ['requirements'], branch: null });
-  assert.match(reads().stopReason, /tasarım onayı yok/);
+  assert.match(reads().stopReason, /approval of the design/);
   assert.ok(runs()[0].endedAt);
   // One that went wrong starts afresh, so that its failure counts.
   hook('SubagentStart', role('security'));
   hook('StopFailure', { ...role('security'), error: 'overloaded' });
-  assert.match(uses('security', 'Read', { file_path: '/x' }).permissionDecisionReason, /yeniden başlatılmalı/);
+  assert.match(uses('security', 'Read', { file_path: '/x' }).permissionDecisionReason, /has to be started again/);
   assert.ok(github.read().issues.length);
 });
 
@@ -158,7 +158,7 @@ test('a role that only runs on request does not go on after its end', (t) => {
   const { endedAt } = runs()[0];
   session({ overrides: { agents: { coder: { mode: 'manual' } } } });
   // A message to it asks nobody. Its next start does.
-  assert.match(uses('coder', 'Write', { file_path: 'src/a.js' }).permissionDecisionReason, /yalnızca kullanıcı isteyince.*yeniden başlat/);
+  assert.match(uses('coder', 'Write', { file_path: 'src/a.js' }).permissionDecisionReason, /only when the user asks for it.*start the role again/);
   assert.equal(runs()[0].endedAt, endedAt);
   assert.equal(start('coder').permissionDecision, 'ask');
   hook('SubagentStart', role('coder', { agent_id: 'b' }));
@@ -190,7 +190,7 @@ test('a check that takes too long says no instead of being cut off', (t) => {
   hook('SubagentStop', role('coder'));
   github.change({ slow: 60_000 });
   const started = Date.now();
-  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Write', tool_input: { file_path: 'src/a.js' } }, { seconds: 3 }).hookSpecificOutput.permissionDecisionReason, /zamanında bitmedi/);
+  assert.match(hook('PreToolUse', { ...role('coder'), tool_name: 'Write', tool_input: { file_path: 'src/a.js' } }, { seconds: 3 }).hookSpecificOutput.permissionDecisionReason, /did not finish in time/);
   assert.ok(Date.now() - started < 15_000); // The request alone would take twenty seconds.
   assert.ok(runs()[0].endedAt);
   github.change({ slow: 0 });
@@ -248,9 +248,9 @@ test('files a role changed without permission send it back twice, then its resul
   for (let round = 1; round <= 2; round++) {
     const answer = hook('SubagentStop', role('security'));
     assert.equal(answer.decision, 'block');
-    assert.match(answer.reason, /src\/a\.js \(değişti\)/);
+    assert.match(answer.reason, /src\/a\.js \(changed\)/);
     // It may be the user who is editing, so the role must not undo what is not its own.
-    assert.match(answer.reason, /Sen yapmadıysan dokunma/);
+    assert.match(answer.reason, /If not, leave it/);
   }
   assert.equal(hook('SubagentStop', role('security')), null);
   assert.ok(runs()[0].endedAt);
@@ -267,9 +267,9 @@ test('neither Git\'s ignore rules nor another working copy hide what a role chan
   hook('SessionStart', { source: 'startup' });
   command('PreToolUse');
   work.put('.env', 'KEY=1\n');
-  assert.match(contextOf(command('PostToolUse', { tool_response: { backgroundTaskId: 'b1' } })), /: \.env \(yeni\)\./);
+  assert.match(contextOf(command('PostToolUse', { tool_response: { backgroundTaskId: 'b1' } })), /: \.env \(new\)\./);
   work.put('.env', 'KEY=2\n');
-  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /: \.env \(değişti\)\./);
+  assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), /: \.env \(changed\)\./);
   hook('Stop', { background_tasks: [] });
   work.git('worktree', 'add', '-q', '-b', 'other', other);
   /** What a role hears at its end after it did this. */
@@ -277,17 +277,17 @@ test('neither Git\'s ignore rules nor another working copy hide what a role chan
   const settings = (value) => work.put('.claude/settings.local.json', JSON.stringify(value));
   const allowed = { permissions: { allow: ['Bash(npm test:*)'] } };
 
-  assert.match(ends('security', () => settings({ disableAllHooks: true })), /: \.claude\/settings\.local\.json \(yeni\)\./);
+  assert.match(ends('security', () => settings({ disableAllHooks: true })), /: \.claude\/settings\.local\.json \(new\)\./);
   settings(allowed);
   assert.equal(hook('SubagentStop', role('security')), null);
   // What programs leave behind and what the user allowed while the role worked is none of its business.
   assert.equal(ends('tester', () => { work.put('node_modules/p/i.js', 'x'); settings({ permissions: { allow: [...allowed.permissions.allow, 'Bash(ls:*)'] } }); }), '');
 
-  assert.match(ends('analyst', () => work.put('copies/other/src/a.js', 'two\n')), /: copies\/other\/src\/a\.js \(değişti\)\./);
+  assert.match(ends('analyst', () => work.put('copies/other/src/a.js', 'two\n')), /: copies\/other\/src\/a\.js \(changed\)\./);
   work.put('copies/other/src/a.js', 'one\n');
   assert.equal(hook('SubagentStop', role('analyst')), null);
   work.put('copies/other/.env', 'KEY=3\n');
-  assert.match(ends('security', () => rmSync(other, { recursive: true }), 'gone'), /: copies\/other\/\.env \(silindi\)\./);
+  assert.match(ends('security', () => rmSync(other, { recursive: true }), 'gone'), /: copies\/other\/\.env \(deleted\)\./);
   work.git('worktree', 'prune');
   work.git('worktree', 'add', '-q', other, 'other');
   // There a role of another session may be at work.
@@ -299,7 +299,7 @@ test('neither Git\'s ignore rules nor another working copy hide what a role chan
   // One that cannot be read proves nothing.
   writeFileSync(join(work.root, '.git', 'worktrees', 'other', 'index'), 'broken');
   hook('SubagentStop', role('security', { agent_id: 'late' }));
-  assert.match(runs().find((run) => run.id === 'late').problem, /okunamadı/);
+  assert.match(runs().find((run) => run.id === 'late').problem, /could not be read/);
 });
 
 test('the report waits until the files are in order again', (t) => {
@@ -344,15 +344,15 @@ test('files that a command of the main session changed are told to it, however t
 
   work.put('src/user.js', 'work of the user\n');
   assert.equal(runs('node look.js', nothing), '');
-  assert.match(runs('node build.js', () => work.put('src/a.js', 'two\n')), /`node build\.js` komutundan sonra: .*src\/a\.js \(değişti\)\. Değişikliği kullanıcı yapmış olabilir/);
+  assert.match(runs('node build.js', () => work.put('src/a.js', 'two\n')), /After the command `node build\.js`: .*src\/a\.js \(changed\)\. The user may have made the change/);
   // Each change is told once, and what was there before a command is not its work.
   assert.equal(runs('node look.js', nothing), '');
   assert.equal(next(), '');
-  assert.match(runs('npm run format', () => work.put('src/b.js', 'x\n'), { event: 'PostToolUseFailure' }), /src\/b\.js \(yeni\)/);
+  assert.match(runs('npm run format', () => work.put('src/b.js', 'x\n'), { event: 'PostToolUseFailure' }), /src\/b\.js \(new\)/);
   assert.equal(runs('node notes.js', () => work.put('.agentic/work/1-a/notes.md', 'x\n')), '');
   // The work of others can also get lost.
-  assert.match(runs('git restore .', () => work.git('restore', 'src/a.js')), /src\/a\.js \(değişti\)/);
-  assert.match(runs('git clean -fd src', () => rmSync(join(work.root, 'src', 'user.js'))), /src\/user\.js \(silindi\)/);
+  assert.match(runs('git restore .', () => work.git('restore', 'src/a.js')), /src\/a\.js \(changed\)/);
+  assert.match(runs('git clean -fd src', () => rmSync(join(work.root, 'src', 'user.js'))), /src\/user\.js \(deleted\)/);
   rmSync(join(work.root, 'src', 'b.js'));
   rmSync(join(work.root, '.agentic', 'work'), { recursive: true });
 
@@ -381,7 +381,7 @@ test('files that a command of the main session changed are told to it, however t
   assert.match(runs('node look.js', () => work.put('src/e.js', 'x\n'), { who }), /src\/e\.js/);
   const done = { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'h1' } };
   assert.equal(hook('PostToolUse', done, { session: 's2' }), null);
-  assert.match(contextOf(hook('PostToolUse', done)), /`node look\.js` komutundan sonra: .*src\/e\.js/);
+  assert.match(contextOf(hook('PostToolUse', done)), /After the command `node look\.js`: .*src\/e\.js/);
   assert.equal(next(), '');
 });
 
@@ -395,7 +395,7 @@ test('a command that goes on in the background is watched until it has ended', (
   const ends = (...tasks) => contextOf(hook('Stop', { background_tasks: tasks }));
   let count = 0;
   const writes = () => work.put('src/a.js', `${count++}\n`);
-  const told = (text) => assert.match(text, /komutundan sonra: .*src\/a\.js \(değişti\)/);
+  const told = (text) => assert.match(text, /After the command .*src\/a\.js \(changed\)/);
   const starts = (tool_name, input, response, who = {}, act = () => {}) => {
     const call = { ...MAIN, ...who, tool_name, tool_use_id: `t${count++}`, tool_input: { command: 'node slow.js', ...input } };
     assert.equal(hook('PreToolUse', call), null);
@@ -510,8 +510,8 @@ test('a role does not end while a command it started goes on', (t) => {
     assert.equal(end().decision, 'block', who);
     assert.equal(end().decision, 'block', who);
     assert.equal(end(), null, who);
-    assert.match(latest(who).problem, /arka plan/, who);
-    assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), new RegExp(`${who} rolünün sonucu bu hâliyle kullanılamaz`));
+    assert.match(latest(who).problem, /background/, who);
+    assert.match(contextOf(hook('UserPromptSubmit', { prompt: 'x' })), new RegExp(`The result of the ${who} role cannot be used as it is`));
   }
 });
 

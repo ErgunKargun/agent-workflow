@@ -11,7 +11,7 @@ import { readJUnit } from '../scripts/junit.mjs';
 export function readReports(folder) {
   const found = existsSync(folder) ? readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.xml')).sort() : [];
   const files = [];
-  const problems = found.length ? [] : [{ file: null, text: 'Test raporu yok. Testleri çalıştıran iş, JUnit raporunu "junit" adıyla yüklemeli.' }];
+  const problems = found.length ? [] : [{ file: null, text: 'There is no test report. The job that runs the tests has to upload its JUnit report under the name "junit".' }];
   const tests = found.flatMap((name) => {
     const file = name.replaceAll('\\', '/');
     try {
@@ -19,7 +19,7 @@ export function readReports(folder) {
       files.push(file);
       return read;
     } catch (error) {
-      problems.push({ file, text: `${file} okunamadı: ${error.message}` });
+      problems.push({ file, text: `${file} could not be read: ${error.message}` });
       return [];
     }
   });

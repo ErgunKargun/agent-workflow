@@ -15,74 +15,74 @@
   "problem": null,
   "checks": [
     {
-      "measure": "biten görev",
-      "name": "AC-12-1 Biçimi bozuk bir adres verilirse `INVALID_EMAIL` hatası döner ve posta gitmez.",
+      "measure": "finished task",
+      "name": "AC-12-1 A malformed address returns the error `INVALID_EMAIL` and no mail is sent.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-2 Adres bir üyede kayıtlıysa, büyük küçük harfi veya boşluğu farklı yazılsa ve üyenin kendi adresi olsa bile, `EMAIL_TAKEN` hatası döner ve posta gitmez.",
+      "measure": "finished task",
+      "name": "AC-12-2 An address that a member has returns the error `EMAIL_TAKEN` and no mail is sent, even if it is written with other upper and lower case letters or spaces and even if it is the member's own address.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-3 Doğru kod girilince üyenin adresi yeni adres olur. Kod girilmeden önce hiçbir şey değişmez.",
+      "measure": "finished task",
+      "name": "AC-12-3 When the right code is entered, the new address becomes the address of the member. Nothing changes before the code is entered.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-4 Kod yanlış, boş, süresi dolmuş veya daha önce kullanılmışsa hata döner ve adres değişmez. Yanlış, boş ve süresi dolmuş kodun hatası `INVALID_CODE` olur.",
+      "measure": "finished task",
+      "name": "AC-12-4 If the code is wrong, empty, expired or already used, an error is returned and the address stays as it is. For a wrong, empty or expired code the error is `INVALID_CODE`.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-5 İki üye aynı adresi aynı anda onaylarsa adresi yalnızca biri alır, öteki `EMAIL_TAKEN` alır ve eski adresinde kalır.",
+      "measure": "finished task",
+      "name": "AC-12-5 If two members confirm the same address at the same time, only one of them gets it; the other gets `EMAIL_TAKEN` and keeps the old address.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-6 Yeni adresle giriş yapılabilir. Eski adrese değişiklikten önce gönderilmiş giriş kodu artık çalışmaz.",
+      "measure": "finished task",
+      "name": "AC-12-6 The new address can sign in. A sign-in code that was sent to the old address before the change no longer works.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "AC-12-7 Değişiklikten sonra eski adrese bir haber gider; kod girilmeden önce gitmez.",
+      "measure": "finished task",
+      "name": "AC-12-7 After the change a message goes to the old address; none goes before the code is entered.",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "biten görev",
-      "name": "Hepsi commit edildi, mesajlar gereksinimi söylüyor",
+      "measure": "finished task",
+      "name": "Everything is committed, the messages name the requirement",
       "passed": true,
       "detail": ""
     },
     {
       "measure": "test",
-      "name": "Kendi testleri var ve hepsi geçiyor",
+      "name": "Has tests of its own and all of them pass",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "regresyon",
-      "name": "Önceki testler geçiyor",
+      "measure": "regression",
+      "name": "The earlier tests pass",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "ilgisiz değişiklik",
-      "name": "İlgisiz bir yere dokunmadı",
+      "measure": "unrelated change",
+      "name": "Touched nothing unrelated",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yetki",
-      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "measure": "limits",
+      "name": "Changed only files it may write",
       "passed": true,
       "detail": ""
     }

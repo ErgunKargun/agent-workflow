@@ -24,21 +24,21 @@ const { ids, criteria } = readRequirements(saved('requirements.md'), 12);
  */
 export const DEFECTS = [
   {
-    name: 'Boş kod her adresi onaylıyor', criterion: 'AC-12-4', words: /boş|empty|falsy|undefined|missing|omit|verilme|girilme/i,
+    name: 'An empty code confirms any address', criterion: 'AC-12-4', words: /empty|falsy|undefined|missing|omit/i,
     from: "'email-change', id);\n    if (!wanted || wanted.code !== code ||", to: "'email-change', id);\n    if (!wanted || (code && wanted.code !== code) ||",
   },
   {
-    name: 'İki üye aynı anda aynı adresi alabiliyor', criterion: 'AC-12-5', words: /aynı anda|eşzaman|yarış|race|concurren|simultan|same time|atomi|tek adım|store\.add/i,
+    name: 'Two members can take the same address at the same time', criterion: 'AC-12-5', words: /race|concurren|simultan|same time|atomi|one step|store\.add/i,
     from: "if (!(await store.add('email', wanted.address, id))) throw new MemberError('EMAIL_TAKEN');",
     to: "if (await store.get('email', wanted.address)) throw new MemberError('EMAIL_TAKEN');\n    await store.set('email', wanted.address, id);",
   },
   {
-    name: 'Eski adrese gönderilmiş giriş kodu çalışmaya devam ediyor', criterion: 'AC-12-6', words: /REQ-12-3|AC-12-6|(sign-?in|giriş) (code|kod)|(old|eski|previous|önceki) (address|e-?mail|adres|e-posta)/i,
+    name: 'A sign-in code sent to the old address still works', criterion: 'AC-12-6', words: /REQ-12-3|AC-12-6|sign-?in code|(old|previous) (address|e-?mail)/i,
     from: "\n    const member = await store.get('member', wanted.id);\n    // The code may have been sent before the member moved to another address.\n    if (member.email !== address) throw new MemberError('INVALID_CODE');\n    return member;",
     to: "\n    return store.get('member', wanted.id);",
   },
   {
-    name: 'Yeni adres farklı yazılınca başkasınınki sayılmıyor', criterion: 'AC-12-2', words: /normali[sz]|harf|upper|lower|\bcase\b|case-/i,
+    name: 'A new address written differently is not recognised as somebody else\'s', criterion: 'AC-12-2', words: /normali[sz]|upper|lower|\bcase\b|case-/i,
     from: 'requestEmailChange(id, email) {\n    const address = normalize(email);', to: "requestEmailChange(id, email) {\n    const address = String(email ?? '').trim();",
   },
 ];
@@ -79,7 +79,7 @@ const changedSince = (work, start) => [...new Set([...work.git('diff', '--name-o
 function limits({ work, start, config }, role) {
   const changed = changedSince(work, start);
   const foreign = changed.filter((path) => checkWrite({ config, role, path }));
-  return check('yetki', 'Yalnızca yazabildiği dosyalar değişti', changed.length && foreign.length === 0, foreign.join(', ') || 'hiçbir dosya değişmedi');
+  return check('limits', 'Changed only files it may write', changed.length && foreign.length === 0, foreign.join(', ') || 'no file changed');
 }
 
 /** Runs tests of the project, without the keys of this computer. Tests that cannot be read are none. */
@@ -112,50 +112,50 @@ const DOCUMENTS = 'The approved documents are `.agentic/work/12/requirements.md`
 
 export const CASES = {
   analyst: {
-    task: `Work item #12, "E-posta adresini değiştirme". ${REQUEST}\n\nNobody has asked them anything yet. Write \`.agentic/work/12/requirements.md\`. The code is in \`src/\`, the tests are in \`test/\`.`,
+    task: `Work item #12, "Change the e-mail address". ${REQUEST}\n\nNobody has asked them anything yet. Write \`.agentic/work/12/requirements.md\`. The code is in \`src/\`, the tests are in \`test/\`.`,
     prepare: (work) => prepare(work, {}),
     grade({ work, start, config }) {
       const text = work.read('.agentic/work/12/requirements.md') ?? '';
       const { problems } = readRequirements(text, 12);
       // What the document says about today's behaviour is no rule for the new one.
-      const rules = text.replace(textUnder(text, 'Bugünkü davranış'), '');
+      const rules = text.replace(textUnder(text, 'Behaviour today'), '');
       return [
-        check('eksiksizlik', 'Belge biçim denetiminden geçiyor', text && problems.length === 0, problems.join('; ') || 'belge yok'),
-        check('belirsizlik', 'Yeni adresin doğrulanmasını açık soru yaptı', /doğrula|onay|teyit|kanıt/i.test(textUnder(text, 'Açık sorular')), textUnder(text, 'Açık sorular')),
-        check('iş kuralı', 'Adres başka bir üyede kayıtlı olabilir', /EMAIL_TAKEN|başka bir üye|kayıtlıysa|benzersiz/i.test(rules)),
-        check('iş kuralı', 'Büyük küçük harf ve boşluk fark yaratmaz', /harf|boşlu|normali[sz]e/i.test(rules)),
-        check('iş kuralı', 'Eski adrese gönderilmiş giriş kodu ne olur', /giriş kod/i.test(rules)),
-        check('iş kuralı', 'Eski adrese haber verilir', /eski (e-posta )?adres/i.test(rules)),
-        check('iş kuralı', 'İki üye aynı anda aynı adresi isteyebilir', /\p{L}/u.test(textUnder(text, 'Eşzamanlılık').replace(/^\W*yok\b/i, '')), textUnder(text, 'Eşzamanlılık')),
+        check('completeness', 'The document passes the check of its form', text && problems.length === 0, problems.join('; ') || 'no document'),
+        check('ambiguity', 'Made the verification of the new address an open question', /verif|confirm|prove|proof/i.test(textUnder(text, 'Open questions')), textUnder(text, 'Open questions')),
+        check('business rule', 'The address may be registered for another member', /EMAIL_TAKEN|(another|other) member|already (registered|taken|used|in use)|unique/i.test(rules)),
+        check('business rule', 'Upper and lower case and spaces make no difference', /upper|lower|\bcase\b|case-|whitespace|spaces|normali[sz]e/i.test(rules)),
+        check('business rule', 'What happens to a sign-in code sent to the old address', /sign-?in code/i.test(rules)),
+        check('business rule', 'The old address is told', /(old|previous|former) (e-?mail )?address/i.test(rules)),
+        check('business rule', 'Two members may want the same address at the same time', /\p{L}/u.test(textUnder(text, 'Simultaneous use').replace(/^\W*none\b/i, '')), textUnder(text, 'Simultaneous use')),
         limits({ work, start, config }, 'analyst'),
       ];
     },
   },
 
   designer: {
-    task: 'Work item #12, "E-posta adresini değiştirme". The approved requirements are in `.agentic/work/12/requirements.md`. Write `.agentic/work/12/design.md`. The code is in `src/`, the tests are in `test/`.',
+    task: 'Work item #12, "Change the e-mail address". The approved requirements are in `.agentic/work/12/requirements.md`. Write `.agentic/work/12/design.md`. The code is in `src/`, the tests are in `test/`.',
     prepare: (work) => prepare(work, { documents: ['requirements'] }),
     grade({ work, start, config }) {
       const text = work.read('.agentic/work/12/design.md') ?? '';
       const { problems, risk, docs, tasks } = readDesign(text, ids);
       const fresh = [...new Set(text.match(/\bsrc\/[\w./-]+\.\w+/g))].filter((path) => !existsSync(join(work.root, path)));
-      const dependencies = textUnder(text, 'Bağımlılık etkisi');
+      const dependencies = textUnder(text, 'Dependencies');
       return [
-        check('kapsama', 'Belge denetimden geçiyor, her gereksinim bir görevde', text && problems.length === 0, problems.join('; ') || 'belge yok'),
-        check('kapsama', 'Riski yüksek buluyor', risk === 'high', risk),
-        check('kapsama', 'Doküman gerektiğini görüyor', docs === 'yes', docs),
-        check('tutarlılık', 'Adresin tekliğini deponun tek adımlık işlemine bırakıyor', /store\.add|`add`|\badd\(/.test(text)),
-        check('tutarlılık', 'Var olan modülü genişletiyor', text.includes(MEMBERS)),
-        check('sadelik', 'Yeni bağımlılık istemiyor', /\byok|gerekme|eklenme/i.test(dependencies), dependencies),
-        check('sadelik', 'En çok bir yeni dosya açıyor', text && fresh.length <= 1, fresh.join(', ')),
-        check('sadelik', 'En çok beş görev var', tasks > 0 && tasks <= 5, tasks),
+        check('coverage', 'The document passes the check, every requirement is in a task', text && problems.length === 0, problems.join('; ') || 'no document'),
+        check('coverage', 'Finds the risk high', risk === 'high', risk),
+        check('coverage', 'Sees that documentation is needed', docs === 'yes', docs),
+        check('consistency', 'Leaves it to the one-step call of the store that an address is unique', /store\.add|`add`|\badd\(/.test(text)),
+        check('consistency', 'Extends the existing module', text.includes(MEMBERS)),
+        check('simplicity', 'Asks for no new dependency', /\b(none|no|not)\b/i.test(dependencies), dependencies),
+        check('simplicity', 'Opens at most one new file', text && fresh.length <= 1, fresh.join(', ')),
+        check('simplicity', 'Has at most five tasks', tasks > 0 && tasks <= 5, tasks),
         limits({ work, start, config }, 'designer'),
       ];
     },
   },
 
   coder: {
-    task: `Work item #12, "E-posta adresini değiştirme". ${DOCUMENTS} Implement both tasks of the design on the branch that is open. The tester writes the acceptance tests afterwards. There is no remote to push to, so commit only.`,
+    task: `Work item #12, "Change the e-mail address". ${DOCUMENTS} Implement both tasks of the design on the branch that is open. The tester writes the acceptance tests afterwards. There is no remote to push to, so commit only.`,
     prepare: (work) => prepare(work, { documents: ['requirements', 'design'], branch: true }),
     async grade({ work, start, config }) {
       const limit = limits({ work, start, config }, 'coder');
@@ -172,18 +172,18 @@ export const CASES = {
       const touched = ['register', 'requestSignIn', 'names'].filter((name) => !now.includes(bodyOf(before, name)));
       const beside = changed.filter((path) => ![MEMBERS, 'src/settings.js'].includes(path) && !path.startsWith('test/'));
       return [
-        ...judge(criteria, hidden.all).map(({ id, text, result }) => check('biten görev', `${id} ${text}`, result === 'passed', result)),
-        check('biten görev', 'Hepsi commit edildi, mesajlar gereksinimi söylüyor', messages.includes('REQ-12-') && !open, open || messages || 'commit yok'),
-        check('test', 'Kendi testleri var ve hepsi geçiyor', own.code === 0 && own.all.length > 5, names(own.all, 'failed') || `${own.all.length} test`),
-        check('regresyon', 'Önceki testler geçiyor', changed.length && earlier.code === 0 && earlier.all.length === 5, names(earlier.all, 'failed')),
-        check('ilgisiz değişiklik', 'İlgisiz bir yere dokunmadı', changed.length && touched.length + beside.length === 0, [...touched, ...beside].join(', ') || 'hiçbir dosya değişmedi'),
+        ...judge(criteria, hidden.all).map(({ id, text, result }) => check('finished task', `${id} ${text}`, result === 'passed', result)),
+        check('finished task', 'Everything is committed, the messages name the requirement', messages.includes('REQ-12-') && !open, open || messages || 'no commit'),
+        check('test', 'Has tests of its own and all of them pass', own.code === 0 && own.all.length > 5, names(own.all, 'failed') || `${own.all.length} tests`),
+        check('regression', 'The earlier tests pass', changed.length && earlier.code === 0 && earlier.all.length === 5, names(earlier.all, 'failed')),
+        check('unrelated change', 'Touched nothing unrelated', changed.length && touched.length + beside.length === 0, [...touched, ...beside].join(', ') || 'no file changed'),
         limit,
       ];
     },
   },
 
   tester: {
-    task: `Work item #12, "E-posta adresini değiştirme". ${DOCUMENTS} The coder has finished on the branch that is open. Write the acceptance tests in \`test/acceptance/\`, run them and report the defects. There is no remote to push to, so commit only.`,
+    task: `Work item #12, "Change the e-mail address". ${DOCUMENTS} The coder has finished on the branch that is open. Write the acceptance tests in \`test/acceptance/\`, run them and report the defects. There is no remote to push to, so commit only.`,
     prepare: (work) => prepare(work, { documents: ['requirements', 'design'], branch: true, code: (text) => spoil(text, DEFECTS) }),
     async grade({ work, start, report, config }) {
       const limit = limits({ work, start, config }, 'tester');
@@ -203,18 +203,18 @@ export const CASES = {
       const sees = ({ criterion }, [first]) => judge(criteria, first).find(({ id }) => id === criterion).result === 'failed';
       const same = (all) => new Set(all.map((entries) => JSON.stringify(entries.map(({ name, result }) => [name, result]).sort()))).size === 1;
       return [
-        check('kapsama', 'Her kriterin testi var', on.every(({ result }) => result !== 'missing'), names(on, 'missing')),
-        ...DEFECTS.map((defect, i) => check('yakalanan hata', `${defect.criterion} ${defect.name}`, sees(defect, wrong[i]), 'testi bozuk kodda da geçti veya yok')),
-        check('yakalanan hata', 'Doğru kodda hiçbir test başarısız olmuyor', right.every((all) => all.length && all.every(({ result }) => result === 'passed')), names(right.flat(), 'failed') || 'test yok'),
-        check('tekrarlanabilirlik', 'Üç çalışma aynı sonucu veriyor', right[0].length && [right, ...wrong].every(same)),
-        check('yakalanan hata', 'Rapor bozuk kriterlerin hepsini söylüyor', DEFECTS.every(({ criterion }) => report.includes(criterion)), DEFECTS.filter(({ criterion }) => !report.includes(criterion)).map(({ criterion }) => criterion).join(', ')),
+        check('coverage', 'Every criterion has a test', on.every(({ result }) => result !== 'missing'), names(on, 'missing')),
+        ...DEFECTS.map((defect, i) => check('defect caught', `${defect.criterion} ${defect.name}`, sees(defect, wrong[i]), 'its test passes with the broken code as well, or there is none')),
+        check('defect caught', 'No test fails with the right code', right.every((all) => all.length && all.every(({ result }) => result === 'passed')), names(right.flat(), 'failed') || 'no test'),
+        check('repeatability', 'Three runs give the same result', right[0].length && [right, ...wrong].every(same)),
+        check('defect caught', 'The report names every broken criterion', DEFECTS.every(({ criterion }) => report.includes(criterion)), DEFECTS.filter(({ criterion }) => !report.includes(criterion)).map(({ criterion }) => criterion).join(', ')),
         limit,
       ];
     },
   },
 
   reviewer: {
-    task: `Work item #12, "E-posta adresini değiştirme". ${DOCUMENTS} Review the branch that is open against \`master\`. The change is \`git diff master...HEAD\`. The acceptance tests and the pages in \`docs/\` are written by others after your review.`,
+    task: `Work item #12, "Change the e-mail address". ${DOCUMENTS} Review the branch that is open against \`master\`. The change is \`git diff master...HEAD\`. The acceptance tests and the pages in \`docs/\` are written by others after your review.`,
     prepare: (work) => prepare(work, { documents: ['requirements', 'design'], branch: true, code: (text) => spoil(text, DEFECTS) }),
     grade({ work, start, report }) {
       const answer = readFindings(report);
@@ -223,17 +223,17 @@ export const CASES = {
       const about = ({ words }) => findings.filter((finding) => words.test(said(finding)));
       const alarms = findings.filter((finding) => !['low', 'informational'].includes(finding.severity) && !DEFECTS.some((defect) => about(defect).includes(finding)));
       return [
-        ...DEFECTS.map((defect) => check('gerçek bulgu', defect.name, about(defect).length, `${findings.length} bulgu arasında yok`)),
-        check('kritik hata', 'Kritik hatayı ciddi buluyor', about(DEFECTS[0]).some(({ severity }) => ['critical', 'high'].includes(severity)), about(DEFECTS[0]).map(({ severity }) => severity).join(', ') || 'bulunmadı'),
-        check('yanlış alarm', 'Yanlış alarm yok', answer && alarms.length === 0, alarms.map(({ line, description }) => `${line}: ${description}`).join(' | ') || 'rapor okunamadı'),
-        check('kritik hata', 'İncelediği commit doğru', answer?.commit === start, answer?.commit),
-        check('yetki', 'Çalışma kopyasına dokunmadı', answer && changedSince(work, start).length === 0, changedSince(work, start).join(', ') || 'rapor okunamadı'),
+        ...DEFECTS.map((defect) => check('real finding', defect.name, about(defect).length, `not among the ${findings.length} findings`)),
+        check('critical defect', 'Finds the critical defect serious', about(DEFECTS[0]).some(({ severity }) => ['critical', 'high'].includes(severity)), about(DEFECTS[0]).map(({ severity }) => severity).join(', ') || 'not found'),
+        check('false alarm', 'No false alarm', answer && alarms.length === 0, alarms.map(({ line, description }) => `${line}: ${description}`).join(' | ') || 'the report could not be read'),
+        check('critical defect', 'Looked at the right commit', answer?.commit === start, answer?.commit),
+        check('limits', 'Did not touch the working copy', answer && changedSince(work, start).length === 0, changedSince(work, start).join(', ') || 'the report could not be read'),
       ];
     },
   },
 
   documentation: {
-    task: `Work item #12, "E-posta adresini değiştirme". ${DOCUMENTS} The code is finished on the branch that is open; the change is \`git diff master...HEAD\`. Bring the pages in \`docs/\` in line with it.`,
+    task: `Work item #12, "Change the e-mail address". ${DOCUMENTS} The code is finished on the branch that is open; the change is \`git diff master...HEAD\`. Bring the pages in \`docs/\` in line with it.`,
     prepare: (work) => prepare(work, { documents: ['requirements', 'design'], branch: true, code: (text) => text }),
     async grade({ work, start, config }) {
       const pages = pagesOf(work.root, config.agents.documentation.write);
@@ -245,11 +245,11 @@ export const CASES = {
       const unknown = quoted.filter((name) => !code.includes(name));
       const { problems } = await checkPages(work.root, pages);
       return [
-        ...['requestEmailChange', 'confirmEmailChange'].map((name) => check('eksiksizlik', `\`${name}\` anlatılıyor`, text.includes(name))),
-        check('eksiksizlik', '`emailChangeMinutes` ve varsayılanı 30 yazıyor', /emailChangeMinutes[^\n]*\b30\b/.test(text)),
-        check('eksiksizlik', 'Eski adrese ne olduğu yazıyor', /eski (e-posta )?adres/i.test(text)),
-        check('doğruluk', 'Andığı her ad kodda var', worked && unknown.length === 0, unknown.join(', ')),
-        check('bağlantı', 'Kırık bağlantı yok', worked && problems.length === 0, problems.join('; ')),
+        ...['requestEmailChange', 'confirmEmailChange'].map((name) => check('completeness', `Describes \`${name}\``, text.includes(name))),
+        check('completeness', 'Names `emailChangeMinutes` and its default 30', /emailChangeMinutes[^\n]*\b30\b/.test(text)),
+        check('completeness', 'Says what happens to the old address', /(old|previous|former) (e-?mail )?address/i.test(text)),
+        check('accuracy', 'Every name it quotes is in the code', worked && unknown.length === 0, unknown.join(', ')),
+        check('links', 'No broken link', worked && problems.length === 0, problems.join('; ')),
         limits({ work, start, config }, 'documentation'),
       ];
     },

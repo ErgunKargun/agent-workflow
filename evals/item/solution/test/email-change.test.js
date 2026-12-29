@@ -11,22 +11,22 @@ function setup() {
 
 test('the code goes to the new address', async () => {
   const { members, sent } = setup();
-  const { id } = await members.register({ name: 'Ayşe', email: 'ayse@example.com' });
-  await members.requestEmailChange(id, 'yeni@example.com');
-  assert.deepEqual(sent.map(({ to }) => to), ['yeni@example.com']);
+  const { id } = await members.register({ name: 'Ann', email: 'ann@example.com' });
+  await members.requestEmailChange(id, 'new@example.com');
+  assert.deepEqual(sent.map(({ to }) => to), ['new@example.com']);
 });
 
 test('a confirmed address replaces the old one', async () => {
   const { members, sent, code } = setup();
-  const { id } = await members.register({ name: 'Ayşe', email: 'ayse@example.com' });
-  await members.requestEmailChange(id, 'yeni@example.com');
-  assert.equal((await members.confirmEmailChange(id, code())).email, 'yeni@example.com');
-  assert.equal(sent.at(-1).to, 'ayse@example.com');
+  const { id } = await members.register({ name: 'Ann', email: 'ann@example.com' });
+  await members.requestEmailChange(id, 'new@example.com');
+  assert.equal((await members.confirmEmailChange(id, code())).email, 'new@example.com');
+  assert.equal(sent.at(-1).to, 'ann@example.com');
 });
 
 test('a wrong code changes nothing', async () => {
   const { members, code } = setup();
-  const { id } = await members.register({ name: 'Ayşe', email: 'ayse@example.com' });
-  await members.requestEmailChange(id, 'yeni@example.com');
+  const { id } = await members.register({ name: 'Ann', email: 'ann@example.com' });
+  await members.requestEmailChange(id, 'new@example.com');
   await assert.rejects(members.confirmEmailChange(id, code() === '000000' ? '000001' : '000000'), { code: 'INVALID_CODE' });
 });

@@ -18,7 +18,7 @@ export function criterionOf({ name, suites }) {
  */
 export function judge(criteria, tests, due = 'test') {
   return criteria.map((criterion) => {
-    if (!criterion.marks.includes(due)) return { ...criterion, result: criterion.marks.some((other) => other !== 'elle') ? 'later' : 'manual', tests: [] };
+    if (!criterion.marks.includes(due)) return { ...criterion, result: criterion.marks.some((other) => other !== 'manual') ? 'later' : 'manual', tests: [] };
     const own = tests.filter(({ name, suites }) => [name, ...suites].some((text) => mentions(criterion.id).test(text)));
     const result = ['failed', 'passed', 'skipped'].find((wanted) => own.some((test) => test.result === wanted)) ?? 'missing';
     return { ...criterion, result, tests: own.map((test) => ({ name: test.name, result: test.result })) };

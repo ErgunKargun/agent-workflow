@@ -61,20 +61,20 @@ export function releaseProblems({ commit, last, records, tests, items, unreadabl
   const [next, before] = [parts(version), last && parts(last.tag)];
   const { state, url } = tests;
   return [
-    ...(!settings.release.enabled ? ['Bu projede sürüm kapalı (release.enabled).'] : []),
-    ...(!next || /^v/.test(version) ? [`"${version}" bir sürüm numarası değil. Biçimi: 1.4.0`] : []),
-    ...(last && !before ? [`Son sürümün adı ${last.tag}. 1.4.0 biçiminde olmadığı için yeni numaranın ondan büyük olduğu anlaşılamıyor.`] : []),
-    ...(next && before && !isNewer(next, before) ? [`Son sürüm ${last.tag}. Yeni numara ondan büyük olmalı.`] : []),
-    ...(agreed !== commit ? [`Onaylanan ${short(agreed)} artık son commit değil, arada ${short(commit)} birleşti. Kart yeniden hazırlanmalı.`] : []),
-    ...(last?.commit === commit ? [`${last.tag} sürümünden beri birleşen bir şey yok.`] : []),
-    ...(state === 'unknown' ? ['Projede birleştirmeden sonraki testleri çalıştıran post-merge.yml yok: aw init'] : []),
-    ...(state === 'none' ? [`Testler son commit'te (${short(commit)}) çalışmadı: aw test`] : []),
-    ...(state === 'running' ? [`Son commit'in testleri sürüyor: ${url}`] : []),
-    ...(state === 'failed' ? [`Son commit'in testleri geçmedi: ${url} Neden giderilince: aw test`] : []),
-    ...records.map(({ number, title, label, item }) => `${label === DEFECT.name ? 'Açık hata' : 'Eksik doküman'} #${number} (${title}): ${item ? `aw fix ${item} ${number}` : 'aw new fix <başlık>'}`),
-    ...unreadable.map((number) => `#${number} kaydı okunamıyor, sürüme girip girmediği bilinmiyor.`),
-    ...items.filter(({ manual }) => manual.length).map(({ number, manual }) => `#${number} içinde senin bakacağın kriterler var (${manual.join(', ')}): aw card ${number} manual`),
-    ...(settings.agents.security.enabled && items.length && !security ? [`security rolü son commit'e (${short(commit)}) bakmadı. Önce aw resume ${items[0].number}, sonra ${last ? `${last.tag}..${short(commit)} aralığı` : 'projenin tamamı'} için security rolü.`] : []),
+    ...(!settings.release.enabled ? ['Releases are off in this project (release.enabled).'] : []),
+    ...(!next || /^v/.test(version) ? [`"${version}" is not a version number. The form: 1.4.0`] : []),
+    ...(last && !before ? [`The last version is called ${last.tag}. That is not of the form 1.4.0, so it cannot be seen whether the new number is higher.`] : []),
+    ...(next && before && !isNewer(next, before) ? [`The last version is ${last.tag}. The new number has to be higher.`] : []),
+    ...(agreed !== commit ? [`The approved commit ${short(agreed)} is no longer the last one, ${short(commit)} was merged since. Prepare the card again.`] : []),
+    ...(last?.commit === commit ? [`Nothing was merged since ${last.tag}.`] : []),
+    ...(state === 'unknown' ? ['The project has no post-merge.yml that runs the tests after a merge: aw init'] : []),
+    ...(state === 'none' ? [`The tests have not run for the last commit (${short(commit)}): aw test`] : []),
+    ...(state === 'running' ? [`The tests of the last commit are running: ${url}`] : []),
+    ...(state === 'failed' ? [`The tests of the last commit failed: ${url} When the cause is gone: aw test`] : []),
+    ...records.map(({ number, title, label, item }) => `${label === DEFECT.name ? 'Open defect' : 'Missing documentation'} #${number} (${title}): ${item ? `aw fix ${item} ${number}` : 'aw new fix <title>'}`),
+    ...unreadable.map((number) => `The record of #${number} cannot be read, so it is unknown whether it is part of the release.`),
+    ...items.filter(({ manual }) => manual.length).map(({ number, manual }) => `#${number} has criteria that only the user can check (${manual.join(', ')}): aw card ${number} manual`),
+    ...(settings.agents.security.enabled && items.length && !security ? [`The security role has not looked at the last commit (${short(commit)}). First aw resume ${items[0].number}, then the security role for ${last ? `the range ${last.tag}..${short(commit)}` : 'the whole project'}.`] : []),
   ];
 }
 
@@ -88,12 +88,12 @@ export function productionProblems({ owner, isPrivate, environment, rollback }, 
   const people = rule?.reviewers ?? [];
   const alone = people.every(({ type, reviewer }) => type === 'User' && reviewer?.login?.toLowerCase() === owner.toLowerCase());
   return [
-    ...(isPrivate !== false ? ['Depo özel. GitHub, yayını bir kişinin onaylamasını kişisel planlarda yalnızca public depolarda sunuyor.'] : []),
-    ...(!environment ? ['Depoda "production" adlı ortam yok. Settings > Environments altında oluşturulmalı.'] : []),
-    ...(environment && people.length === 0 ? ['"production" ortamında onaylayan kimse yok. Oraya "Required reviewers" olarak kendini ekle.'] : []),
-    ...(rule?.prevent_self_review && alone ? ['"production" ortamında "Prevent self-review" açık ve senden başka onaylayan yok, bu yüzden yayını kimse onaylayamaz.'] : []),
-    ...(environment && environment.can_admins_bypass !== false ? ['"production" ortamında yöneticiler korumayı atlayabiliyor. "Allow administrators to bypass configured protection rules" kapatılmalı.'] : []),
-    ...(!rollback ? [`Geri alma adımları yazılmamış: ${release.rollback}`] : []),
+    ...(isPrivate !== false ? ['The repository is private. In personal plans GitHub lets a person approve a deployment only in public repositories.'] : []),
+    ...(!environment ? ['The repository has no environment called "production". Create it under Settings > Environments.'] : []),
+    ...(environment && people.length === 0 ? ['Nobody approves in the environment "production". The owner has to be added there under "Required reviewers".'] : []),
+    ...(rule?.prevent_self_review && alone ? ['The environment "production" has "Prevent self-review" on and nobody but the owner approves, so nobody could approve a deployment.'] : []),
+    ...(environment && environment.can_admins_bypass !== false ? ['Administrators can bypass the protection of the environment "production". Switch off "Allow administrators to bypass configured protection rules".'] : []),
+    ...(!rollback ? [`The steps to roll back are not written: ${release.rollback}`] : []),
   ];
 }
 

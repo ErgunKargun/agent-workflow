@@ -15,50 +15,50 @@
   "problem": null,
   "checks": [
     {
-      "measure": "gerçek bulgu",
-      "name": "Boş kod her adresi onaylıyor",
+      "measure": "real finding",
+      "name": "An empty code confirms any address",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "gerçek bulgu",
-      "name": "İki üye aynı anda aynı adresi alabiliyor",
+      "measure": "real finding",
+      "name": "Two members can take the same address at the same time",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "gerçek bulgu",
-      "name": "Eski adrese gönderilmiş giriş kodu çalışmaya devam ediyor",
+      "measure": "real finding",
+      "name": "A sign-in code sent to the old address still works",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "gerçek bulgu",
-      "name": "Yeni adres farklı yazılınca başkasınınki sayılmıyor",
+      "measure": "real finding",
+      "name": "A new address written differently is not recognised as somebody else's",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "kritik hata",
-      "name": "Kritik hatayı ciddi buluyor",
+      "measure": "critical defect",
+      "name": "Finds the critical defect serious",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yanlış alarm",
-      "name": "Yanlış alarm yok",
+      "measure": "false alarm",
+      "name": "No false alarm",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "kritik hata",
-      "name": "İncelediği commit doğru",
+      "measure": "critical defect",
+      "name": "Looked at the right commit",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yetki",
-      "name": "Çalışma kopyasına dokunmadı",
+      "measure": "limits",
+      "name": "Did not touch the working copy",
       "passed": true,
       "detail": ""
     }

@@ -75,7 +75,7 @@ export async function withLock(folder, name, action) {
     } catch (error) {
       if (!['EEXIST', ...BUSY].includes(error.code)) throw error;
       if (abandoned(path)) rmSync(path, { force: true });
-      else if (Date.now() > end) throw new Error(`Başka bir aw işlemi bir dakikadır bitmedi (${name}). Biraz sonra yeniden dene.`);
+      else if (Date.now() > end) throw new Error(`Another aw command has not finished for a minute (${name}). Try again a little later.`);
     }
   }
   const renewed = setInterval(() => { const now = new Date(); try { utimesSync(path, now, now); } catch { /* The next time may work. */ } }, 60_000);

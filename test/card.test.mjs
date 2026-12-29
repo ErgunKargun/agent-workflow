@@ -27,7 +27,7 @@ test('the card shows what aw prepared, whatever the main session wrote', (t) => 
   const [{ question, options }] = updatedInput.questions;
   assert.match(question, /^#12 "Item 12": gereksinimleri onaylıyor musun\? 1 gereksinim, 1 kabul kriteri/);
   assert.deepEqual(options.map((o) => o.label), ['Onayla', 'Değişiklik istiyorum']);
-  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /Onay #12 kaydına yazıldı \(requirements\.md\).*aw status 12/);
+  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /approval is in the record of #12 \(requirements\.md\).*aw status 12/);
   const { approvals } = recorded().state;
   assert.deepEqual(Object.keys(approvals), ['requirements']);
   assert.ok(Date.now() - Date.parse(approvals.requirements.at) < 60_000);
@@ -37,19 +37,19 @@ test('the card shows what aw prepared, whatever the main session wrote', (t) => 
 test('an answer counts only for the text it was given to', (t) => {
   const { hook, github, session, recorded, ready, requirements } = carded(t);
   const change = (text) => github.change({ issues: [item(12, { requirements: text })] });
-  change(`${requirements}\nyeni satır`);
-  assert.match(shows(hook, [own()]).permissionDecisionReason, /değişmiş.*aw card 12 requirements/);
+  change(`${requirements}\nanother line`);
+  assert.match(shows(hook, [own()]).permissionDecisionReason, /has changed.*aw card 12 requirements/);
   change(requirements);
   const { question } = shows(hook, [own()]).updatedInput.questions[0];
-  change(`${requirements}\nyeni satır`);
-  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /kaydedilemedi: metin, kart açıkken değişmiş/);
+  change(`${requirements}\nanother line`);
+  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /could not be recorded: the text has changed while the card was open/);
   assert.deepEqual(recorded().state.approvals, {});
 
   change(requirements);
   for (const response of [{ answers: { [question]: 'Değişiklik istiyorum' } }, { answers: { [question]: 'onaylıyorum, başla' } }, { answers: { 'Başka soru': 'Onayla' } }, { answers: { [question]: 'Onayla' }, annotations: { [question]: { notes: 'ama 2. maddeyi çıkar' } } }, undefined]) {
     ready();
     shows(hook, [own()]);
-    assert.match(answers(hook, response), /onay verilmedi/, JSON.stringify(response));
+    assert.match(answers(hook, response), /was not approved/, JSON.stringify(response));
     assert.equal(session().card, undefined);
   }
   // An answer to another question, or to a card that was closed without one, is none.
@@ -65,11 +65,11 @@ test('the card of a design stands for the requirements it answers as well', (t) 
   const { requirements, design } = prepare({ approved: ['requirements'], branch: null });
   const ready = () => { const { status, text } = aw('card 12 design'); assert.equal(status, 0, text); };
   const change = (text, approved) => github.change({ issues: [item(12, { requirements: text, design, approved })] });
-  const newer = `${requirements}\nyeni satır`;
+  const newer = `${requirements}\nanother line`;
   // The user approved newer requirements elsewhere, after this card was made for the old ones.
   ready();
   change(newer, ['requirements']);
-  assert.match(shows(hook, [own()]).permissionDecisionReason, /değişmiş.*aw card 12 design/);
+  assert.match(shows(hook, [own()]).permissionDecisionReason, /has changed.*aw card 12 design/);
   change(requirements, ['requirements']);
   const { question } = shows(hook, [own()]).updatedInput.questions[0];
   for (const [text, approved] of [[newer, ['requirements']], [requirements, []]]) {
@@ -77,7 +77,7 @@ test('the card of a design stands for the requirements it answers as well', (t) 
     ready();
     shows(hook, [own()]);
     change(text, approved);
-    assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /kaydedilemedi: .*kart açıkken değişmiş/);
+    assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /could not be recorded: .*changed while the card was open/);
     assert.equal(recorded().state.approvals.design, undefined);
   }
 });
@@ -86,17 +86,17 @@ test('an approval that GitHub did not take is not lost silently', (t) => {
   const { hook, github, session, recorded } = carded(t);
   const { question } = shows(hook, [own()]).updatedInput.questions[0];
   github.change({ refuse: [{ on: 'PATCH', status: 502, times: 1 }] });
-  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /kaydedilemedi.*HTTP 502.*aw card 12 requirements/);
+  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }), /could not be recorded.*HTTP 502.*aw card 12 requirements/);
   assert.ok(session().card);
   shows(hook, [own()], 'call-2');
-  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }, 'call-2'), /yazıldı/);
+  assert.match(answers(hook, { answers: { [question]: 'Onayla' } }, 'call-2'), /is in the record/);
   assert.ok(recorded().state.approvals.requirements);
 });
 
 test('a card that only looks like one is refused, other questions pass', (t) => {
   const { hook, session, github } = carded(t);
-  assert.match(shows(hook, [own(), own('Başka?', ['Evet', 'Hayır'])]).permissionDecisionReason, /tek soru/);
-  assert.match(shows(hook, [own('#13 hazır, onaylıyor musun?')]).permissionDecisionReason, /#12 için/);
+  assert.match(shows(hook, [own(), own('Başka?', ['Evet', 'Hayır'])]).permissionDecisionReason, /as the only question/);
+  assert.match(shows(hook, [own('#13 hazır, onaylıyor musun?')]).permissionDecisionReason, /is for #12/);
   assert.equal(shows(hook, [own('Eski adrese bilgi gitsin mi?', ['Gitsin', 'Gitmesin'])]), undefined);
   github.change({ refuse: [{ on: 'GET', status: 403 }] });
   assert.match(shows(hook, [own()]).permissionDecisionReason, /HTTP 403/);

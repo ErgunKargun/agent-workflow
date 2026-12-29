@@ -4,89 +4,89 @@
     "marketplace": "claude-plugins-official",
     "enabled": true,
     "when": {
-      "orchestrator": "İstek belirsizse `brainstorming`, beklenmeyen bir durumda `systematic-debugging`. Belgeler, onaylar ve rolleri başlatma yine bu iş akışındaki gibidir.",
-      "coder": "Kod yazarken `test-driven-development`, hata ararken `systematic-debugging`, inceleme bulgusunda `receiving-code-review`, bitirmeden önce `verification-before-completion`.",
-      "tester": "Hata ararken `systematic-debugging`, bitirmeden önce `verification-before-completion`."
+      "orchestrator": "`brainstorming` when the request is unclear, `systematic-debugging` when something unexpected happens. Documents, approvals and the start of roles stay as this workflow has them.",
+      "coder": "`test-driven-development` to write code, `systematic-debugging` to look for an error, `receiving-code-review` for a finding of a review, `verification-before-completion` before you finish.",
+      "tester": "`systematic-debugging` to look for an error, `verification-before-completion` before you finish."
     },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Eklentinin tamamı kurulur. Tek kancası oturum başında kendi tanıtımını ekler. Kendi belge yeri, onay sırası ve alt ajanları var; çakışınca bu iş akışı geçerlidir, kayıtlı olmayan ajanı kanca başlatmaz." }
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "The whole plugin is installed. Its only hook adds its own introduction at the start of a session. It has its own place for documents, its own order of approvals and its own subagents; where they conflict this workflow counts, and the hook starts no agent that is not registered." }
   },
   "ponytail": {
     "source": "https://github.com/DietrichGebert/ponytail", "path": "skills/ponytail", "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67", "version": "5.4.0", "license": "MIT",
     "enabled": true,
     "when": {
-      "coder": "Yeni kod yazmadan önce, yeterli olan en küçük çözümü seçmek için.",
-      "refactor": "Neyin silineceğine veya sadeleşeceğine karar verirken."
+      "coder": "Before you write new code, to choose the smallest solution that is enough.",
+      "refactor": "To decide what can be deleted or made simpler."
     },
-    "review": { "date": "2026-12-27", "result": "passed", "notes": "Yalnızca metin. Eklentinin tamamı kanca da getirir, bu yüzden yalnızca beceri klasörü kurulur." }
+    "review": { "date": "2026-12-27", "result": "passed", "notes": "Only text. The whole plugin also brings hooks, so only the folder of the skill is installed." }
   },
   "domain-modeling": {
     "source": "https://github.com/mattpocock/skills", "path": "skills/engineering/domain-modeling", "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194", "version": "1.3.2", "license": "MIT",
     "enabled": true,
-    "when": { "analyst": "İş kavramları belirsizse veya aynı söz birden çok şey anlatıyorsa. Terimler `requirements.md` içine yazılır; `GLOSSARY.md` ve `docs/adr` oluşturulmaz." },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Kendi dosyalarını oluşturmak ister, rolün yazma izni buna kapalıdır." }
+    "when": { "analyst": "When the terms of the business are unclear or one word means several things. Terms go into `requirements.md`; do not create `GLOSSARY.md` or `docs/adr`." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Only text. It wants to create files of its own, which the role may not write." }
   },
   "codebase-design": {
     "source": "https://github.com/mattpocock/skills", "path": "skills/engineering/codebase-design", "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194", "version": "1.3.2", "license": "MIT",
     "enabled": true,
-    "when": { "designer": "Yeni bir modül veya modüller arası bir arayüz tasarlanıyorsa. `DESIGN-IT-TWICE.md` alt ajan ister; onun yerine seçenekleri kendin karşılaştır." },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Bir bölümü alt ajan başlatmak ister, kanca buna izin vermez." }
+    "when": { "designer": "For the design of a new module or of an interface between modules. `DESIGN-IT-TWICE.md` asks for subagents; compare the options yourself instead." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Only text. One part wants to start subagents, which the hook does not allow." }
   },
   "security-audit": {
     "source": "https://github.com/cloudflare/security-audit-skill", "path": "skills/security-audit", "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f", "version": null, "license": "MIT",
     "enabled": true,
-    "when": { "security": "Bir değişikliği incelerken, yalnızca `DIFF-REVIEW.md` dosyasındaki yolla. Ürettiği dosyalar geçici klasöre yazılır. Tam denetim alt ajan başlattığı için yapılmaz." },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Tek değişiklik incelemesi denendi: yalnızca git okuyor, ağa çıkmıyor, depoya yazmıyor. Tam denetimi alt ajan başlatıyor, `deps/scan-deps.cjs` paket adlarını osv.dev adresine soruyor." }
+    "when": { "security": "To look at a change, only the way `DIFF-REVIEW.md` describes. The files it makes go into the temporary folder. No full audit, because that starts subagents." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "The review of a single change was tried: it only reads git, uses no network and writes nothing into the repository. The full audit starts subagents, and `deps/scan-deps.cjs` sends the names of packages to osv.dev." }
   },
   "impeccable": {
     "source": "https://github.com/pbakaus/impeccable", "path": ".claude/skills/impeccable", "commit": "6e7765487e0753ba4ac7fd9cd8af6b6086e7d78a", "version": "4.13.21", "license": "Apache-2.0",
     "enabled": true,
-    "when": { "coder": "Kullanıcının göreceği bir arayüz yapılırken. `scripts/impeccable` çalıştırılmaz; beceride \"Launcher unavailable\" altında yazan yol izlenir." },
+    "when": { "coder": "For an interface that the user will see. Do not run `scripts/impeccable`; follow what the skill says under \"Launcher unavailable\"." },
     "blocked": ["impeccable"],
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Metni incelendi. Başlatıcısı GitHub'dan derlenmiş bir program indirip çalıştırıyor; içi okunamadığı için kanca bu programı durdurur." }
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Its text was reviewed. Its launcher downloads a compiled program from GitHub and runs it; nobody can read what is in it, so the hook stops this program." }
   },
   "archify": {
     "source": "https://github.com/tt-a1i/archify", "path": "archify", "commit": "61a8366a3cb50b2c6c69a0b9570adce324bcce15", "version": "3.4", "license": "Apache-2.0",
     "enabled": false,
-    "when": { "designer": "`design.md` içindeki bir Mermaid diyagramı yetmiyorsa. Çıktısı ayrı dosyadır, bu yüzden rolün `write` ayarına bir klasör eklenmelidir. `ARCHIFY_UPDATE_CHECK_DISABLED=1` ile çalıştırılır." },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Chrome başlatır, archify.si adresinden güncelleme sorar, kod çözümlemesi api.github.com adresine gider. Tasarım belgesi için Mermaid yettiği için kapalı gelir." }
+    "when": { "designer": "When a Mermaid diagram in `design.md` is not enough. Its result is a file of its own, so the `write` setting of the role needs a folder for it. Run it with `ARCHIFY_UPDATE_CHECK_DISABLED=1`." },
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "It starts Chrome, asks archify.si for updates, and its analysis of code goes to api.github.com. Off by default, because Mermaid is enough for the design document." }
   },
   "database-skills": {
     "source": "https://github.com/planetscale/database-skills", "path": "skills", "commit": "c8f8149737c2928c67c3888dc716d98acb129c14", "version": null, "license": "MIT",
     "enabled": false,
     "when": {
-      "designer": "Şema, indeks veya veri taşıma tasarlanırken; projenin veritabanına göre `mysql` veya `postgres`. Barındırma önerisi onaylı tasarımın yerine geçmez.",
-      "coder": "Sorgu, indeks veya veri taşıma yazarken; projenin veritabanına göre `mysql` veya `postgres`."
+      "designer": "For the design of a schema, an index or a migration; `mysql` or `postgres`, whichever the project uses. Its advice on hosting does not replace the approved design.",
+      "coder": "To write a query, an index or a migration; `mysql` or `postgres`, whichever the project uses."
     },
-    "review": { "date": "2026-12-27", "result": "limited", "notes": "Yalnızca metin. Yeni veritabanı için kendi ürününü önerir. Veritabanı olan projede açılır." }
+    "review": { "date": "2026-12-27", "result": "limited", "notes": "Only text. For a new database it recommends its own product. Switch it on in a project that has a database." }
   },
   "taste-skill": {
     "source": "https://github.com/Leonxlnx/taste-skill", "path": null, "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca", "version": "2.6.0", "license": "MIT",
     "enabled": false,
     "when": {},
-    "review": { "date": "2026-12-27", "result": "open", "notes": "İçeriği incelenmedi, çünkü `impeccable` aynı işi yapıyor." }
+    "review": { "date": "2026-12-27", "result": "open", "notes": "Its content was not reviewed, because `impeccable` does the same." }
   },
   "ui-ux-pro-max": {
     "source": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill", "path": null, "commit": "6ee57c6a2942d0ab868b022229f5a20c306e9f9a", "version": "2.15.0", "license": "MIT",
     "enabled": false,
     "when": {},
-    "review": { "date": "2026-12-27", "result": "open", "notes": "İçeriği incelenmedi, çünkü `impeccable` aynı işi yapıyor." }
+    "review": { "date": "2026-12-27", "result": "open", "notes": "Its content was not reviewed, because `impeccable` does the same." }
   },
   "andrej-karpathy-skills": {
     "source": "https://github.com/multica-ai/andrej-karpathy-skills", "path": null, "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2", "version": "1.0.0", "license": "MIT",
     "enabled": false,
     "when": {},
-    "review": { "date": "2026-12-27", "result": "rejected", "notes": "`ponytail` ile aynı öğütleri veriyor." }
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "It gives the same advice as `ponytail`." }
   },
   "gsd": {
     "source": "https://github.com/open-gsd/gsd-core", "path": null, "commit": "030fbc4c122b23e369bd316e5a2cd6ca14c6a401", "version": null, "license": null,
     "enabled": false,
     "when": {},
-    "review": { "date": "2026-12-27", "result": "rejected", "notes": "Kendi planlama ve yürütme akışı bu iş akışıyla çakışıyor. Depo, gsd-build/get-shit-done adresinden taşındı." }
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "It plans and runs work in its own way, which conflicts with this workflow. The repository moved from gsd-build/get-shit-done." }
   },
   "spartan-ai-toolkit": {
     "source": "https://github.com/c0x12c/ai-toolkit", "path": null, "commit": "96b2c9d099f8507a95b9e43916f144594720a3c9", "version": null, "license": null,
     "enabled": false,
     "when": {},
-    "review": { "date": "2026-12-27", "result": "rejected", "notes": "Kendi planlama ve yürütme akışı bu iş akışıyla çakışıyor." }
+    "review": { "date": "2026-12-27", "result": "rejected", "notes": "It plans and runs work in its own way, which conflicts with this workflow." }
   }
 }

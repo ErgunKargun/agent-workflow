@@ -27,16 +27,16 @@ async function prepare(project, { number }, kind) {
   const small = kind === 'small';
   const texts = { requirements: readDocument(project.root, number, 'requirements'), design: readDocument(project.root, number, 'design') };
   const absent = names.filter((name) => texts[name] === null).map((name) => pathOf(number, name));
-  if (absent.length) throw new Error([`Önce yazılmalı: ${absent.join(', ')}`, ...(small ? Object.entries(example(number)).map(([name, text]) => `\nKüçük işte ${name}.md örneği:\n\n${text}`) : [])].join('\n'));
+  if (absent.length) throw new Error([`Write this first: ${absent.join(', ')}`, ...(small ? Object.entries(example(number)).map(([name, text]) => `\nExample of ${name}.md for a small job:\n\n${text}`) : [])].join('\n'));
   const requirements = readRequirements(texts.requirements ?? '', number, { small });
   const problems = [
     ...(names.includes('requirements') ? requirements.problems.map((problem) => `requirements.md: ${problem}`) : []),
     ...(names.includes('design') ? readDesign(texts.design, requirements.ids, { small }).problems.map((problem) => `design.md: ${problem}`) : []),
   ];
-  if (problems.length) throw new Error(`Kart hazırlanmadı, önce belge düzelmeli:\n- ${problems.join('\n- ')}`);
+  if (problems.length) throw new Error(`No card yet, the document has to be corrected first:\n- ${problems.join('\n- ')}`);
 
   const work = await changeWork(project, number, (record) => {
-    if (kind === 'design' && !approvals({ ...record, requirements: texts.requirements }).requirements) throw new Error(`Gereksinimlerin bugünkü metni onaylı değil. Önce: aw card ${number} requirements`);
+    if (kind === 'design' && !approvals({ ...record, requirements: texts.requirements }).requirements) throw new Error(`The requirements as they stand now are not approved. First: aw card ${number} requirements`);
     return { ...record, ...Object.fromEntries(names.map((name) => [name, texts[name]])) };
   });
   const given = approvals(work.record);
@@ -49,19 +49,19 @@ export const documentCard = (kind) => ({
 
   async show(project, { number, prints }) {
     const work = await readWork(project, number);
-    return work.record && stands(work.record, { kind, prints }) ? { question: cardOf(work, kind) } : { refused: `#${number} kaydındaki metin kart hazırlandıktan sonra değişmiş. Yeniden hazırla: aw card ${number} ${kind}` };
+    return work.record && stands(work.record, { kind, prints }) ? { question: cardOf(work, kind) } : { refused: `The text in the record of #${number} has changed since the card was prepared. Prepare it again: aw card ${number} ${kind}` };
   },
 
   async approve(project, { number, prints }) {
     await changeWork(project, number, (record) => {
-      if (!stands(record, { kind, prints })) throw new Error('metin, kart açıkken değişmiş');
+      if (!stands(record, { kind, prints })) throw new Error('the text has changed while the card was open');
       return approve(record, KINDS[kind], new Date().toISOString());
     });
-    return `Onay #${number} kaydına yazıldı (${KINDS[kind].map((name) => `${name}.md`).join(' ve ')}). Sıradaki adım: aw status ${number}`;
+    return `The approval is in the record of #${number} (${KINDS[kind].map((name) => `${name}.md`).join(' and ')}). Next step: aw status ${number}`;
   },
 
   again: ({ number }) => `aw card ${number} ${kind}`,
-  decline: ({ number }) => `#${number} için onay verilmedi. Kullanıcının yazdığını belgeye işle, sonra yeni kart hazırla. Onay gelmeden hiçbir şey başlamaz.`,
+  decline: ({ number }) => `#${number} was not approved. Put what the user wrote into the document, then prepare a new card. Nothing starts before the approval.`,
 });
 
 /** Whether a working copy shows the default branch with a commit in it and nothing of its own. */

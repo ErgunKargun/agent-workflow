@@ -5,7 +5,7 @@ export const SKILLS = JSON.parse(readFileSync(new URL('../skills.json', import.m
 /** Programs that a skill brings along although nobody could review them. */
 export const BLOCKED = Object.values(SKILLS).flatMap(({ blocked = [] }) => blocked);
 /** What stands in the registry for a review, in the words of the user. */
-const RESULTS = { passed: 'geçti', limited: 'sınırlı', open: 'yapılmadı', rejected: 'kurulmaz' };
+const RESULTS = { passed: 'passed', limited: 'limited', open: 'not done', rejected: 'not used' };
 /** The marketplace of this repository. It installs the commit that was reviewed, and only the folder of the skill. */
 const OWN = 'agent-workflow';
 
@@ -21,9 +21,9 @@ export function skillProblem(config, role, name = '') {
   // Whichever plugin brings it: "ponytail:ponytail" and "another:ponytail" are the same skill.
   const known = name.split(':').find((part) => Object.hasOwn(SKILLS, part));
   if (!known || skillsOf(config, role).some((skill) => skill.name === known)) return null;
-  if (!isReviewed(known)) return `${known} becerisi kullanılmaz: ${SKILLS[known].review.notes}`;
-  if (!isOn(config, known)) return `${known} becerisi bu projede kapalı. Kullanıcı isterse açılır: aw config set skills.${known} true`;
-  return `${known} becerisi ${role} rolüne verilmedi. Kimin ne zaman kullandığı: aw skills ${known}`;
+  if (!isReviewed(known)) return `The skill ${known} is not used: ${SKILLS[known].review.notes}`;
+  if (!isOn(config, known)) return `The skill ${known} is off in this project. The user can switch it on: aw config set skills.${known} true`;
+  return `The skill ${known} is not meant for the ${role} role. Who uses it when: aw skills ${known}`;
 }
 
 /**
@@ -32,15 +32,15 @@ export function skillProblem(config, role, name = '') {
  * @returns `ready` is true when the reviewed version is there, and null when that could not be read
  */
 function installation(name, plugins) {
-  if (!plugins) return { ready: null, text: 'okunamadı' };
+  if (!plugins) return { ready: null, text: 'not readable' };
   const { commit, version, marketplace } = SKILLS[name];
   const all = plugins.filter(({ id }) => id.split('@')[0] === name);
   const found = all.filter(({ enabled }) => enabled);
-  if (found.length === 0) return { ready: false, text: all.length ? 'kurulu, ama Claude Code\'da kapatılmış' : 'kurulu değil' };
+  if (found.length === 0) return { ready: false, text: all.length ? 'installed, but switched off in Claude Code' : 'not installed' };
   // Claude Code names what our marketplace installs after its commit.
   const other = found.find((plugin) => (marketplace ? plugin.version !== version : !plugin.version?.startsWith(commit.slice(0, 12))));
-  if (other) return { ready: false, text: `kurulu, ama incelenen sürüm değil: ${other.id} ${other.version}` };
-  return { ready: true, text: found.length > 1 ? `kurulu (${found.length} kez: ${found.map(({ id }) => id).join(', ')})` : 'kurulu' };
+  if (other) return { ready: false, text: `installed, but not the reviewed version: ${other.id} ${other.version}` };
+  return { ready: true, text: found.length > 1 ? `installed (${found.length} times: ${found.map(({ id }) => id).join(', ')})` : 'installed' };
 }
 
 /** The skills that are on, but not installed as they were reviewed. */
@@ -57,17 +57,17 @@ export const installCommands = (names, plugins) => [
 ];
 
 /** The registry as rows for a table: name, state, roles, review, installation. */
-export const skillRows = (config, plugins) => Object.entries(SKILLS).map(([name, { when, review }]) => [name, isOn(config, name) ? 'açık' : 'kapalı', Object.keys(when).join(', ') || '—', RESULTS[review.result], installation(name, plugins).text]);
+export const skillRows = (config, plugins) => Object.entries(SKILLS).map(([name, { when, review }]) => [name, isOn(config, name) ? 'on' : 'off', Object.keys(when).join(', ') || '—', RESULTS[review.result], installation(name, plugins).text]);
 
 /** Everything the registry holds about one skill, line by line. */
 export function describe(name, config, plugins) {
   const { source, path, commit, version, license, when, blocked, review } = SKILLS[name];
   return [
-    `${name}: ${isOn(config, name) ? 'açık' : 'kapalı'}, ${installation(name, plugins).text}`,
-    `Kaynak: ${source}${path && path !== '.' ? `, klasör ${path}` : ''}`,
-    `İncelenen commit: ${commit}${version ? ` (${version})` : ''}${license ? `, lisans ${license}` : ''}`,
-    `İnceleme (${review.date}): ${RESULTS[review.result]}. ${review.notes}`,
+    `${name}: ${isOn(config, name) ? 'on' : 'off'}, ${installation(name, plugins).text}`,
+    `Source: ${source}${path && path !== '.' ? `, folder ${path}` : ''}`,
+    `Reviewed commit: ${commit}${version ? ` (${version})` : ''}${license ? `, license ${license}` : ''}`,
+    `Review (${review.date}): ${RESULTS[review.result]}. ${review.notes}`,
     ...Object.entries(when).map(([role, text]) => `- ${role}: ${text}`),
-    ...(blocked ? [`Çalıştırılmayan program: ${blocked.join(', ')}`] : []),
+    ...(blocked ? [`Program that is not run: ${blocked.join(', ')}`] : []),
   ];
 }

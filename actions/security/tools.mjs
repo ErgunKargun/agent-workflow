@@ -11,7 +11,7 @@ async function download(url) {
     tries -= 1;
     const response = await fetch(url).catch((error) => { if (tries === 0) throw error; });
     if (response?.ok) return Buffer.from(await response.arrayBuffer());
-    if (response && (response.status < 500 || tries === 0)) throw new Error(`${url} indirilemedi: ${response.status}`);
+    if (response && (response.status < 500 || tries === 0)) throw new Error(`${url} could not be downloaded: ${response.status}`);
     await sleep(1_000);
   }
 }
@@ -20,7 +20,7 @@ async function download(url) {
 export async function fetchTool(name, { url, sha256 }, folder) {
   const content = await download(url);
   const found = createHash('sha256').update(content).digest('hex');
-  if (found !== sha256) throw new Error(`${name} beklenen dosya değil, çalıştırılmadı: ${url} (SHA-256 ${found})`);
+  if (found !== sha256) throw new Error(`${name} is not the expected file and was not run: ${url} (SHA-256 ${found})`);
   const packed = url.endsWith('.tar.gz');
   writeFileSync(join(folder, packed ? `${name}.tar.gz` : name), content);
   if (packed) execFileSync('tar', ['-xzf', `${name}.tar.gz`, name], { cwd: folder });
@@ -31,7 +31,7 @@ export async function fetchTool(name, { url, sha256 }, folder) {
 /** @returns the scanners as scan() takes them */
 export async function fetchScanners() {
   const list = JSON.parse(readFileSync(new URL('tools.json', import.meta.url), 'utf8'));
-  if (process.platform !== 'linux' || !list.gitleaks[process.arch]) throw new Error('Tarayıcılar yalnızca Linux çalıştırıcıda çalışır, örneğin runs-on: ubuntu-latest.');
+  if (process.platform !== 'linux' || !list.gitleaks[process.arch]) throw new Error('The scanners only run on a Linux runner, for example runs-on: ubuntu-latest.');
   const folder = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'aw-tools-'));
   const [osv, gitleaks] = await Promise.all(['osv-scanner', 'gitleaks'].map((name) => fetchTool(name, list[name][process.arch], folder)));
   return { osv: [osv], gitleaks: [gitleaks] };

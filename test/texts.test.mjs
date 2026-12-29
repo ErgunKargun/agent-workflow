@@ -23,7 +23,7 @@ test('every command the texts name exists, and the page about using it shows the
   assert.ok(known.has('init') && known.has('status'));
   assert.ok(pages.length > 5 && texts.length > 15);
   for (const file of texts) for (const [, command] of read(file).matchAll(/`aw ([a-z]+)/g)) assert.ok(known.has(command), `aw ${command} in ${file}`);
-  assert.ok(read('docs/kullanim.md').includes(`\n\`\`\`text\n${usage}\n\`\`\`\n`), 'docs/kullanim.md shows other commands than aw help');
+  assert.ok(read('docs/usage.md').includes(`\n\`\`\`text\n${usage}\n\`\`\`\n`), 'docs/usage.md shows other commands than aw help');
 });
 
 test('every change of a setting that the texts name is accepted', () => {
@@ -37,30 +37,30 @@ test('every change of a setting that the texts name is accepted', () => {
 });
 
 test('the page about the settings names each of them with its default', () => {
-  has('docs/ayarlar.md', `${overview(defaults)}\n`);
+  has('docs/settings.md', `${overview(defaults)}\n`);
   const { agents, skills, ...common } = defaults;
-  for (const [path, value] of values(common)) has('docs/ayarlar.md', `| \`${path}\` | ${code(value)} | `);
-  for (const field of new Set([...Object.values(agents).flatMap(Object.keys), 'schedule'])) has('docs/ayarlar.md', `| \`${field}\` | `);
+  for (const [path, value] of values(common)) has('docs/settings.md', `| \`${path}\` | ${code(value)} | `);
+  for (const field of new Set([...Object.values(agents).flatMap(Object.keys), 'schedule'])) has('docs/settings.md', `| \`${field}\` | `);
   const inputs = [...read('action.yml').matchAll(/^ {2}([\w-]+):\n {4}description: .+\n {4}default: (.*)$/gm)].map(([, name, value]) => [name, value.replaceAll("'", '')]);
   assert.equal(inputs.length, 6);
-  for (const [name, value] of inputs) has('docs/ayarlar.md', `| \`${name}\` | ${value.startsWith('$') ? 'Çalışmanın kendi anahtarı ' : value && `\`${value}\` `}| `);
+  for (const [name, value] of inputs) has('docs/settings.md', `| \`${name}\` | ${value.startsWith('$') ? 'The key of the run itself ' : value && `\`${value}\` `}| `);
 });
 
 test('the page about the skills shows the registry as it is', () => {
-  const RESULTS = { passed: 'geçti', limited: 'sınırlı', open: 'yapılmadı', rejected: 'kurulmaz' };
+  const RESULTS = { passed: 'passed', limited: 'limited', open: 'not done', rejected: 'not used' };
   for (const [name, { source, enabled, when, review }] of Object.entries(SKILLS)) {
-    has('docs/beceriler.md', `| [${name}](${source}) | ${enabled ? 'açık' : 'kapalı'} | ${Object.keys(when).join(', ') || '—'} | ${RESULTS[review.result]} | ${review.notes} |\n`);
+    has('docs/skills.md', `| [${name}](${source}) | ${enabled ? 'on' : 'off'} | ${Object.keys(when).join(', ') || '—'} | ${RESULTS[review.result]} | ${review.notes} |\n`);
   }
-  assert.equal(firstCells(read('docs/beceriler.md'), 'Beceri').length, Object.keys(SKILLS).length);
+  assert.equal(firstCells(read('docs/skills.md'), 'Skill').length, Object.keys(SKILLS).length);
 });
 
 test('the pages name every stage and only messages that exist', () => {
   const stages = new Set([...read('scripts/stage.mjs').matchAll(/'([A-Z]{4,}|[A-Z]+(?:_[A-Z]+)+)'/g)].map(([, stage]) => stage));
   assert.ok(stages.size > 15);
-  assert.deepEqual(new Set(firstCells(read('docs/kullanim.md'), 'Aşama').flatMap((cell) => cell.split(', '))), stages);
+  assert.deepEqual(new Set(firstCells(read('docs/usage.md'), 'Stage').flatMap((cell) => cell.split(', '))), stages);
   // A message is quoted with "..." for what differs from case to case.
   const source = files('scripts', '.mjs').map(read).join('\n').replaceAll("\\'", "'");
-  const quoted = firstCells(read('docs/sorun-giderme.md'), 'Yazan');
+  const quoted = firstCells(read('docs/troubleshooting.md'), 'Message');
   assert.ok(quoted.length > 10);
   for (const message of quoted) for (const part of message.split('...').map((text) => text.trim()).filter(Boolean)) assert.ok(source.includes(part), `no message says "${part}"`);
 });

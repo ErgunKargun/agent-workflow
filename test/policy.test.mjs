@@ -34,12 +34,12 @@ test('starts a registered role from the main session', () => {
 
 test('refuses to start anything that would not run as configured', () => {
   const refuses = (change, text) => { const r = spawn(change); assert.equal(r?.decision, 'deny', text); assert.match(r.reason, new RegExp(text)); };
-  refuses({ errors: ['agents.coder.effort: yanlış'] }, 'agents\\.coder\\.effort');
-  refuses({ caller: { agent: 'coder', model: 'claude-opus-5-6', effort: 'high' } }, 'Roller');
+  refuses({ errors: ['agents.coder.effort: wrong'] }, 'agents\\.coder\\.effort');
+  refuses({ caller: { agent: 'coder', model: 'claude-opus-5-6', effort: 'high' } }, 'cannot start another agent');
   refuses({ call: { subagent_type: 'general-purpose' } }, 'general-purpose');
-  refuses({ call: { prompt: 'x' } }, 'kayıtlı');
-  refuses({ call: { subagent_type: 'refactor' } }, 'kapalı');
-  refuses({ call: { subagent_type: 'orchestrator' } }, 'ana oturum');
+  refuses({ call: { prompt: 'x' } }, 'registered');
+  refuses({ call: { subagent_type: 'refactor' } }, 'role is off');
+  refuses({ call: { subagent_type: 'orchestrator' } }, 'is the main session');
   refuses({ call: { subagent_type: 'documentation' } }, 'aw run documentation');
   for (const key of ['model', 'effort', 'isolation']) refuses({ call: { subagent_type: 'coder', [key]: 'x' } }, key);
   refuses({ caller: { model: 'claude-sonnet-5-6', effort: 'max' } }, '/model claude-opus-5-6');
@@ -57,43 +57,43 @@ test('a role starts only on an open work item with the approvals, the text and t
   assert.match(reason('analyst', null), /aw new/);
   // A role without any approval needs no item.
   assert.equal(spawn({ config: settings(['agents.security.approval', []]).config, call: { subagent_type: 'security' }, work: null }), null);
-  assert.match(reason('coder', { problem: 'HTTP 500' }), /okunamıyor.*HTTP 500/);
-  assert.match(reason('coder', { open: false }), /kapalı/);
-  assert.match(reason('coder', { blocked: 'Codex girişi yok.' }), /durduruldu: Codex girişi yok\..*aw block 12/);
+  assert.match(reason('coder', { problem: 'HTTP 500' }), /cannot be read.*HTTP 500/);
+  assert.match(reason('coder', { open: false }), /is closed/);
+  assert.match(reason('coder', { blocked: 'No login for Codex.' }), /on hold: No login for Codex\..*aw block 12/);
 
   // The analyst writes the text that gets approved. The designer needs the first approval and no branch yet.
   assert.equal(reason('analyst', { approvals: { requirements: false, design: false }, differs: ['requirements', 'design'], branch: null, current: 'master' }), null);
-  assert.match(reason('designer', { approvals: { requirements: false, design: false } }), /gereksinim onayı yok.*aw card 12 requirements/);
+  assert.match(reason('designer', { approvals: { requirements: false, design: false } }), /approval of the requirements\..*aw card 12 requirements/);
   assert.equal(reason('designer', { approvals: { requirements: true, design: false }, differs: ['design'], branch: null, current: 'master' }), null);
-  assert.match(reason('designer', { differs: ['requirements'] }), /requirements\.md onaylanan metin değil.*aw resume 12.*aw card 12 requirements/);
-  assert.match(reason('coder', { approvals: { requirements: true, design: false } }), /tasarım onayı yok.*aw card 12 design/);
-  assert.match(reason('coder', { approvals: { requirements: false, design: false } }), /gereksinim ve tasarım onayı yok/);
-  assert.match(reason('coder', { differs: ['design'] }), /design\.md onaylanan metin değil/);
+  assert.match(reason('designer', { differs: ['requirements'] }), /requirements\.md in this copy is not the approved text.*aw resume 12.*aw card 12 requirements/);
+  assert.match(reason('coder', { approvals: { requirements: true, design: false } }), /approval of the design\..*aw card 12 design/);
+  assert.match(reason('coder', { approvals: { requirements: false, design: false } }), /approval of the requirements and the design/);
+  assert.match(reason('coder', { differs: ['design'] }), /design\.md in this copy is not the approved text/);
   assert.match(reason('coder', { branch: null }), /aw start 12/);
-  assert.match(reason('coder', { current: 'master' }), /feature\/x dalında.*master.*aw resume 12/);
-  assert.match(reason('coder', { current: null }), /hiçbir dal/);
+  assert.match(reason('coder', { current: 'master' }), /on branch feature\/x.*master.*aw resume 12/);
+  assert.match(reason('coder', { current: null }), /no branch/);
 
   // Its approval was for what is merged. Whoever only reads may still look at that.
-  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops']) for (const shown of [true, false]) assert.match(reason(role, { merged: true, shown }), /#12 birleşti.*aw fix 12 <kayıt>.*aw new/, role);
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops']) for (const shown of [true, false]) assert.match(reason(role, { merged: true, shown }), /#12 is merged.*aw fix 12 <record>.*aw new/, role);
   for (const [current, shown] of [['feature/x', false], [null, true], ['master', true]]) assert.equal(reason('security', { merged: true, current, shown }), null, current);
-  assert.match(reason('security', { merged: true, current: 'master', shown: false }), /feature\/x dalında.*master.*aw resume 12/);
+  assert.match(reason('security', { merged: true, current: 'master', shown: false }), /on branch feature\/x.*master.*aw resume 12/);
 });
 
 test('for the portfolio only the coder starts, without an item, and it writes only in the copy', () => {
   const start = (role, work) => checkStart({ config, errors: [], role, runs: [], root: '/p', now: 0, work: { portfolio: '/copy', gone: false, failures: {}, ...work } });
   assert.equal(start('coder'), null);
-  assert.match(start('coder', { failures: { coder: 3 } }).reason, /3 kez.*aw retry coder$/);
-  assert.match(start('coder', { gone: true }).reason, /artık yok.*aw portfolio/);
-  for (const role of ['analyst', 'designer', 'tester', 'devops', 'documentation', 'security', 'reviewer']) assert.match(start(role).reason, /yalnızca coder/, role);
+  assert.match(start('coder', { failures: { coder: 3 } }).reason, /3 times.*aw retry coder$/);
+  assert.match(start('coder', { gone: true }).reason, /is gone.*aw portfolio/);
+  for (const role of ['analyst', 'designer', 'tester', 'devops', 'documentation', 'security', 'reviewer']) assert.match(start(role).reason, /only the coder/, role);
   assert.equal(start('refactor').decision, 'deny');
   const allowed = (run) => checkWrite({ config: settingsFor(config, run), role: run.role, path: 'src/a.ts' });
   assert.equal(allowed({ role: 'coder' }), null);
   assert.equal(allowed({ role: 'coder', small: true }), null);
-  assert.match(allowed({ role: 'coder', portfolio: '/copy' }), /coder rolü src\/a\.ts/);
-  assert.match(allowed({ role: 'coder', portfolio: '/copy', small: true }), /coder rolü src\/a\.ts/);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy' }), /coder role cannot change src\/a\.ts/);
+  assert.match(allowed({ role: 'coder', portfolio: '/copy', small: true }), /coder role cannot change src\/a\.ts/);
   assert.equal(settingsFor(config, { role: 'tester', portfolio: '/copy' }), config);
   for (const verb of ['commit -m x', 'push -u origin feature/x']) {
-    assert.match(command(`git ${verb}`, 'coder', { portfolio: '/copy' }).reason, /Kopyayı iş akışı/, verb);
+    assert.match(command(`git ${verb}`, 'coder', { portfolio: '/copy' }).reason, /checks and commits the copy/, verb);
     assert.equal(command(`git ${verb}`, 'coder'), null, verb);
   }
 });
@@ -103,12 +103,12 @@ test('the refactor role starts only on a branch of its own, and nobody else star
   const own = { refactor: 'refactor/x', current: 'refactor/x', failures: {} };
   assert.equal(start('refactor', own).decision, 'ask');
   assert.equal(start('refactor', own, 'scheduled'), null);
-  for (const work of [null, WORK, { portfolio: '/copy' }, { problem: 'x' }]) assert.match(start('refactor', work).reason, /yalnızca kendi dalında.*aw refactor start/);
-  assert.match(start('refactor', { ...own, current: 'master' }).reason, /Refactor dalı refactor\/x, bu kopyada master açık/);
-  assert.match(start('refactor', { ...own, current: null }).reason, /hiçbir dal açık/);
-  assert.match(start('refactor', { ...own, failures: { refactor: 2 } }).reason, /2 kez.*aw retry refactor$/);
-  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops', 'documentation', 'security']) assert.match(start(role, own).reason, /yalnızca refactor rolü çalışır.*aw resume <no>/, role);
-  assert.match(command('git push -u origin refactor/x', 'refactor').reason, /Dalı iş akışı gönderir/);
+  for (const work of [null, WORK, { portfolio: '/copy' }, { problem: 'x' }]) assert.match(start('refactor', work).reason, /only on a branch of its own.*aw refactor start/);
+  assert.match(start('refactor', { ...own, current: 'master' }).reason, /refactoring is on branch refactor\/x, but master is checked out/);
+  assert.match(start('refactor', { ...own, current: null }).reason, /no branch is checked out/);
+  assert.match(start('refactor', { ...own, failures: { refactor: 2 } }).reason, /2 times.*aw retry refactor$/);
+  for (const role of ['analyst', 'designer', 'coder', 'tester', 'devops', 'documentation', 'security']) assert.match(start(role, own).reason, /only the refactor role works.*aw resume <no>/, role);
+  assert.match(command('git push -u origin refactor/x', 'refactor').reason, /workflow pushes the branch/);
   assert.equal(command('git commit -m x', 'refactor'), null);
   assert.match(command('aw retry refactor', 'orchestrator').reason, /^refactor yeniden denensin mi\?/);
 });
@@ -116,7 +116,7 @@ test('the refactor role starts only on a branch of its own, and nobody else star
 test('a role that keeps failing is not started again', () => {
   const start = (failures) => spawn({ call: { subagent_type: 'coder' }, work: { ...WORK, failures } });
   assert.equal(start({ coder: 2, tester: 9 }), null);
-  assert.match(start({ coder: 3 }).reason, /3 kez.*aw retry 12 coder/);
+  assert.match(start({ coder: 3 }).reason, /3 times.*aw retry 12 coder/);
 });
 
 /** A run as its record has it, with what the settings allow it. */
@@ -153,7 +153,7 @@ test('a Codex role passes the same checks before it starts', () => {
   const start = (change) => checkStart({ config, errors: [], role: 'documentation', runs: [], root: '/p', now: 0, work: WORK, ...change });
   assert.equal(start(), null);
   assert.match(start({ work: null }).reason, /aw new/);
-  assert.match(start({ errors: ['x'] }).reason, /geçersiz/);
+  assert.match(start({ errors: ['x'] }).reason, /invalid/);
   assert.match(start({ runs: [{ id: 'a1', role: 'coder', root: '/p', startedAt: 0 }] }).reason, /coder/);
   assert.equal(start({ role: 'nobody' }).decision, 'deny');
 });
@@ -163,11 +163,11 @@ test('a running role must keep the configured model, effort and time', () => {
   const check = (change) => checkRun({ config, errors: [], run, runs: [run], ...of('coder'), now: 0, ...change });
   assert.equal(check(), null);
   assert.match(check({ model: 'claude-opus-5-5' }), /claude-opus-5-6.*claude-opus-5-5/);
-  assert.match(check({ model: undefined }), /okunamadı/);
+  assert.match(check({ model: undefined }), /could not be read|not readable/);
   assert.match(check({ effort: 'low' }), new RegExp(`${of('coder').effort}.*low`));
-  assert.match(check({ now: 60 * MINUTE + 1 }), /60 dakika/);
-  assert.match(check({ errors: ['x: yanlış'] }), /x: yanlış/);
-  assert.match(check({ config: settings(['agents.coder.enabled', false]).config }), /kapatıldı/);
+  assert.match(check({ now: 60 * MINUTE + 1 }), /60 minutes/);
+  assert.match(check({ errors: ['x: wrong'] }), /x: wrong/);
+  assert.match(check({ config: settings(['agents.coder.enabled', false]).config }), /was switched off/);
 });
 
 test('of two writing roles that started together only the first goes on', () => {
@@ -175,7 +175,7 @@ test('of two writing roles that started together only the first goes on', () => 
   const second = working({ id: 'b', role: 'tester', startedAt: 5 });
   const check = (run, runs) => checkRun({ config, errors: [], run, runs, ...of(run.role), now: 6 });
   assert.equal(check(first, [second, first]), null);
-  assert.match(check(second, [second, first]), /coder.*daha önce/);
+  assert.match(check(second, [second, first]), /coder began to write in this copy earlier/);
   assert.equal(check(second, [second, { ...first, endedAt: 6 }]), null);
   assert.equal(check(second, [second, { ...first, root: '/q' }]), null);
   const reader = working({ id: 'b', role: 'security', startedAt: 5 });
@@ -267,7 +267,7 @@ test('a push that leaves its target to the settings of Git needs settings that a
   // A target alone is not enough: Git may be set to send tags along with every push.
   for (const text of [...vague, named, `${exact} feature/x`]) {
     assert.equal(command(text), null, text);
-    assert.match(command(text, 'coder', { plain: false }).reason, /git push --no-follow-tags --no-recurse-submodules -u origin HEAD:refs\/heads\/<dal>/, text);
+    assert.match(command(text, 'coder', { plain: false }).reason, /git push --no-follow-tags --no-recurse-submodules -u origin HEAD:refs\/heads\/<branch>/, text);
   }
   for (const text of ['git push --no-follow-tags --no-recurse-submodules', exact.replace('--no-follow-tags ', ''), exact.replace('--no-recurse-submodules ', '')]) assert.equal(command(text, 'coder', { plain: false })?.decision, 'deny', text);
   assert.equal(command(exact, 'coder', { plain: false, branch: null }), null);
@@ -319,16 +319,16 @@ test('a new repository is made only after the user agreed to its name and to who
     ['gh api user/repos -f name=line-api -F private=true', /^ask: line-api adıyla özel/], ['gh api -X POST /orgs/team/repos -f name=x -F private=false', /^ask: team\/x adıyla HERKESE AÇIK/],
     ['NAME=line-api; gh repo create "$NAME" --private', /^ask: line-api adıyla özel/],
     // GitHub makes a public one when nothing is said.
-    ['gh repo create line-api', /^deny: .*görünürlüğü komutta açık/], ['gh repo create --private', /^deny: .*adı ve görünürlüğü/], ['gh api user/repos -f name=x', /^deny: .*görünürlüğü/], ['gh api user/repos --input repo.json', /^deny: .*görünürlüğü/],
-    ['gh api user/repos -F private=true', /^deny: .*adı/], ['gh api user/repos -f name=x -F private=maybe', /^deny/], ['gh api user/repos -f name=x -F private=true -F private=false', /^deny/], ['gh api orgs/team/repos -F private=true', /^deny/],
+    ['gh repo create line-api', /^deny: .*visibility .* written in the command itself/], ['gh repo create --private', /^deny: .*name and the visibility/], ['gh api user/repos -f name=x', /^deny: .*visibility/], ['gh api user/repos --input repo.json', /^deny: .*visibility/],
+    ['gh api user/repos -F private=true', /^deny: .*name/], ['gh api user/repos -f name=x -F private=maybe', /^deny/], ['gh api user/repos -f name=x -F private=true -F private=false', /^deny/], ['gh api orgs/team/repos -F private=true', /^deny/],
     // What the request really holds has to stand in the command: with --input the fields only go into the address.
-    ...['gh api user/repos --input repo.json -f name=x -F private=true', 'gh api user/repos -f name=x -F private=true --input=-', "gh api 'user/repos?private=false' -f name=x -F private=true", 'gh api orgs/team/repos -f name=x -F private=true -f visibility=public', "gh api user/repos -f name=x -f 'name[]=y' -F private=true", 'gh api user/repos -f name=x -F private=true orgs/team/repos'].map((text) => [text, /^deny: .*komutta açık/]),
+    ...['gh api user/repos --input repo.json -f name=x -F private=true', 'gh api user/repos -f name=x -F private=true --input=-', "gh api 'user/repos?private=false' -f name=x -F private=true", 'gh api orgs/team/repos -f name=x -F private=true -f visibility=public', "gh api user/repos -f name=x -f 'name[]=y' -F private=true", 'gh api user/repos -f name=x -F private=true orgs/team/repos'].map((text) => [text, /^deny: .*written in the command itself/]),
     ['gh repo create "$NAME" --private', /^deny/], ['gh repo create a/b/c --private', /^deny/], ['gh repo create x --internal', /^deny/], ['gh repo create x --private --public', /^deny/],
     // It never takes the files of this project along.
-    ['gh repo create x --private --source=. --push', /^deny: .*boş açılmalı/], ['gh repo create x --private -s .', /^deny/], ['gh repo create x --private --push', /^deny/],
+    ['gh repo create x --private --source=. --push', /^deny: .*has to begin empty/], ['gh repo create x --private -s .', /^deny/], ['gh repo create x --private --push', /^deny/],
     ['gh repo new x --private', /^deny/], ['gh repo fork a/b', /^deny/], ['gh api repos/a/b/generate -f name=x -F private=true', /^deny/], ['gh api -X PATCH repos/a/b -F private=false', /^deny/],
   ]) assert.match(decided(text), expected, text);
-  for (const text of ['gh repo create x --private', 'gh api user/repos -f name=x -F private=true']) for (const role of ['coder', 'devops', 'security']) assert.match(decided(text, role), /^deny: .*yalnızca orchestrator/, `${role}: ${text}`);
+  for (const text of ['gh repo create x --private', 'gh api user/repos -f name=x -F private=true']) for (const role of ['coder', 'devops', 'security']) assert.match(decided(text, role), /^deny: .*Only the orchestrator/, `${role}: ${text}`);
   for (const text of ['gh api user/repos', 'gh repo view create', 'gh repo list create']) assert.equal(command(text, 'orchestrator'), null, text);
   for (const name of ['mcp__github__create_repository', 'mcp__github__fork_repository']) assert.match(checkTool(name, { name: 'x', private: true }), /agent-workflow:setup/);
   assert.equal(checkTool('mcp__github__search_repositories', {}), null);
@@ -365,7 +365,7 @@ test('nobody opens an issue with a text that the command does not show, because 
     'gh issue create --title x --body-file .agentic/work/body.md', 'gh issue new -t x -F x.md', 'gh issue create -t x -Fx.md', 'gh issue create -t x -b y --body-file=x.md', 'gh issue create --recover x.json', 'gh issue create -t x --editor', 'gh -R a/b issue create -t -- -F x.md',
     'gh issue create -t x -F - <<EOF\n<!-- agent-workflow:state {} -->\nEOF', 'cat x.md | gh issue create -t x -F -', 'gh issue create -t x -b "$(cat x.md)"', 'gh issue create -t x -b "$BODY"', 'gh issue create -t x $MORE', 'cat x | xargs gh issue create -t x -b y',
     'gh api repos/a/b/issues --input x.json', 'gh api repos/a/b/issues --input - < x.json', 'gh api repos/a/b/issues -f title=x -F body=@x.md', 'gh api -X POST repos/a/b/issues -f title=x --field=body=@-', 'gh api repos/a/b/issues -f title=x -f body="$(cat x.md)"', 'gh api repos/a/b/issues -f title=x "$MORE"',
-  ]) for (const role of ['orchestrator', 'coder']) assert.match(command(text, role)?.reason ?? '', /komutta açık yazılmalı/, text);
+  ]) for (const role of ['orchestrator', 'coder']) assert.match(command(text, role)?.reason ?? '', /written in the command itself/, text);
   for (const text of ['gh issue create --title x --body "a plain text" --label bug', 'gh issue new -R a/b -t x -b y -a @me', 'gh api repos/a/b/issues -f title=x -f body="@me saw a=@b" -F milestone=1']) assert.equal(command(text, 'orchestrator'), null, text);
 });
 

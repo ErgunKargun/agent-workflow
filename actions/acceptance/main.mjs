@@ -7,11 +7,11 @@ import { api, input, owner, repository, unlessMissing } from '../hub.mjs';
 import { fail, page, quoted, setOutput, show } from '../output.mjs';
 import { readReports, resultsOf } from '../reports.mjs';
 
-const PROBLEMS = { other: 'bir iş kaydı değil', unreadable: 'kaydı okunamıyor', closed: 'kapalı', branch: 'başka bir dalda yürüyor', unapproved: 'için iki belgenin de geçerli onayı yok' };
-const RESULTS = { passed: 'geçti', failed: 'geçmedi', skipped: 'atlandı', missing: 'testi yok', later: 'birleştirmeden sonra', manual: 'elle, yayından önce', 'not-applicable': 'uygulanmaz' };
+const PROBLEMS = { other: 'is not a work item', unreadable: 'has a record that cannot be read', closed: 'is closed', branch: 'is on another branch', unapproved: 'has no valid approval of both documents' };
+const RESULTS = { passed: 'passed', failed: 'failed', skipped: 'skipped', missing: 'no test', later: 'after the merge', manual: 'by hand, before the release', 'not-applicable': 'not applicable' };
 
 const { pull_request: event } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-if (!event) throw new Error('Bu action yalnızca pull_request olayında çalışır.');
+if (!event) throw new Error('This action only runs for the event pull_request.');
 // The text of the event is from the start of the run and may have changed since.
 const { body } = await api(`repos/${repository}/pulls/${event.number}`);
 const number = linkOf(body);
@@ -38,10 +38,10 @@ writeFileSync('verification.json', `${JSON.stringify(verification, null, 2)}\n`)
 setOutput('result', result);
 
 show(
-  `## Kabul kriterleri: ${RESULTS[result]}`, '',
-  number ? `İş kaydı: #${number}. Commit: ${event.head.sha.slice(0, 7)}.` : 'PR bir iş kaydına bağlı değil. Birleştirme kararı kullanıcıda.', '',
+  `## Acceptance criteria: ${RESULTS[result]}`, '',
+  number ? `Work item: #${number}. Commit: ${event.head.sha.slice(0, 7)}.` : 'The pull request belongs to no work item. The merge is up to the user.', '',
   problems.map((problem) => `- ${problem}`),
-  criteria.length ? ['', '| Kriter | Sonuç | Testler |', '|---|---|---|', ...criteria.map((c) => `| ${c.id} ${c.text.replaceAll('|', '\\|')} | ${RESULTS[c.result]} | ${c.tests.slice(0, 5).map(({ name }) => quoted(name)).join('<br>')} |`)] : [],
+  criteria.length ? ['', '| Criterion | Result | Tests |', '|---|---|---|', ...criteria.map((c) => `| ${c.id} ${c.text.replaceAll('|', '\\|')} | ${RESULTS[c.result]} | ${c.tests.slice(0, 5).map(({ name }) => quoted(name)).join('<br>')} |`)] : [],
 );
-console.log(`Kabul kriterleri: ${RESULTS[result]}`);
+console.log(`Acceptance criteria: ${RESULTS[result]}`);
 if (result === 'failed') fail([...problems, ...open.map(({ id, result: found }) => `${id}: ${RESULTS[found]}`)].join(' '));

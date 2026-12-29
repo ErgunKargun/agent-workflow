@@ -18,11 +18,11 @@ export const fix = alone(async (project, number, issue, wanted) => {
   const pull = await pullOf(project, work);
   // An interrupted try left the branch in the record.
   if (fixes?.number === issue && pull?.state !== 'merged') return startOn(project, work, wanted);
-  if (pull?.state !== 'merged') throw new Error(`#${number} işinin PR'ı henüz birleşmedi. Hatayı ${branch ? `${branch} dalında` : 'o dalda'} düzelt.`);
+  if (pull?.state !== 'merged') throw new Error(`The pull request of #${number} is not merged yet. Correct the defect ${branch ? `on branch ${branch}` : 'on its branch'}.`);
   const { path, options } = placeOf(project);
   const found = await unlessMissing(api('GET', `${path}/issues/${issue}`, {}, options));
   const label = [DEFECT, DEBT].map(({ name }) => name).find((name) => found?.labels.some((other) => other.name === name));
-  if (!label || found.state !== 'open' || linkOf(found.body) !== number) throw new Error(`#${issue}, #${number} işine ait açık bir hata veya doküman kaydı değil.`);
+  if (!label || found.state !== 'open' || linkOf(found.body) !== number) throw new Error(`#${issue} is not an open record of a defect or of missing documentation that belongs to #${number}.`);
   const name = slug(work.title);
   return startOn(project, work, wanted ?? `${label === DEFECT.name ? 'fix' : 'docs'}/${issue}${name && `-${name}`}`, { number: issue, label, since: Date.now(), pull: pull.number });
 });
@@ -35,7 +35,7 @@ async function hold(project, number, label, { title, text, isSame }) {
   const { path, options } = placeOf(project);
   const known = (await all(`${path}/issues`, { state: 'open', labels: label.name }, options)).find((issue) => linkOf(issue.body) === number && isSame(issue));
   if (known) return { number: known.number, url: known.html_url, found: true };
-  const issue = await openIssue(project, label, { title, body: `Work item: #${number}\n\n${text}\n\nBu kayıt açıkken sürüm çıkmaz.\n` });
+  const issue = await openIssue(project, label, { title, body: `Work item: #${number}\n\n${text}\n\nNo release while this record is open.\n` });
   return { number: issue.number, url: issue.html_url, found: false };
 }
 
@@ -43,15 +43,15 @@ async function hold(project, number, label, { title, text, isSame }) {
 export async function owe(project, number, reason) {
   const { title } = await openWork(project, number);
   return hold(project, number, DEBT, {
-    title: `Eksik doküman: ${title}`, isSame: (issue) => owed([issue], placeOf(project).owner).includes(number),
-    text: `#${number} için istenen doküman yazılmadı: ${reason}\n\nNeyin yazılacağı işin tasarımındaki "Doküman etkisi" başlığındadır.`,
+    title: `Missing documentation: ${title}`, isSame: (issue) => owed([issue], placeOf(project).owner).includes(number),
+    text: `The documentation wanted for #${number} was not written: ${reason}\n\nWhat it should say is in the design of the item, under "Documentation".`,
   });
 }
 
 /** Writes down what somebody has found in an item that is merged. What a test finds, the workflow after the merge writes down by itself. */
 export async function complain(project, number, title, text) {
   const work = await openWork(project, number);
-  if (!work.record.state.fixes && (await pullOf(project, work))?.state !== 'merged') throw new Error(`#${number} henüz birleşmedi. Bulunan sorun aynı dalda düzeltilir, ayrı kayıt gerekmez.`);
+  if (!work.record.state.fixes && (await pullOf(project, work))?.state !== 'merged') throw new Error(`#${number} is not merged yet. A problem found now is corrected on the same branch and needs no record.`);
   return hold(project, number, DEFECT, { title, text, isSame: (issue) => issue.title === title });
 }
 
@@ -59,9 +59,9 @@ export async function complain(project, number, title, text) {
 export async function test(project) {
   const { path, options } = placeOf(project);
   const runs = await runsOf(hubOf(project), TESTS, { branch: project.defaultBranch });
-  if (!runs) throw new Error(`Projede ${TESTS} yok: aw init`);
+  if (!runs) throw new Error(`The project has no ${TESTS}: aw init`);
   const running = runs.find(({ status }) => status !== 'completed');
-  if (running) throw new Error(`Testler zaten çalışıyor: ${running.html_url}`);
+  if (running) throw new Error(`The tests are running already: ${running.html_url}`);
   const run = await api('POST', `${path}/actions/workflows/${TESTS}/dispatches`, { ref: project.defaultBranch, return_run_details: true }, options);
   return run?.html_url;
 }

@@ -17,6 +17,7 @@ import { quit } from './run.mjs';
 import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
 import { skillProblem, skillsOf } from './skills.mjs';
+import { PERMISSION, settingsWarning } from './spoken.mjs';
 import { listWork, recordRun } from './work.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -60,10 +61,10 @@ function checkFile(project, input, role, name, portfolio) {
   const place = locate(folder);
   const judge = (config) => checkWrite({ config, role, path: relative(place.root, path).split(sep).join('/') });
   if (portfolio && place?.root === portfolio) return judge(defaults);
-  if (place?.common === project.common) return portfolio ? `Bu çalışmada yalnızca portföyün kopyasına yazılır: ${portfolio}` : judge(project.config);
+  if (place?.common === project.common) return portfolio ? `This run writes only into the copy of the portfolio: ${portfolio}` : judge(project.config);
   // Outside of the project the usual permissions of Claude Code apply to the main session. A role only needs room for drafts.
   if (role === 'orchestrator' || [input.scratchpad_dir, tmpdir()].some((free) => free && within(reach(free).path, path))) return null;
-  return `${role} rolü proje dışına yazamaz: ${name}. Geçici dosya için şu klasörü kullan: ${input.scratchpad_dir ?? tmpdir()}`;
+  return `The ${role} role cannot write outside the project: ${name}. For temporary files use this folder: ${input.scratchpad_dir ?? tmpdir()}`;
 }
 
 /** The working copy a tool is used in. */
@@ -85,11 +86,11 @@ const newRun = (project, input, start = readSession(project, input.session_id)?.
 function review(project, run, open = []) {
   const { problem, files } = inspect(project, run);
   const again = [
-    ...(files ? [`Sen çalışırken yetkinde olmayan dosyalar değişti: ${files}. Değişikliği sen yaptıysan geri al. Sen yapmadıysan dokunma ve raporunda yaz.`] : []),
-    ...(open.length ? [`Arka planda başlattığın komut sürüyor: ${open.join(', ')}. Bitmesini bekle veya TaskStop ile durdur, sonra raporunu yeniden ver.`] : []),
+    ...(files ? [`While you worked, files changed that you may not write: ${files}. Undo the change if it was yours. If not, leave it and say so in your report.`] : []),
+    ...(open.length ? [`A command you started in the background still runs: ${open.join(', ')}. Wait for it or stop it with TaskStop, then give your report again.`] : []),
   ];
   if (again.length && run.corrections < 2) return { again: again.join('\n') };
-  return { problem: [problem, ...(open.length ? [`Rol, arka plandaki komutu sürerken bitti: ${open.join(', ')}. Dosyalar kontrolden sonra değişmiş olabilir.`] : [])].filter(Boolean).join(' ') || null };
+  return { problem: [problem, ...(open.length ? [`The role ended while its command still ran in the background: ${open.join(', ')}. Files may have changed after the check.`] : [])].filter(Boolean).join(' ') || null };
 }
 
 /** Who can read the work items, and the open ones in one line each, so that work an earlier session left is not forgotten. */
@@ -99,14 +100,14 @@ async function onGitHub(project) {
     const hub = hubOf(quick);
     const [open, items, records] = await together([isPublic(quick), listWork(quick), listRecords(hub)]);
     // Claude Code takes at most 10,000 characters from a hook, and most of them belong to the instructions.
-    const list = (entries) => [...entries.slice(0, 5).map(({ number, title }) => `  - #${number} ${title.slice(0, 80)}`), ...(entries.length > 5 ? [`  - ve ${entries.length - 5} tane daha`] : [])];
+    const list = (entries) => [...entries.slice(0, 5).map(({ number, title }) => `  - #${number} ${title.slice(0, 80)}`), ...(entries.length > 5 ? [`  - and ${entries.length - 5} more`] : [])];
     return [
-      `- Depo ${open ? 'herkese açık, iş kayıtlarını ve belgeleri herkes okuyabilir' : 'özel'}.`,
-      ...(items.length ? ['- Açık işler (`aw status` aşamalarını, `aw resume <no>` kaldığı yerden devamı verir):', ...list(items)] : ['- Açık iş yok.']),
-      ...(records.length ? ['- Sürümü durduran açık kayıtlar (`aw status` hangi işin beklediğini söyler):', ...list(records)] : []),
+      `- This repository is ${open ? 'public, everybody can read the work items and their documents' : 'private'}.`,
+      ...(items.length ? ['- Open work items (`aw status` shows their stages, `aw resume <no>` goes on with one):', ...list(items)] : ['- No open work items.']),
+      ...(records.length ? ['- Open records that hold up a release (`aw status` says which item waits):', ...list(records)] : []),
     ];
   } catch (error) {
-    return [`- Açık işler okunamadı: ${error.message}`];
+    return [`- The open work items could not be read: ${error.message}`];
   }
 }
 
@@ -115,15 +116,15 @@ function briefing({ config, errors, overrides, source, environment }, { ended, h
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config),
-    '## Bu oturum\n',
-    `- \`aw\` komutu: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
-    `- Ayar: ${source}. Ortam: ${environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`,
-    ...(list(overrides) ? [`- Bu oturumun geçici ayarı: ${list(overrides)}`] : []),
-    ...[work && `#${work}`, portfolio && `portföyün güncellenmesi, kopya ${portfolio}`, refactor && `refactor, dalı ${refactor}`].filter(Boolean).map((on) => `- Bu oturumun işi: ${on}`),
+    '## This session\n',
+    `- The command \`aw\`: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
+    `- Settings: ${source}. Environment: ${environment === 'cloud' ? 'cloud' : 'computer'}.`,
+    ...(list(overrides) ? [`- Temporary settings of this session: ${list(overrides)}`] : []),
+    ...[work && `#${work}`, portfolio && `the update of the portfolio, copy ${portfolio}`, refactor && `a refactoring, branch ${refactor}`].filter(Boolean).map((on) => `- This session works on: ${on}`),
     ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`: ${when}`),
     ...hub,
-    ...(list(ended) ? [`- Önceki oturumun geçici ayarı bu oturumda geçerli değil: ${list(ended)}. Kullanıcıya söyle.`] : []),
-    ...(errors.length ? [`\n**Ayar hatalı, bu yüzden hiçbir rol başlamaz.** Kullanıcıya şunları aynen göster:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
+    ...(list(ended) ? [`- The temporary settings of the last session do not count in this one: ${list(ended)}. Tell the user.`] : []),
+    ...(errors.length ? [`\n**The settings are wrong, so no role starts.** Show the user exactly this:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
   ].join('\n');
 }
 
@@ -133,7 +134,7 @@ function allowances(project, id) {
   if (!session || JSON.stringify(session.allowed) === JSON.stringify(allowed)) return '';
   saveSession(project, { ...session, allowed });
   const added = allowed.filter((rule) => !session.allowed?.includes(rule)).slice(0, 10).map((rule) => `\`${String(rule).slice(0, 80)}\``);
-  return session.allowed && added.length ? `${ANSWERS} dosyasına kalıcı izin eklendi: ${added.join(', ')}. Bir izin sorusunda "bir daha sorma" seçildiyse beklenen budur. Kullanıcıya bir cümleyle söyle; o seçmediyse izni kendisi silsin.` : '';
+  return session.allowed && added.length ? `Permanent permissions were added to ${ANSWERS}: ${added.join(', ')}. If the user chose "don't ask again" at a question, this is expected. Tell them in one sentence; if they did not choose it, they should remove the permission themselves.` : '';
 }
 
 const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
@@ -157,7 +158,7 @@ async function introduce(event, input, online) {
   if (!project) {
     // A cloud session with several repositories starts in the folder above them.
     const managed = event === 'SessionStart' && !locate(dir) && existsSync(dir) && readdirSync(dir).filter((name) => existsSync(join(dir, name, SETTINGS)));
-    return managed && managed.length ? say(event, `Ajan sistemi bu oturumda kapalı: oturum bir deponun içinde değil, üst klasörde başladı (${managed.join(', ')}). Kullanıcı sistemi istiyorsa oturumu tek depoyla başlatmalı; bunu ona söyle.`) : null;
+    return managed && managed.length ? say(event, `The agent system is off in this session: it did not start inside a repository but in the folder above (${managed.join(', ')}). If the user wants the system, the session has to be started with a single repository; tell them.`) : null;
   }
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
@@ -165,7 +166,7 @@ async function introduce(event, input, online) {
   saveSession(project, { ...(known ?? { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, allowed: answers(project.root).allowed }), scratchpad: input.scratchpad_dir });
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
-  return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, input.session_id) })), ...(project.errors.length && { systemMessage: `agent-workflow: ayar hatalı, hiçbir rol başlamaz.\n${project.errors.join('\n')}` }) };
+  return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, input.session_id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
 }
 
 const handlers = {
@@ -197,7 +198,7 @@ const handlers = {
       if (isRole(call.subagent_type)) {
         const written = writeRoles(project);
         if (written.errors.length) return deny(written.errors.join('\n'));
-        if (written.changed.includes(call.subagent_type)) return deny(`${call.subagent_type} rolünün dosyası ayarla aynı değildi ve yeniden yazıldı. Claude Code yeni hâlini kullanıcının bir sonraki mesajında okur; rolü o zaman başlat.`);
+        if (written.changed.includes(call.subagent_type)) return deny(`The file of the ${call.subagent_type} role was not as the settings want it and was written again. Claude Code reads it with the next message of the user; start the role then.`);
         // The role begins a moment later. Until then a command can turn the session or the branch to something else, so claim in runs.mjs compares both with these.
         if (readSession(project, input.session_id)) changeSession(project, input.session_id, { start: { ...start.on, branch: start.branch } });
       }
@@ -207,7 +208,7 @@ const handlers = {
     if (tool === 'AskUserQuestion' && !agent) {
       const card = await showCard(project, input.session_id, input.tool_use_id, call.questions ?? []);
       if (card?.refused) return deny(card.refused);
-      if (card) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'Onay kartı', updatedInput: { questions: card.questions } } };
+      if (card) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: PERMISSION.card, updatedInput: { questions: card.questions } } };
     }
 
     let run = null;
@@ -216,12 +217,12 @@ const handlers = {
       const last = readRun(folder, agent);
       if (last?.endedAt) {
         // A message or another hook makes a role go on that had finished. The rules of a start count for that too.
-        if (last.problem) return stop(`Bu çalışma sorunla bitti, sürdürülemez: ${last.problem} ${role} rolü yeniden başlatılmalı.`);
+        if (last.problem) return stop(`This run ended with a problem and cannot go on: ${last.problem} The ${role} role has to be started again.`);
         start = await readStart(project, input.session_id, place, role);
-        if (['work', 'portfolio', 'refactor'].some((key) => last[key] !== start.on[key])) return stop(`Oturum artık başka bir iş üzerinde, bu çalışma sürdürülemez. ${role} rolü yeniden başlatılmalı.`);
+        if (['work', 'portfolio', 'refactor'].some((key) => last[key] !== start.on[key])) return stop(`The session now works on something else, so this run cannot go on. The ${role} role has to be started again.`);
         const refused = checkStart(start);
         // Nobody can be asked about a message to a role, only about its start.
-        if (refused) return stop(refused.decision === 'ask' ? `${role} yalnızca kullanıcı isteyince çalışan bir rol, bitmiş bir çalışması sürdürülemez. Kullanıcı istiyorsa rolü yeniden başlat; izni o zaman sorulur.` : refused.reason);
+        if (refused) return stop(refused.decision === 'ask' ? `${role} runs only when the user asks for it, and a run that has ended cannot go on. If the user wants it, start the role again; the permission is asked for then.` : refused.reason);
       }
       const begins = !last || Boolean(last.endedAt);
       const known = begins ? await claim(folder, last ? goOn(last, newRun(project, input, { ...start.on, branch: start.branch })) : newRun(project, input)) : last;
@@ -285,7 +286,7 @@ const handlers = {
   async StopFailure(input) {
     const project = isRole(input.agent_type) && input.agent_id ? open(input) : null;
     const run = project && readRun(project.folder, input.agent_id);
-    if (run) await recordRun(project, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `API hatasıyla durdu (${input.error}): ${input.last_assistant_message ?? 'ayrıntı yok'}` });
+    if (run) await recordRun(project, { ...run, model: input.model ?? run.model, effort: input.effort?.level ?? run.effort, endedAt: Date.now(), problem: `Stopped by an API error (${input.error}): ${input.last_assistant_message ?? 'no details'}` });
     return null;
   },
 
@@ -335,7 +336,7 @@ let answer;
 let late = false;
 /** Claude Code lets a call through when its hook takes too long. So the hook gives up before that, after the seconds hooks.json gives it. */
 const giveUp = (seconds) => new Promise((_, reject) => {
-  setTimeout(() => { late = true; reject(new Error('Denetim zamanında bitmedi. GitHub yavaşsa biraz sonra yeniden dene.')); }, seconds * 1000).unref();
+  setTimeout(() => { late = true; reject(new Error('The check did not finish in time. If GitHub is slow, try again a little later.')); }, seconds * 1000).unref();
 });
 try {
   const work = handlers[input.hook_event_name]?.(input);
@@ -343,7 +344,7 @@ try {
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
   const risky = input.hook_event_name === 'PreToolUse' && (['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
-  if (risky) answer = deny(`agent-workflow kancası çalışamadı, bu yüzden işlem durduruldu: ${error.message}`);
+  if (risky) answer = deny(`The hook of agent-workflow could not run, so this was stopped: ${error.message}`);
   else {
     console.error(`agent-workflow: ${error.stack}`);
     process.exitCode = 1;

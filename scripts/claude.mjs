@@ -14,16 +14,16 @@ const KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 /** Why Claude may not be asked anything with this login, or null. Nothing is sent to a model. */
 async function loginProblem(env) {
   const { stdout, missing } = await run(program(), ['auth', 'status', '--json'], { env: without(KEYS, env), timeoutMs: 30_000 });
-  if (missing) return 'Claude Code bulunamadı';
+  if (missing) return 'Claude Code was not found';
   let login;
   try {
     login = JSON.parse(stdout);
   } catch { /* It answered with something else or not at all. */ }
-  if (login?.loggedIn === false) return 'Claude Code\'da giriş yapılmamış: claude auth login';
-  if (!login?.authMethod) return 'Claude Code\'un nasıl giriş yaptığı okunamadı, bu yüzden modeller denenmedi. Bakmak için: claude auth status';
+  if (login?.loggedIn === false) return 'Claude Code is not logged in: claude auth login';
+  if (!login?.authMethod) return 'How Claude Code is logged in could not be read, so the models were not tried. To see it: claude auth status';
   const { authMethod, apiProvider = 'firstParty', apiKeySource } = login;
   if (['claude.ai', 'oauth_token'].includes(authMethod) && apiProvider === 'firstParty' && !apiKeySource) return null;
-  return `Claude Code aboneliğinle değil, ücretli bir yolla giriş yapmış (${apiKeySource ?? (apiProvider === 'firstParty' ? authMethod : apiProvider)}), bu yüzden modeller denenmedi. Anahtarı veya sağlayıcıyı Claude Code ayarından kaldır, sonra claude auth login çalıştır`;
+  return `Claude Code is not logged in with the subscription but in a way that costs money (${apiKeySource ?? (apiProvider === 'firstParty' ? authMethod : apiProvider)}), so the models were not tried. Remove the key or the provider from the settings of Claude Code, then run claude auth login`;
 }
 
 /** The installed version, or null when Claude Code cannot be started. */
@@ -82,11 +82,11 @@ export async function runClaude({ prompt, model, effort, args = [], until, cwd, 
   const events = eventsIn(stdout);
   const result = events.findLast(({ type }) => type === 'result');
   const problem = () => {
-    if (timedOut) return `${model} (${effort}): ${timeoutMs / 1000} saniyede cevap gelmedi`;
-    if (code !== 0 || !result || result.is_error) return `${model} (${effort}) çalışmadı: ${(result?.result || result?.subtype || stderr).trim().slice(0, 500) || `kod ${code}`}`;
+    if (timedOut) return `${model} (${effort}): no answer in ${timeoutMs / 1000} seconds`;
+    if (code !== 0 || !result || result.is_error) return `${model} (${effort}) did not run: ${(result?.result || result?.subtype || stderr).trim().slice(0, 500) || `code ${code}`}`;
     const real = readJson(seen);
-    if (!sameModel(real?.model, model)) return `${model} istendi, cevap veren model: ${real?.model ?? 'okunamadı'}`;
-    return real.effort?.level === effort ? null : `${model} modelinde ${effort} istendi, çalışan efor: ${real.effort?.level ?? 'yok'}`;
+    if (!sameModel(real?.model, model)) return `${model} was asked for, the model that answered: ${real?.model ?? 'not readable'}`;
+    return real.effort?.level === effort ? null : `${model} was asked for ${effort}, the effort that ran: ${real.effort?.level ?? 'none'}`;
   };
   const { input_tokens: fresh, cache_creation_input_tokens: kept = 0, cache_read_input_tokens: cached = 0, output_tokens: out } = result?.usage ?? {};
   return {

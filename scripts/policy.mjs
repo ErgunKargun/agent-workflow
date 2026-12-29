@@ -4,13 +4,13 @@ import { ONLY_THIS } from './git.mjs';
 import { allowed } from './globs.mjs';
 import { commands, leavesRunning, started } from './shell.mjs';
 import { BLOCKED } from './skills.mjs';
+import { PERMISSION } from './spoken.mjs';
 
 const deny = (reason) => ({ decision: 'deny', reason });
 const ask = (reason) => ({ decision: 'ask', reason });
 
 /** Agents of Claude Code that only read. They support the main session and never stand in for a role. */
 const HELPERS = new Set(['Explore', 'Plan', 'web-fetch', 'claude-code-guide']);
-const APPROVAL = { requirements: 'gereksinim', design: 'tasarım' };
 const MINUTE = 60_000;
 /** What only aw and the approval card write into an issue. */
 const RECORD = 'agent-workflow:state';
@@ -46,35 +46,35 @@ export const workingIn = (runs, root, now) => runs
 const writerIn = (runs, root, now) => workingIn(runs, root, now).find((run) => run.portfolio || run.write?.length !== 0);
 
 /** Why a role that keeps failing waits for the user, or null. */
-const exhausted = (role, retries, { number, failures }) => (failures[role] > retries ? `${role} bu işte üst üste ${failures[role]} kez başarısız oldu ve deneme sınırı doldu. Kanıtı kullanıcıya göster; devam etmek isterse: aw retry ${number ? `${number} ` : ''}${role}` : null);
+const exhausted = (role, retries, { number, failures }) => (failures[role] > retries ? `${role} has failed ${failures[role]} times in a row on this item, and its tries are used up. Show the user the evidence; if they want to go on: aw retry ${number ? `${number} ` : ''}${role}` : null);
 
 /** Why what a session works on does not let a role start, or null. `work` comes from readStart in approval.mjs. */
 function workProblem({ approval, retries, write }, role, work) {
   // Nobody has approved a refactoring, so it stays on a branch of its own and never gets into the work of an item.
   if (role === 'refactor') {
-    if (!work?.refactor) return 'refactor yalnızca kendi dalında çalışır. Önce: aw refactor start';
-    return work.current === work.refactor ? exhausted(role, retries, work) : `Refactor dalı ${work.refactor}, bu kopyada ${work.current ?? 'hiçbir dal'} açık: aw refactor start ${work.refactor}`;
+    if (!work?.refactor) return 'The refactor role works only on a branch of its own. First: aw refactor start';
+    return work.current === work.refactor ? exhausted(role, retries, work) : `The refactoring is on branch ${work.refactor}, but ${work.current ?? 'no branch'} is checked out in this copy: aw refactor start ${work.refactor}`;
   }
   // The analyst writes the text that gets approved, so it needs an open item but no approval.
   if (approval.length === 0 && role !== 'analyst') return null;
-  if (!work) return `${role} bir iş kaydı olmadan başlamaz ve bu oturumda seçili iş yok. Yeni iş: aw new <başlık>. Var olan iş: aw resume <no>`;
-  if (work.problem) return `İş kaydı okunamıyor, bu yüzden ${role} başlamaz: ${work.problem}`;
-  if (work.refactor) return 'Bu oturum refactor çalışmasında, orada yalnızca refactor rolü çalışır. Bir işe dönmek için: aw resume <no>';
-  if (work.portfolio && role !== 'coder') return 'Bu oturum portföyü güncelliyor, orada yalnızca coder çalışır. Bir işe dönmek için: aw resume <no>';
+  if (!work) return `The ${role} role does not start without a work item, and this session has none. A new one: aw new <title>. An existing one: aw resume <no>`;
+  if (work.problem) return `The work item cannot be read, so ${role} does not start: ${work.problem}`;
+  if (work.refactor) return 'This session is on a refactoring, where only the refactor role works. To go back to an item: aw resume <no>';
+  if (work.portfolio && role !== 'coder') return 'This session updates the portfolio, where only the coder works. To go back to an item: aw resume <no>';
   // What it writes there is about a release whose documents were approved, and the user merges it.
-  if (work.portfolio && work.sending) return 'Portföyün kopyası şu anda gönderiliyor, orada kimse çalışamaz. Gönderimin bitmesini bekle.';
-  if (work.portfolio) return work.gone ? 'Portföyün kopyası artık yok. Yeniden hazırla: aw portfolio' : exhausted(role, retries, work);
+  if (work.portfolio && work.sending) return 'The copy of the portfolio is being sent at the moment, so nobody can work there. Wait until that is done.';
+  if (work.portfolio) return work.gone ? 'The copy of the portfolio is gone. Prepare it again: aw portfolio' : exhausted(role, retries, work);
   const { number, open, blocked, approvals, differs, branch, current, merged, shown } = work;
-  if (!open) return `#${number} kapalı. Yeni iş için: aw new <başlık>`;
-  if (blocked) return `#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`;
+  if (!open) return `#${number} is closed. For new work: aw new <title>`;
+  if (blocked) return `#${number} is on hold: ${blocked} If the user wants to go on: aw block ${number}`;
   const missing = approval.filter((name) => !approvals[name]);
-  if (missing.length) return `${role} rolü için geçerli ${missing.map((name) => APPROVAL[name]).join(' ve ')} onayı yok. Karttan alınır: aw card ${number} ${missing[0]}`;
+  if (missing.length) return `The ${role} role needs a valid approval of the ${missing.join(' and the ')}. The card asks for it: aw card ${number} ${missing[0]}`;
   const other = approval.filter((name) => differs.includes(name));
-  if (other.length) return `Bu kopyadaki ${other.map((name) => `${name}.md`).join(' ve ')} onaylanan metin değil. Onaylananı almak için: aw resume ${number}. Değişikliği onaylatmak için: aw card ${number} ${other[0]}`;
-  if (approval.includes('design') && !branch) return `#${number} için dal açılmadı: aw start ${number}`;
+  if (other.length) return `${other.map((name) => `${name}.md`).join(' and ')} in this copy is not the approved text. To get the approved one: aw resume ${number}. To get the change approved: aw card ${number} ${other[0]}`;
+  if (approval.includes('design') && !branch) return `#${number} has no branch yet: aw start ${number}`;
   // The approvals were for what is merged now. That can still be looked at, but nobody writes for the item any more, not even its documents.
-  if (merged && write.length) return `#${number} birleşti, onayı yeni bir değişikliği kapsamaz. Birleşen işteki hata veya eksik doküman için: aw fix ${number} <kayıt>. Yeni istek için: aw new <başlık>`;
-  if (approval.includes('design') && current !== branch && !shown) return `#${number} işi ${branch} dalında, bu kopyada ${current ?? 'hiçbir dal'} açık: aw resume ${number}`;
+  if (merged && write.length) return `#${number} is merged, and its approval does not cover another change. For a defect or missing documentation of the merged item: aw fix ${number} <record>. For a new request: aw new <title>`;
+  if (approval.includes('design') && current !== branch && !shown) return `#${number} is on branch ${branch}, but ${current ?? 'no branch'} is checked out in this copy: aw resume ${number}`;
   return exhausted(role, retries, work);
 }
 
@@ -84,55 +84,55 @@ function workProblem({ approval, retries, write }, role, work) {
  * @param runs roles that were started, with id, role, root, startedAt, endedAt and their limits
  */
 export function checkStart({ config, errors, role, runs, root, now, work }) {
-  if (errors.length) return deny(`Ayar geçersiz, bu yüzden hiçbir rol başlamaz:\n- ${errors.join('\n- ')}`);
-  if (role === 'orchestrator') return deny('orchestrator ana oturumdur, ayrıca başlatılamaz.');
-  if (!ROLES.includes(role)) return deny(`"${role ?? 'belirtilmemiş'}" kayıtlı bir rol değil. Kayıtlı roller: ${ROLES.slice(1).join(', ')}.`);
+  if (errors.length) return deny(`The settings are invalid, so no role starts:\n- ${errors.join('\n- ')}`);
+  if (role === 'orchestrator') return deny('The orchestrator is the main session and cannot be started besides.');
+  if (!ROLES.includes(role)) return deny(`"${role ?? 'not given'}" is not a registered role. The roles: ${ROLES.slice(1).join(', ')}.`);
   const settings = config.agents[role];
-  if (!settings.enabled) return deny(`${role} rolü kapalı. Kullanıcı isterse açılır: aw config set agents.${role}.enabled true`);
+  if (!settings.enabled) return deny(`The ${role} role is off. The user can switch it on: aw config set agents.${role}.enabled true`);
   const problem = workProblem(settings, role, work);
   if (problem) return deny(problem);
   const writer = writes(config, role) && writerIn(runs, root, now);
-  if (writer) return deny(`${writer.role} hâlâ çalışıyor görünüyor (${writer.id}). Aynı kopyada tek rol yazabilir; bitmesini bekle. Gerçekten durduysa kaydını kapat: aw runs end ${writer.id}`);
-  return settings.mode === 'manual' ? ask(`${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`) : null;
+  if (writer) return deny(`${writer.role} still seems to be at work (${writer.id}). Only one role can write in a copy; wait until it has ended. If it has really stopped, close its record: aw runs end ${writer.id}`);
+  return settings.mode === 'manual' ? ask(PERMISSION.startRole(role)) : null;
 }
 
 /** Whether the main session may start this agent. The other parameters are those of checkStart. */
 export function checkSpawn({ call, caller, ...start }) {
   const { config, errors } = start;
   const role = call.subagent_type;
-  if (caller.agent) return deny('Roller başka ajan başlatamaz. Neye ihtiyacın olduğunu raporunda yaz.');
+  if (caller.agent) return deny('A role cannot start another agent. Say in your report what you need.');
   if (HELPERS.has(role)) return null;
   const settings = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) ? config.agents[role] : null;
   if (!settings?.enabled) return checkStart({ ...start, role });
-  if (settings.provider !== 'anthropic') return deny(`${role} rolü Codex ile çalışır. Şu komutla başlat: aw run ${role}`);
+  if (settings.provider !== 'anthropic') return deny(`The ${role} role runs with Codex. Start it with this command: aw run ${role}`);
   const extra = ['model', 'effort', 'isolation'].find((key) => call[key] !== undefined);
-  if (extra) return deny(`Çağrıdaki "${extra}" rolün ayarını ezer. Onu çıkarıp yeniden dene; model ve efor yalnızca ayardan gelir.`);
+  if (extra) return deny(`"${extra}" in the call would override the settings of the role. Leave it out and try again; the model and the effort come only from the settings.`);
   const main = config.agents.orchestrator;
-  if (caller.model === undefined) return deny('Ana oturumun modeli okunamıyor. Claude Code en az 2.1.345 olmalı.');
-  if (!sameModel(caller.model, main.model)) return deny(`Ana oturum ${caller.model} ile çalışıyor, ayarda ${main.model} yazıyor. Kullanıcıdan şunu yazmasını iste: /model ${main.model}`);
-  if (caller.effort !== main.effort) return deny(`Ana oturumun eforu ${caller.effort ?? 'okunamıyor'}, ayarda ${main.effort} yazıyor. Kullanıcıdan şunu yazmasını iste: /effort ${main.effort}`);
+  if (caller.model === undefined) return deny('The model of the main session cannot be read. Claude Code has to be 2.1.345 or newer.');
+  if (!sameModel(caller.model, main.model)) return deny(`The main session runs with ${caller.model}, the settings say ${main.model}. Ask the user to type: /model ${main.model}`);
+  if (caller.effort !== main.effort) return deny(`The effort of the main session is ${caller.effort ?? 'not readable'}, the settings say ${main.effort}. Ask the user to type: /effort ${main.effort}`);
   return checkStart({ ...start, role });
 }
 
 /** Why the work of a role cannot be used, or null. The model and the effort are the ones that really ran. */
 export function checkModel({ config, role, model, effort }) {
   const settings = config.agents[role];
-  if (!sameModel(model, settings.model)) return `${role} rolü ${settings.model} ile çalışmalıydı, çalışan model: ${model ?? 'okunamadı'}. Başka bir model seçme, kullanıcıya sor.`;
-  if (effort !== settings.effort) return `${role} rolü ${settings.effort} eforuyla çalışmalıydı, çalışan efor: ${effort ?? 'okunamadı'}. Kullanıcıya sor.`;
+  if (!sameModel(model, settings.model)) return `The ${role} role should run with ${settings.model}, but the model that ran was: ${model ?? 'not readable'}. Do not choose another model, ask the user.`;
+  if (effort !== settings.effort) return `The ${role} role should run with the effort ${settings.effort}, but the one that ran was: ${effort ?? 'not readable'}. Ask the user.`;
   return null;
 }
 
 /** Why a role must not go on, or null. */
 export function checkRun({ config, errors, run, runs, model, effort, now }) {
-  if (errors.length) return `Ayar geçersiz: ${errors[0]}`;
+  if (errors.length) return `The settings are invalid: ${errors[0]}`;
   const settings = config.agents[run.role];
-  if (!settings.enabled) return `${run.role} rolü kapatıldı.`;
+  if (!settings.enabled) return `The ${run.role} role was switched off.`;
   const wrong = checkModel({ config, role: run.role, model, effort });
   if (wrong) return wrong;
-  if (now - run.startedAt > settings.timeoutMinutes * MINUTE) return `${run.role} rolünün süresi doldu (${settings.timeoutMinutes} dakika).`;
+  if (now - run.startedAt > settings.timeoutMinutes * MINUTE) return `The time of the ${run.role} role is over (${settings.timeoutMinutes} minutes).`;
   // Two roles that were started in one breath both passed the check at their start; the first one goes on.
   const writer = writes(config, run.role) && writerIn(runs, run.root, now);
-  return writer && writer.id !== run.id ? `${writer.role} bu kopyada daha önce yazmaya başladı (${writer.id}). ${run.role}, o bitince yeniden başlatılmalı.` : null;
+  return writer && writer.id !== run.id ? `${writer.role} began to write in this copy earlier (${writer.id}). Start ${run.role} again when that one has ended.` : null;
 }
 
 /** The settings that count for a run in the project. In a small job no tester works, so the coder writes the acceptance tests too. For the portfolio it writes nothing here. */
@@ -143,8 +143,8 @@ export function settingsFor(config, { role, small, portfolio }) {
 
 /** Why nobody writes this file, or null. */
 function closed(path) {
-  if (/^\.git(\/|$)/i.test(path)) return 'Git\'in kendi klasörüne yazılamaz.';
-  return /^\.agentic\/config\.json$/i.test(path) ? 'Ayar dosyası elle değişmez. Kullanıcı isterse: aw config set, sonra aw config publish.' : null;
+  if (/^\.git(\/|$)/i.test(path)) return 'Nobody may write into Git\'s own folder.';
+  return /^\.agentic\/config\.json$/i.test(path) ? 'The settings file is not changed by hand. If the user wants a change: aw config set, then aw config publish.' : null;
 }
 
 /** Why a role may not write this file, or null. The path is given from the root of the working copy with "/". */
@@ -152,7 +152,7 @@ export function checkWrite({ config, role, path }) {
   const reason = closed(path);
   if (reason) return reason;
   const rules = config.agents?.[role]?.write ?? [];
-  return allowed(rules, path) ? null : `${role} rolü ${path} dosyasını değiştiremez. Yazabildiği yerler: ${rules.join(', ') || 'yok'}.`;
+  return allowed(rules, path) ? null : `The ${role} role cannot change ${path}. It may write here: ${rules.join(', ') || 'nowhere'}.`;
 }
 
 /**
@@ -190,7 +190,7 @@ function split(args, valued) {
   return { flags, rest, has: (...names) => flags.some(([name]) => names.includes(name)), values: (...names) => flags.filter(([name]) => names.includes(name)).map(([, value]) => value) };
 }
 
-const WRITE_OUT = `Hedefi açık yaz: git push ${ONLY_THIS.join(' ')} -u origin HEAD:refs/heads/<dal>`;
+const WRITE_OUT = `Name the target: git push ${ONLY_THIS.join(' ')} -u origin HEAD:refs/heads/<branch>`;
 /** Short names behind which nobody sees what Git does. */
 const HIDING = /^!|\b(push|send-pack|http-push|subtree|commit|checkout|switch|branch|symbolic-ref|config|remote)\b/;
 
@@ -205,30 +205,30 @@ function gitProblem(args, { role, config, branch, plain, short, defaultBranch, p
   while (args[i]?.startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source'].includes(args[i]) ? 2 : 1;
   const elsewhere = args.slice(0, i).some((arg) => /^(-C|-c|--(git-dir|work-tree|namespace|config-env))/.test(arg));
   const [verb, ...rest] = args.slice(i);
-  if ([...args.slice(0, i), ...(verb === 'config' ? rest : [])].some((arg) => /^(--config-env=)?alias\./i.test(arg))) return 'Git için kısaltma tanımlama; komutun kendisini yaz.';
-  if (/[$`]/.test(verb ?? '')) return 'Hangi Git komutunun çalışacağı kesin değil. Adını açık yaz.';
-  if (Object.hasOwn(short, verb ?? '') && HIDING.test(short[verb])) return `"git ${verb}" bir kısaltma. Komutun kendisini yaz: ${short[verb].startsWith('!') ? '' : 'git '}${short[verb]}`;
-  if (['send-pack', 'http-push'].includes(verb) || (verb === 'subtree' && rest.includes('push'))) return 'Dal yalnızca git push ile gönderilir.';
-  if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'Orchestrator commit ve push yapmaz; bu işi bir rol yapar.' : `${role} rolü yalnızca okur, commit ve push yapamaz.`;
-  if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `${portfolio ? 'Kopyayı' : 'Sayfaları'} iş akışı denetler ve commit eder. Dosyaları bırak ve raporunu yaz.`;
-  if (verb === 'push' && role === 'refactor') return 'Dalı iş akışı gönderir. Commit et ve raporunu yaz.';
+  if ([...args.slice(0, i), ...(verb === 'config' ? rest : [])].some((arg) => /^(--config-env=)?alias\./i.test(arg))) return 'Do not define a short form for Git; write the command itself.';
+  if (/[$`]/.test(verb ?? '')) return 'It is not certain which Git command would run. Write its name.';
+  if (Object.hasOwn(short, verb ?? '') && HIDING.test(short[verb])) return `"git ${verb}" is a short form. Write the command itself: ${short[verb].startsWith('!') ? '' : 'git '}${short[verb]}`;
+  if (['send-pack', 'http-push'].includes(verb) || (verb === 'subtree' && rest.includes('push'))) return 'A branch is only sent with git push.';
+  if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'The orchestrator does not commit or push; a role does that.' : `The ${role} role only reads and cannot commit or push.`;
+  if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `The workflow checks and commits ${portfolio ? 'the copy' : 'the pages'}. Leave the files and write your report.`;
+  if (verb === 'push' && role === 'refactor') return 'The workflow pushes the branch. Commit and write your report.';
   if (verb !== 'push') return null;
   const { flags, has, values, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--recurse-submodules', '--repo', '--receive-pack', '--exec']);
-  if (flags.some(([name]) => /^(--(force|mirror|all|branches|delete|prune)|-[fd]$)/.test(name))) return 'Zorlayarak, silerek veya toplu push yapılamaz.';
-  if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
+  if (flags.some(([name]) => /^(--(force|mirror|all|branches|delete|prune)|-[fd]$)/.test(name))) return 'No push may force, delete or send several branches at once.';
+  if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Only the release workflow makes tags.';
   const other = flags.find(([name]) => !PUSH_FLAGS.has(name));
-  if (other) return `git push ${other[0]} kullanılamaz. ${WRITE_OUT}`;
-  if (values('--recurse-submodules').some((value) => !['no', 'check'].includes(value))) return 'İçerideki depolar bu push ile gönderilemez.';
+  if (other) return `git push ${other[0]} cannot be used. ${WRITE_OUT}`;
+  if (values('--recurse-submodules').some((value) => !['no', 'check'].includes(value))) return 'The repositories inside this one cannot be sent with this push.';
   // Git's settings can lead even `git push origin feature` to the default branch and send tags or other repositories along with any push.
   const exact = ONLY_THIS.every((flag) => has(flag)) && refs.length > 0 && refs.every((ref) => ref.includes(':'));
-  if (!exact && (!plain || elsewhere)) return `Git ayarları bu push'u başka bir dala götürebilir veya yanında etiket ya da başka bir depo gönderebilir. ${WRITE_OUT}`;
+  if (!exact && (!plain || elsewhere)) return `The settings of Git could send this push to another branch, or a tag or another repository with it. ${WRITE_OUT}`;
   for (const ref of refs.length ? refs : ['HEAD']) {
-    if (ref.startsWith('+') || ref.startsWith(':')) return 'Zorlayarak veya silerek push yapılamaz.';
+    if (ref.startsWith('+') || ref.startsWith(':')) return 'No push may force or delete.';
     const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
-    if (ref === 'tag' || /^(refs\/)?tags\/|^v?\d+(\.\d+)+|^v\d+$/.test(name)) return 'Etiketi yalnızca yayın iş akışı oluşturur.';
+    if (ref === 'tag' || /^(refs\/)?tags\/|^v?\d+(\.\d+)+|^v\d+$/.test(name)) return 'Only the release workflow makes tags.';
     const target = name !== 'HEAD' && name !== '@' ? name : branch;
-    if (!target || /[$*{}]/.test(target)) return `Hangi dala push yapıldığı kesin değil. ${WRITE_OUT}`;
-    if (['master', 'main', defaultBranch].includes(target)) return `${target} dalına doğrudan push yapılamaz; değişiklik PR ile gelir.`;
+    if (!target || /[$*{}]/.test(target)) return `It is not certain which branch this push goes to. ${WRITE_OUT}`;
+    if (['master', 'main', defaultBranch].includes(target)) return `Nothing is pushed directly to ${target}; a change comes with a pull request.`;
   }
   return null;
 }
@@ -251,7 +251,7 @@ const MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread', 'addP
 /** Why a question to GraphQL may not be sent, or null. */
 function graphqlProblem(queries) {
   const [query = ''] = queries;
-  const unclear = 'GraphQL sorgusu komutta açık yazılmalı.';
+  const unclear = 'A GraphQL query has to be written in the command itself.';
   if (queries.length !== 1 || query.startsWith('@') || query.includes('$()')) return unclear;
   // Texts and comments can look like anything, and a comma means as little as a space.
   const text = query.replace(/"""(?:\\"""|[^])*?"""|"(?:\\.|[^"\\\n])*"|#[^\r\n]*/g, (part) => (part.startsWith('#') ? ' ' : '""')).replaceAll(',', ' ').trim();
@@ -259,11 +259,11 @@ function graphqlProblem(queries) {
   if (text.replace(/\([^()]*\)/g, '').includes('$')) return unclear;
   if (!/\bmutation\b/.test(text)) return null;
   const called = [...text.replace(/\bmutation\s+\w+\s*\(/g, '').matchAll(/(\w+)\s*\(/g)].map((m) => m[1]);
-  return called.length === 0 || called.some((name) => !MUTATIONS.has(name)) ? 'Bu GitHub değişikliği izinli değil.' : null;
+  return called.length === 0 || called.some((name) => !MUTATIONS.has(name)) ? 'This change on GitHub is not allowed.' : null;
 }
 
 /** A work item with its approvals is an issue. So a new one is opened only with a text that can be read from the command. */
-const UNSEEN = 'Yeni Issue\'nun başlığı ve metni komutta açık yazılmalı (--title, --body); dosyadan, girdiden veya değişkenden gelemez. Yeni iş için: aw new <başlık>';
+const UNSEEN = 'The title and the text of a new issue have to be written in the command itself (--title, --body); they cannot come from a file, from the input or from a variable. For a new work item: aw new <title>';
 /** Options for a new issue, each with a value. Another one could bring a text from somewhere else. */
 const NEW_ISSUE = ['-t', '--title', '-b', '--body', '-l', '--label', '-a', '--assignee', '-m', '--milestone', '-p', '--project', '-R', '--repo'];
 
@@ -287,7 +287,7 @@ function ghApiProblem(args) {
   const { method, path, fields, rest, has, values } = apiCall(args);
   if (path === 'graphql') return graphqlProblem(has('--input') ? [] : fields.flatMap((v) => (v.startsWith('query=') ? [v.slice(6)] : [])));
   if (['GET', 'HEAD'].includes(method)) return null;
-  if (!API_WRITES.some((rule) => rule.test(`${method} ${path}`))) return `Bu GitHub değişikliği izinli değil: ${method} ${path || '?'}`;
+  if (!API_WRITES.some((rule) => rule.test(`${method} ${path}`))) return `This change on GitHub is not allowed: ${method} ${path || '?'}`;
   // With -F gh reads a value that starts with "@" from a file.
   const hidden = has('--input') || values('-F', '--field').some((field) => /^[^=]*=@/.test(field)) || fields.some((field) => field.includes('$'));
   return path.endsWith('/issues') && (rest.length > 2 || hidden) ? UNSEEN : null;
@@ -311,18 +311,18 @@ function ghProblem(args) {
   const [area, verb] = rest;
   const leading = leadingWords(args);
   // The text of an issue is looked for in every word, because the value of another option can look like an option too.
-  if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && args.some((arg) => /^(--body|-[bF])/.test(arg)))) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
+  if (args.some((arg) => arg.includes(RECORD)) || (area === 'issue' && verb === 'edit' && args.some((arg) => /^(--body|-[bF])/.test(arg)))) return 'Only aw writes the record of a work item, and only the approval card an approval.';
   // gh also takes an option in front of the command it belongs to, as in `gh pr --subject x merge`. Then nobody can tell which word is the command.
-  if (area !== leading[0] || (!['api', 'browse', 'status'].includes(area) && verb !== leading[1])) return 'Hangi gh komutunun çalışacağı kesin değil. Seçenekleri komutun adından sonra yaz.';
+  if (area !== leading[0] || (!['api', 'browse', 'status'].includes(area) && verb !== leading[1])) return 'It is not certain which gh command would run. Write the options after the name of the command.';
   if (area === 'api') return ghApiProblem(args);
-  if ([area, verb].some((word) => /[$`]/.test(word ?? ''))) return 'Hangi gh komutunun çalışacağı kesin değil. Adını açık yaz.';
+  if ([area, verb].some((word) => /[$`]/.test(word ?? ''))) return 'It is not certain which gh command would run. Write its name.';
   if (area === 'issue' && ['create', 'new'].includes(verb)) return newIssueProblem(args);
-  if (area === 'pr' && verb === 'merge') return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
-  if (area === 'pr' && verb === 'review' && has('--approve', '-a')) return 'Ajan bir PR\'ı onaylayamaz.';
-  if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Etiketleri yalnızca kullanıcı kaldırır.';
-  if (area === 'auth' && (verb !== 'status' || has('--show-token', '-t'))) return 'GitHub girişi ve anahtarı ajanlara kapalıdır.';
-  if (area && (!Object.hasOwn(GH, area) || (GH[area] && !GH[area].includes(verb)))) return `gh ${area} ${verb ?? ''} ajanlara kapalıdır.`;
-  return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'Issue silinemez ve taşınamaz.' : null;
+  if (area === 'pr' && verb === 'merge') return 'The merge gate or the user merges a pull request.';
+  if (area === 'pr' && verb === 'review' && has('--approve', '-a')) return 'An agent cannot approve a pull request.';
+  if (['pr', 'issue'].includes(area) && has('--remove-label')) return 'Only the user removes labels.';
+  if (area === 'auth' && (verb !== 'status' || has('--show-token', '-t'))) return 'The login of GitHub and its key are closed to agents.';
+  if (area && (!Object.hasOwn(GH, area) || (GH[area] && !GH[area].includes(verb)))) return `gh ${area} ${verb ?? ''} is closed to agents.`;
+  return area === 'issue' && ['delete', 'transfer'].includes(verb) ? 'An issue cannot be deleted or moved.' : null;
 }
 
 /**
@@ -371,41 +371,37 @@ export function mayWrite(text) {
 
 /** Commands that change something. Everybody may look. */
 const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'refactor', 'block', 'retry', 'done', 'cancel'];
-/** Commands the user decides about, with the question they get. */
-const QUESTIONS = {
-  cancel: (number) => `#${number} işi iptal edilsin mi? Issue ve açık PR'ı kapanır.`,
-  retry: (number, role) => `${role ? `#${number} işinde ${role}` : number} yeniden denensin mi? Deneme sınırı dolmuştu.`,
-};
 
 function problem(argv, context) {
   const [name = '', ...args] = argv;
-  if (name.startsWith('$') && context.named) return deny('Hangi programın çalışacağı kesin değil. Komutun kendisini yaz, değişkene koyma.');
-  if (/^(curl|wget|https?|xh|invoke-(restmethod|webrequest)|irm|iwr)$/.test(name) && args.some((arg) => /\b(api|uploads)\.github\.com\b/i.test(arg))) return deny('GitHub\'a gh api ile ulaş; orada neyin değişebileceği denetlenir.');
-  if (BLOCKED.includes(started(argv))) return deny(`${started(argv)} programı incelenemediği için çalıştırılmaz. Beceri, onsuz nasıl devam edileceğini kendisi yazıyor.`);
+  if (name.startsWith('$') && context.named) return deny('It is not certain which program would run. Write the command itself, not a variable.');
+  if (/^(curl|wget|https?|xh|invoke-(restmethod|webrequest)|irm|iwr)$/.test(name) && args.some((arg) => /\b(api|uploads)\.github\.com\b/i.test(arg))) return deny('Use gh api to reach GitHub; what can be changed there is checked.');
+  if (BLOCKED.includes(started(argv))) return deny(`${started(argv)} has not been reviewed and is not run. The skill itself says how to go on without it.`);
   if (name === 'git') return deny(gitProblem(args, context));
   if (name === 'gh') {
     const refused = ghProblem(args);
     if (refused !== null) return deny(refused);
     const made = newRepository(args);
-    if (made && context.role !== 'orchestrator') return deny('Yeni depoyu yalnızca orchestrator, kullanıcıya sorarak açar.');
-    if (made?.unclear) return deny('Yeni deponun adı ve görünürlüğü komutta açık yazılmalı ve depo boş açılmalı: gh repo create <ad> --private --add-readme');
-    if (made) return ask(`${made.name} adıyla ${made.isPublic ? 'HERKESE AÇIK' : 'özel'} bir GitHub deposu açılsın mı?`);
+    if (made && context.role !== 'orchestrator') return deny('Only the orchestrator opens a new repository, and asks the user first.');
+    if (made?.unclear) return deny('The name and the visibility of the new repository have to be written in the command itself, and it has to begin empty: gh repo create <name> --private --add-readme');
+    if (made) return ask(PERMISSION.createRepository(made.name, made.isPublic));
     const [area, verb] = leadingWords(args);
-    return area === 'issue' && verb === 'close' ? ask(`Issue kapatılsın mı? gh ${args.join(' ')}`) : null;
+    return area === 'issue' && verb === 'close' ? ask(PERMISSION.closeIssue(`gh ${args.join(' ')}`)) : null;
   }
-  if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Ajan programları doğrudan başlatılmaz. Claude rolü için Agent aracını, Codex rolü için aw run komutunu kullan.');
-  if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Mintlify aracının yalnızca denetleyen ve önizleyen komutları serbest. Hesabı ve yayını kullanıcı yönetir.');
+  if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Agent programs are not started directly. Use the Agent tool for a Claude role and aw run for a Codex role.');
+  if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Only the commands of Mintlify that check and preview are free. The user manages the account and the publishing.');
   const { script, own } = ownScript(argv);
   if (!script) return null;
-  if (script === 'hook') return deny('Kancayı yalnızca Claude Code çalıştırır.');
+  if (script === 'hook') return deny('Only Claude Code runs the hook.');
   const [verb, action, ...more] = own;
-  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && action) ? deny('Bu komutu yalnızca orchestrator çalıştırır.') : null;
-  if (Object.hasOwn(QUESTIONS, verb)) return ask(QUESTIONS[verb](action, more[0]));
-  if (verb === 'portfolio' && action === 'skip') return ask('Son sürüm portföyde gösterilmesin mi? Açık portföy PR\'ı varsa kapanır.');
-  if (verb === 'resume' && own.includes('--takeover')) return ask(`#${action} işini bu oturum devralsın mı? Başka bir oturumda bir rol hâlâ çalışıyor olabilir.`);
-  if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(`${action} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`);
+  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && action) ? deny('Only the orchestrator runs this command.') : null;
+  if (verb === 'cancel') return ask(PERMISSION.cancel(action));
+  if (verb === 'retry') return ask(PERMISSION.retry(action, more[0]));
+  if (verb === 'portfolio' && action === 'skip') return ask(PERMISSION.skipPortfolio());
+  if (verb === 'resume' && own.includes('--takeover')) return ask(PERMISSION.takeOver(action));
+  if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(PERMISSION.startRole(action));
   if (verb !== 'config' || !action) return null;
-  return ask(action === 'publish' ? 'Bu oturumun geçici ayarını kalıcı yapan PR açılsın mı?' : `Bu oturumun ayarı değişsin mi? ${own.slice(2).join(' ')}`);
+  return ask(action === 'publish' ? PERMISSION.keepSettings() : PERMISSION.changeSettings(own.slice(2).join(' ')));
 }
 
 /** What has to be readable before it may run. */
@@ -422,8 +418,8 @@ export function checkCommand({ config, role, text, branch, plain = false, short 
   const list = commands(text);
   const named = GUARDED.test(text);
   // The files of a role are looked at when it ends, so nothing it started may go on.
-  if (ROLES.includes(role) && role !== 'orchestrator' && leavesRunning(text)) return deny('Bu komut bittikten sonra da çalışan bir program bırakır. Onu & veya benzeriyle değil, aracın run_in_background seçeneğiyle başlat ve raporundan önce TaskStop ile durdur.');
-  if (!list) return named ? deny('Komut çözümlenemedi. Tırnakları kontrol et veya komutu daha basit yaz.') : null;
+  if (ROLES.includes(role) && role !== 'orchestrator' && leavesRunning(text)) return deny('This command leaves a program behind that goes on after it. Do not start it with & or the like but with the run_in_background option of the tool, and stop it with TaskStop before your report.');
+  if (!list) return named ? deny('The command could not be read. Check the quotes or write it in a simpler way.') : null;
   const found = [];
   // Such a variable can lead Git to another repository or to other settings.
   let here = /\bGIT_\w+/.test(text) ? { branch: null, plain: false } : { branch, plain };
@@ -451,13 +447,13 @@ export function writtenFiles(text) {
 export function checkTool(name, input) {
   if (!name.startsWith('mcp__')) return null;
   const tool = name.split('__').at(-1);
-  if (JSON.stringify(input ?? {}).includes(RECORD) || (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.method !== 'create' && input?.body !== undefined)) return 'İş kaydını yalnızca aw, onayı yalnızca onay kartı yazar.';
-  if (/merge_pull_request|auto_merge/.test(tool)) return 'PR\'ı birleştirme kapısı veya kullanıcı birleştirir.';
-  if (input?.event === 'APPROVE') return 'Ajan bir PR\'ı onaylayamaz.';
+  if (JSON.stringify(input ?? {}).includes(RECORD) || (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.method !== 'create' && input?.body !== undefined)) return 'Only aw writes the record of a work item, and only the approval card an approval.';
+  if (/merge_pull_request|auto_merge/.test(tool)) return 'The merge gate or the user merges a pull request.';
+  if (input?.event === 'APPROVE') return 'An agent cannot approve a pull request.';
   // Such a call replaces all labels, and "hold" may be one of them.
-  if (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.labels && input.method !== 'create') return 'Etiketleri yalnızca kullanıcı kaldırır. Eklemek için: gh issue edit --add-label';
-  if (/push_files|create_or_update_file|delete_file/.test(tool)) return 'Dosyalar iş dalında commit edilir, GitHub üzerinden doğrudan yazılmaz.';
-  if (/^(create|fork|delete)_repository$/.test(tool)) return 'Yeni depo agent-workflow:setup becerisindeki adımlarla açılır; adını ve görünürlüğünü kullanıcı onaylar.';
-  if (/(create|update|delete)_release|run_workflow|dispatch/.test(tool) || input?.method === 'run_workflow') return 'Yayın ve iş akışı başlatmak ajanlara kapalıdır.';
+  if (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.labels && input.method !== 'create') return 'Only the user removes labels. To add one: gh issue edit --add-label';
+  if (/push_files|create_or_update_file|delete_file/.test(tool)) return 'Files are committed on the work branch and not written directly through GitHub.';
+  if (/^(create|fork|delete)_repository$/.test(tool)) return 'A new repository is opened as the skill agent-workflow:setup says; the user approves its name and its visibility.';
+  if (/(create|update|delete)_release|run_workflow|dispatch/.test(tool) || input?.method === 'run_workflow') return 'Releases and the start of workflows are closed to agents.';
   return null;
 }

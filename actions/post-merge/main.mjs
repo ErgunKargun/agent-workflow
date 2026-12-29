@@ -32,7 +32,7 @@ for (const other of works) {
 
 const run = { jobs: resultsOf(input('needs')), reported: input('reported').split(',').map((name) => name.trim()), ...readReports(input('reports')) };
 const unknown = run.reported.filter((name) => !(name in run.jobs));
-if (unknown.length) throw new Error(`"reported" içindeki iş "needs" içinde yok: ${unknown.join(', ')}`);
+if (unknown.length) throw new Error(`A job in "reported" is not in "needs": ${unknown.join(', ')}`);
 const failures = failuresOf({ ...run, criteria: due, unreadable: work && !work.record ? [work.number] : [] });
 const defects = (await all(`${here}/issues?state=open&labels=${DEFECT.name}`)).filter(({ user }) => user?.login === BOT);
 const { fresh, known, gone, unproven } = compare(failures, defects, provenBy({ ...run, criteria: due, readable: works.filter(({ record }) => record).map(({ number }) => number) }));
@@ -42,7 +42,7 @@ const opened = [];
 for (const [item, group] of Map.groupBy(fresh, (failure) => failure.item ?? work?.number)) {
   const text = report(group, { item, pull: pull?.number, commit, run: page, criteria: [...due, ...(work ? criteriaOf(work) : [])] });
   const { number, labels } = await api(`${here}/issues`, { method: 'POST', body: { ...text, labels: [DEFECT.name] } });
-  if (!labels.some(({ name }) => name === DEFECT.name)) throw new Error(`#${number} açıldı, ama "${DEFECT.name}" etiketi konamadı. Etiketsiz kayıt sürümü durdurmaz.`);
+  if (!labels.some(({ name }) => name === DEFECT.name)) throw new Error(`#${number} was opened, but not its label "${DEFECT.name}". A record without the label does not hold up a release.`);
   opened.push(number);
 }
 
@@ -51,25 +51,25 @@ async function close(number, reason) {
   await note(number, reason);
   await api(`${here}/issues/${number}`, { method: 'PATCH', body: { state: 'closed', state_reason: 'completed' } });
 }
-for (const number of known) await note(number, `Hata ${commit} commit'inde de var: ${page}`);
+for (const number of known) await note(number, `The failure is in commit ${commit} as well: ${page}`);
 // A failure that is not in an older commit may have come after it.
 const counts = gone.length + unproven.length > 0 && ended(run) && run.problems.length === 0 && (await api(`${here}/commits/${encodeURIComponent(branchOfRun)}`)).sha === commit;
 const [settled, doubtful] = counts ? [gone, unproven] : [[], []];
-for (const number of settled) await close(number, `Bu hata ${commit} commit'inde yok: ${page}`);
-for (const number of doubtful) await note(number, `Hata ${commit} commit'inde çıkmadı, ama giderildiği de görülmedi: ${page}\n\nTesti atlanmış, adı değişmiş veya kaldırılmış olabilir. Bu yüzden kayıt açık kalıyor. Hatanın giderildiğinden eminsen kaydı sen kapat.`);
+for (const number of settled) await close(number, `This failure is not in commit ${commit}: ${page}`);
+for (const number of doubtful) await note(number, `The failure did not show in commit ${commit}, but neither did its correction: ${page}\n\nIts test may have been skipped, renamed or removed. So the record stays open. Close it yourself if you are sure that the failure is gone.`);
 // Missing documentation and what a person has found by hand show in no test. The pull request that puts it right closes the record.
 const fixes = work?.record?.state.fixes;
 if (fixes && work.record.state.branch === pull.head.ref) {
   const found = await unlessMissing(api(`${here}/issues/${fixes.number}`));
-  if (found?.state === 'open' && linkOf(found.body) === work.number && (fixes.label === DEBT.name || found.user?.login !== BOT)) await close(found.number, `#${pull.number} ile giderildi.`);
+  if (found?.state === 'open' && linkOf(found.body) === work.number && (fixes.label === DEBT.name || found.user?.login !== BOT)) await close(found.number, `Corrected with #${pull.number}.`);
 }
 
 const list = (numbers) => numbers.map((number) => `#${number}`).join(', ');
-const result = failures.length ? 'geçmedi' : 'geçti';
+const result = failures.length ? 'failed' : 'passed';
 show(
-  `## Birleştirme sonrası: ${result}`, '', ...failures.map(({ name }) => `- ${quoted(name)}`),
-  ...(failures.length ? ['', `Hata kaydı: ${list([...opened, ...known])}`] : []), ...(settled.length ? ['', `Hatası kalmadığı için kapatıldı: ${list(settled)}`] : []),
-  ...(doubtful.length ? ['', `Giderildiği görülmediği için açık kaldı: ${list(doubtful)}`] : []),
+  `## After the merge: ${result}`, '', ...failures.map(({ name }) => `- ${quoted(name)}`),
+  ...(failures.length ? ['', `Record of the failure: ${list([...opened, ...known])}`] : []), ...(settled.length ? ['', `Closed, because nothing of it is left: ${list(settled)}`] : []),
+  ...(doubtful.length ? ['', `Still open, because no correction was seen: ${list(doubtful)}`] : []),
 );
-console.log(`Birleştirme sonrası: ${result}`);
-if (failures.length) fail(`${failures.length} hata, kaydı ${list([...opened, ...known])}: ${failures.map(({ name }) => name).join('; ')}`);
+console.log(`After the merge: ${result}`);
+if (failures.length) fail(`${failures.length} failures, record ${list([...opened, ...known])}: ${failures.map(({ name }) => name).join('; ')}`);

@@ -74,13 +74,13 @@ export async function readReview(project, pull) {
   return describe({ pull, repository, checks: checks.filter(({ name }) => name !== GATE_JOB), statuses, comments, reviews, files, unresolvedThreads });
 }
 
-/** The headings the user wants in every pull request, in Turkish or in English. templates/pull_request_template.md has the same. */
-export const PULL_HEADINGS = [['Özet', 'Summary'], ['Gereksinimler', 'Requirements'], ['Teknik değişiklikler', 'Technical changes'], ['Testler', 'Tests'], ['Bilinen riskler', 'Known risks'], ['Bozucu değişiklikler', 'Breaking changes'], ['Doküman etkisi', 'Documentation impact']];
+/** The headings the user wants in every pull request. templates/pull_request_template.md has the same. */
+export const PULL_HEADINGS = ['Summary', 'Requirements', 'Technical changes', 'Tests', 'Known risks', 'Breaking changes', 'Documentation impact'];
 
 /** Stops when a description lacks one of them. An empty one leaves everything as it is. */
 export function checkHeadings(text) {
-  const missing = text ? PULL_HEADINGS.filter((names) => !names.some((name) => new RegExp(`^#+\\s+${name}\\s*$`, 'im').test(text))) : [];
-  if (missing.length) throw new Error(`PR açıklamasında eksik başlıklar: ${missing.map((names) => names.join(' / ')).join(', ')}`);
+  const missing = text ? PULL_HEADINGS.filter((name) => !new RegExp(`^#+\\s+${name}\\s*$`, 'im').test(text)) : [];
+  if (missing.length) throw new Error(`The description of the pull request lacks these headings: ${missing.join(', ')}`);
 }
 
 /** Opens a draft for the review, or makes a draft of it again. REST has no way to do it; the cloud offers addresses of its own, elsewhere `gh` does it. */
@@ -88,7 +88,7 @@ export async function markReady(project, number, ready = true) {
   const { path, repository, options } = placeOf(project);
   if (project.environment === 'cloud') return api('POST', `${path}/pulls/${number}/ccr/${ready ? 'ready_for_review' : 'convert_to_draft'}`, {}, options);
   const { code, stderr } = await run('gh', ['pr', 'ready', String(number), '--repo', repository, ...(ready ? [] : ['--undo'])], { timeoutMs: 60_000 });
-  if (code !== 0) throw new Error(`PR #${number} ${ready ? 'incelemeye açılamadı' : 'taslağa çevrilemedi'}: ${stderr.trim() || 'cevap gelmedi'}`);
+  if (code !== 0) throw new Error(`PR #${number} ${ready ? 'could not be opened for review' : 'could not be turned into a draft'}: ${stderr.trim() || 'no answer'}`);
 }
 
 /**

@@ -68,15 +68,15 @@ export function workflowProblems(files, { checks, release }) {
   const silent = gate && !ours.some((workflow) => seesLabels(workflow) && heard.includes(workflow.name));
   const open = Object.entries(files).filter(([file, text]) => text.includes(GAP) && (file !== RELEASE || release.production)).map(([file]) => file);
   return [
-    ...(gate ? [] : ['Birleştirme kapısı yok (review-gate.yml), hiçbir PR kendiliğinden birleşmez.']),
-    ...(gate && unheard.length ? [`${gate.file} şu iş akışlarının bittiğini duymuyor, bu yüzden kapı hazır bir PR'ı saatlerce bekletebilir: ${unheard.join(', ')}. Adlarını workflow_run altındaki listeye yaz.`] : []),
-    ...(silent ? [`${gate.file} bir etiketin kaldırıldığını duymuyor, bu yüzden "hold" kalkınca hazır bir PR saatlerce bekleyebilir. workflow_run altındaki listede, pull_request'in unlabeled olayında başlayan bir iş akışının adı durmalı. aw init bunun için label.yml dosyasını ekler, adı Label.`] : []),
-    ...(gate && !next.includes(TESTS) ? [`${gate.file} birleştirmeden sonra ${TESTS} iş akışını başlatmıyor. Gereken satır: after-merge: ${[...next, TESTS].join(', ')}`] : []),
-    ...(missing.length ? [`PR'da çalışan şu işler yok: ${missing.join(', ')}. Ayardaki "checks" onları istediği için hiçbir PR birleşmez.`] : []),
-    ...(checks.includes('acceptance') && !ours.some(({ text }) => /^\s*name:\s*['"]?junit/m.test(text)) ? ['PR\'da çalışan hiçbir iş test raporunu "junit" adıyla yüklemiyor, bu yüzden kriterlerin testi görülemez.'] : []),
-    ...(uses(files[TESTS], '/actions/post-merge') ? [] : [`${TESTS} yok veya hatayı kayda geçiren action'ı kullanmıyor.`]),
-    ...(!release.enabled || uses(files[RELEASE], '/actions/release') ? [] : [`${RELEASE} yok veya sürümü çıkaran action'ı kullanmıyor.`]),
-    ...(open.length ? [`Projenin kendi komutları yazılmamış: ${open.join(', ')}`] : []),
+    ...(gate ? [] : ['There is no merge gate (review-gate.yml), so no pull request is merged by itself.']),
+    ...(gate && unheard.length ? [`${gate.file} does not hear when these workflows end, so the gate can keep a ready pull request waiting for hours: ${unheard.join(', ')}. Write their names into the list under workflow_run.`] : []),
+    ...(silent ? [`${gate.file} does not hear when a label is taken off, so a ready pull request can wait for hours after "hold" is gone. The list under workflow_run needs the name of a workflow that starts with the event unlabeled of pull_request. aw init adds label.yml for that, its name is Label.`] : []),
+    ...(gate && !next.includes(TESTS) ? [`${gate.file} does not start ${TESTS} after a merge. The line it needs: after-merge: ${[...next, TESTS].join(', ')}`] : []),
+    ...(missing.length ? [`These jobs do not run for pull requests: ${missing.join(', ')}. "checks" in the settings asks for them, so no pull request is merged.`] : []),
+    ...(checks.includes('acceptance') && !ours.some(({ text }) => /^\s*name:\s*['"]?junit/m.test(text)) ? ['No job for pull requests uploads its test report under the name "junit", so the tests of the criteria cannot be seen.'] : []),
+    ...(uses(files[TESTS], '/actions/post-merge') ? [] : [`${TESTS} is missing or does not use the action that records a failure.`]),
+    ...(!release.enabled || uses(files[RELEASE], '/actions/release') ? [] : [`${RELEASE} is missing or does not use the action that makes the release.`]),
+    ...(open.length ? [`The project has not written its own commands: ${open.join(', ')}`] : []),
   ];
 }
 
@@ -95,10 +95,10 @@ export function ruleProblems(rules, checks) {
   const required = parameters('required_status_checks').flatMap((rule) => rule.required_status_checks);
   const free = checks.filter((name) => !required.some(({ context, integration_id: from }) => context === name && from === ACTIONS));
   return [
-    ...(parameters('pull_request').length ? [] : ['Dala PR olmadan da push edilebiliyor.']),
-    ...(parameters('pull_request').some((rule) => rule.required_review_thread_resolution) ? [] : ['Açık yorum varken de birleştirilebiliyor.']),
-    ...(parameters('non_fast_forward').length ? [] : ['Force push açık.']),
-    ...(parameters('deletion').length ? [] : ['Dal silinebiliyor.']),
-    ...(free.length ? [`Şu denetimler zorunlu değil veya GitHub Actions dışından da bildirilebiliyor: ${free.join(', ')}`] : []),
+    ...(parameters('pull_request').length ? [] : ['The branch can be pushed to without a pull request.']),
+    ...(parameters('pull_request').some((rule) => rule.required_review_thread_resolution) ? [] : ['A merge is possible while a comment is open.']),
+    ...(parameters('non_fast_forward').length ? [] : ['Force pushes are possible.']),
+    ...(parameters('deletion').length ? [] : ['The branch can be deleted.']),
+    ...(free.length ? [`These checks are not required, or something other than GitHub Actions can report them: ${free.join(', ')}`] : []),
   ];
 }

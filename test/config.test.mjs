@@ -59,7 +59,7 @@ test('names every wrong field instead of guessing', () => {
   wrong({ version: 2 }, 'version');
   wrong({ version: undefined }, 'version');
   wrong({ agents: { coder: { efort: 'low' } } }, 'agents.coder.efort');
-  wrong({ agents: { coder: { efort: 'low' } } }, 'böyle bir ayar yok');
+  wrong({ agents: { coder: { efort: 'low' } } }, 'no such setting');
   wrong({ agents: { sre: { model: 'claude-opus-5-6' } } }, 'agents.sre');
   wrong({ colour: 'red' }, 'colour');
   for (const checks of [[], 'check', [''], null]) wrong({ checks }, 'checks');
@@ -102,7 +102,7 @@ test('approvals can be added but not removed', () => {
   assert.deepEqual(errors({ agents: { security: { approval: [] }, analyst: { approval: ['design'] }, refactor: { approval: [] } } }), []);
   for (const role of ['designer', 'coder', 'tester']) assert.match(errors({ agents: { [role]: { approval: [] } } })[0], new RegExp(`agents\\.${role}\\.approval`));
   // No approved item stands behind a refactoring, so there is nothing it could wait for.
-  assert.match(errors({ agents: { refactor: { approval: ['design'] } } })[0], /agents\.refactor\.approval.*boş kalmalı/);
+  assert.match(errors({ agents: { refactor: { approval: ['design'] } } })[0], /agents\.refactor\.approval.*must stay empty/);
 });
 
 test('sets one value without touching the original', () => {

@@ -15,7 +15,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 /** The files of a project that match, without those git ignores. */
 function filesOf(root, ...patterns) {
   const files = git(root, ['ls-files', '-coz', '--exclude-standard', '--', ...patterns]);
-  if (files === null) throw new Error('Projenin dosyaları okunamadı, bu yüzden doküman denetlenemedi. Git\'in nedenini görmek için: git ls-files');
+  if (files === null) throw new Error('The files of the project could not be read, so the documentation was not checked. To see the reason of Git: git ls-files');
   return files.split('\0').filter((path) => path && existsSync(join(root, path)));
 }
 
@@ -28,7 +28,7 @@ export function siteOf(root) {
 
 /** What the tool printed, without its colours, its progress and the hint to update it. */
 const plain = (text) => stripVTControlCharacters(text).split(/\r?\n/).filter((line) => line.trim() && !/checking for broken links|^mint \S+ is available/.test(line)).join('\n');
-const reasonOf = ({ missing, timedOut, stdout, stderr }) => (missing ? 'npx bulunamadı, Node.js ile birlikte gelir' : timedOut ? 'süresi doldu' : plain(`${stdout}\n${stderr}`) || 'cevap gelmedi');
+const reasonOf = ({ missing, timedOut, stdout, stderr }) => (missing ? 'npx was not found, it comes with Node.js' : timedOut ? 'its time was over' : plain(`${stdout}\n${stderr}`) || 'no answer');
 
 /** What the Mintlify tool finds in a site. Its two checks see different mistakes. When one of them could not run, that is a problem too. */
 async function checkSite(root, site) {
@@ -39,14 +39,14 @@ async function checkSite(root, site) {
   try {
     report = JSON.parse(pages.stdout);
   } catch {
-    return [`Sayfalar denetlenemedi (mint validate): ${reasonOf(pages)}`];
+    return [`The pages could not be checked (mint validate): ${reasonOf(pages)}`];
   }
   const problems = report.diagnostics.filter(({ severity }) => severity === 'error').map(({ file, line, message }) => `${join(site, file).replaceAll('\\', '/')}${line ? `:${line}` : ''}: ${message}`);
   // What is wrong with the settings of the site stands only beside the report.
   if (!report.passed && plain(pages.stderr)) problems.push(plain(pages.stderr));
-  if (problems.length === 0 && !(pages.code === 0 && report.passed && report.build.passed)) problems.push(`Sayfalar denetlenemedi (mint validate): ${report.build.reason ?? reasonOf(pages)}`);
+  if (problems.length === 0 && !(pages.code === 0 && report.passed && report.build.passed)) problems.push(`The pages could not be checked (mint validate): ${report.build.reason ?? reasonOf(pages)}`);
   const links = await mint('broken-links', '--check-anchors');
-  return links.code === 0 ? problems : [...problems, `Bağlantılar (mint broken-links): ${reasonOf(links)}`];
+  return links.code === 0 ? problems : [...problems, `Links (mint broken-links): ${reasonOf(links)}`];
 }
 
 /** The links of a Markdown file that lead to nothing in the project. One that leaves the project may be a page of GitHub. */
@@ -57,7 +57,7 @@ function deadLinks(root, path) {
     const target = resolve(link.startsWith('/') ? root : dirname(join(root, path)), link.replace(/^\/+|[?#].*$/g, ''));
     return relative(root, target).startsWith('..') || existsSync(target);
   };
-  return links.filter((link) => !leads(link)).map((link) => `${path}: ${link} bağlantısı hiçbir yere gitmiyor`);
+  return links.filter((link) => !leads(link)).map((link) => `${path}: the link ${link} leads nowhere`);
 }
 
 /** The Markdown files of a project that the rules of a role include. */

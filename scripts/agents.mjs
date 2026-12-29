@@ -57,7 +57,7 @@ export function writeAgents(projectRoot, excludeFile, config) {
     const current = existsSync(path) ? readFileSync(path, 'utf8') : null;
     const ours = current === null || current.includes(MARK);
     const wanted = settings?.enabled && settings.provider === 'anthropic' ? render(role, config) : null;
-    if (wanted !== null && !ours) errors.push(`.claude/agents/${role}.md elle yazılmış; ${role} rolü bu adı kullanıyor. Dosyanın adını değiştir`);
+    if (wanted !== null && !ours) errors.push(`.claude/agents/${role}.md was written by hand, and the ${role} role uses this name. Rename the file`);
     if (!ours || current === wanted) continue;
     changed.push(role);
     if (wanted === null) rmSync(path);
@@ -71,11 +71,11 @@ export function writeAgents(projectRoot, excludeFile, config) {
 }
 
 /** When a role works, in words. */
-export const activity = ({ enabled, mode, schedule }) => (!enabled ? 'kapalı' : mode === 'manual' ? 'yalnızca istenince' : mode === 'scheduled' ? `zamanlanmış (${schedule})` : 'açık');
+export const activity = ({ enabled, mode, schedule }) => (!enabled ? 'off' : mode === 'manual' ? 'only on request' : mode === 'scheduled' ? `scheduled (${schedule})` : 'on');
 
 /** The roles as a table for the user and for the orchestrator. */
 export function overview({ agents }) {
-  return ['| Rol | Çalıştıran | Model | Efor | Durum |', '|---|---|---|---|---|', ...ROLES.map((role) => {
+  return ['| Role | Runs with | Model | Effort | State |', '|---|---|---|---|---|', ...ROLES.map((role) => {
     const settings = agents[role];
     return `| ${role} | ${settings.provider === 'openai' ? 'Codex' : 'Claude'} | ${settings.model} | ${settings.effort} | ${activity(settings)} |`;
   })].join('\n');

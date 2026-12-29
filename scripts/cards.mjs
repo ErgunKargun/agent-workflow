@@ -1,31 +1,25 @@
 /** The cards on which the user decides. `aw` prepares a card; only the hooks show it and do what the answer says. */
 import { documentCard } from './approval.mjs';
 import { RELEASE, runsOf, unchecked } from './after.mjs';
-import { APPROVE } from './documents.mjs';
 import { api, hubOf, placeOf, together } from './github.mjs';
 import { changeSession, readSession } from './project.mjs';
 import { pullOf } from './pulls.mjs';
 import { fingerprint } from './record.mjs';
 import { readRelease, releaseProblems } from './release.mjs';
+import { APPROVE, APPROVING, manualQuestion, releaseQuestion } from './spoken.mjs';
 import { changeWork, readWork } from './work.mjs';
-
-const shorten = (texts) => [...texts.slice(0, 10), ...(texts.length > 10 ? [`ve ${texts.length - 10} tane daha`] : [])];
-const options = (yes, other, no) => [{ label: APPROVE, description: yes }, { label: other, description: no }];
 
 /** The criteria of a merged item that only the user can check, or null when none is left. */
 async function manualCheck(project, number) {
   const work = await readWork(project, number);
   const pull = await pullOf(project, work);
-  if (!work.open || pull?.state !== 'merged') throw new Error(`#${number} birleşmiş ve açık bir iş değil. Elle kontrol, birleşen hâlde yapılır.`);
+  if (!work.open || pull?.state !== 'merged') throw new Error(`#${number} is not a merged item that is still open. Only what is merged is checked by hand.`);
   const commit = pull.merge_commit_sha;
   const criteria = unchecked(work, commit);
   if (criteria.length === 0) return null;
   return {
     about: { number, mark: `#${number}`, commit, sha256: fingerprint(work.record.requirements) },
-    question: {
-      question: `#${number} "${work.title}": birleşen hâli denedin mi, bunlar doğru çalışıyor mu? ${shorten(criteria.map(({ id, text }) => `${id}: ${text}`)).join(' ')} Tam metin: ${work.url}`, header: 'Elle kontrol', multiSelect: false,
-      options: options('Bu kriterler karşılandı sayılır.', 'Sorun var', 'Ne gördüğünü yazarsın, hata kaydı açılır.'),
-    },
+    question: manualQuestion({ number, title: work.title, url: work.url, criteria }),
   };
 }
 
@@ -36,26 +30,22 @@ async function releaseCheck(project, { version, commit }) {
   const running = runs?.find(({ status }) => status !== 'completed');
   const problems = [
     ...releaseProblems(facts, { version, commit }, project.rules),
-    ...(!runs ? ['Projede sürümü çıkaran release.yml yok: aw init'] : []), ...(running ? [`Bir sürüm zaten hazırlanıyor: ${running.html_url}`] : []),
+    ...(!runs ? ['The project has no release.yml that makes the release: aw init'] : []), ...(running ? [`A release is being prepared already: ${running.html_url}`] : []),
   ];
-  if (problems.length) throw new Error(`${version} çıkamaz:\n- ${problems.join('\n- ')}`);
+  if (problems.length) throw new Error(`${version} cannot come out:\n- ${problems.join('\n- ')}`);
   const { repository } = placeOf(project);
   const { last, items } = facts;
   const changes = last ? `compare/${encodeURIComponent(last.tag)}...${facts.commit}` : `commits/${facts.commit}`;
   return {
     about: { version, mark: `v${version}`, commit: facts.commit },
-    question: {
-      question: `v${version} sürümü çıksın mı? ${items.length ? `İçinde: ${shorten(items.map(({ number, title }) => `#${number} "${title}"`)).join(', ')}.` : 'İçinde iş kaydı olan bir değişiklik yok.'} Son commit'in testleri geçti, açık hata ve eksik doküman yok. ${project.rules.release.production ? 'Production yayını için GitHub ayrıca onayını ister. ' : ''}Değişiklikler: https://github.com/${repository}/${changes}`,
-      header: 'Sürüm', multiSelect: false,
-      options: options('Etiket ve GitHub sürümü oluşur. Geri alınmaz, düzeltme yeni bir sürümle gelir.', 'Şimdi değil', 'Hiçbir şey yayınlanmaz.'),
-    },
+    question: releaseQuestion({ version, items, production: project.rules.release.production, url: `https://github.com/${repository}/${changes}` }),
   };
 }
 
 /** Lets a check answer the question of `show`: the card, or why there is none any more. */
 const shown = async (check, isSame, again) => {
   const found = await check;
-  return found && isSame(found.about) ? { question: found.question } : { refused: `Kart hazırlandıktan sonra durum değişmiş. Yeniden hazırla: ${again}` };
+  return found && isSame(found.about) ? { question: found.question } : { refused: `Something has changed since the card was prepared. Prepare it again: ${again}` };
 };
 
 /**
@@ -73,13 +63,13 @@ const CARDS = {
     show: (project, about) => shown(manualCheck(project, about.number), ({ commit, sha256 }) => commit === about.commit && sha256 === about.sha256, CARDS.manual.again(about)),
     async approve(project, { number, commit, sha256 }) {
       await changeWork(project, number, (record) => {
-        if (fingerprint(record.requirements ?? '') !== sha256) throw new Error('gereksinimler, kart açıkken değişmiş');
+        if (fingerprint(record.requirements ?? '') !== sha256) throw new Error('the requirements have changed while the card was open');
         return { ...record, state: { ...record.state, manual: { sha256, commit, at: new Date().toISOString() } } };
       });
-      return `Kullanıcının elle kontrolü #${number} kaydına yazıldı. Sıradaki adım: aw status ${number}`;
+      return `The user's check is in the record of #${number}. Next step: aw status ${number}`;
     },
     again: ({ number }) => `aw card ${number} manual`,
-    decline: ({ number }) => `Kullanıcı #${number} kriterlerini karşılanmış saymadı. Bir sorun gördüyse yazdığını kayda geçir: aw defect ${number} <başlık>. Henüz denemediyse kartı sonra yeniden göster: aw card ${number} manual`,
+    decline: ({ number }) => `The user did not accept the criteria of #${number}. If they saw a problem, record what they wrote: aw defect ${number} <title>. If they have not tried it yet, show the card again later: aw card ${number} manual`,
   },
 
   release: {
@@ -87,12 +77,12 @@ const CARDS = {
     show: (project, about) => shown(releaseCheck(project, about), () => true, CARDS.release.again(about)),
     async approve(project, { version, commit }) {
       await releaseCheck(project, { version, commit });
-      const { path, options: within } = placeOf(project);
-      const run = await api('POST', `${path}/actions/workflows/${RELEASE}/dispatches`, { ref: project.defaultBranch, inputs: { version, commit }, return_run_details: true }, within);
-      return `v${version} hazırlanıyor${run ? `: ${run.html_url}` : ''}. İçindeki işlerden biriyle sonucunu bekle: aw wait <no>`;
+      const { path, options } = placeOf(project);
+      const run = await api('POST', `${path}/actions/workflows/${RELEASE}/dispatches`, { ref: project.defaultBranch, inputs: { version, commit }, return_run_details: true }, options);
+      return `v${version} is being prepared${run ? `: ${run.html_url}` : ''}. To wait for the result with one of its items: aw wait <no>`;
     },
     again: ({ version }) => `aw release ${version}`,
-    decline: ({ version }) => `v${version} çıkmadı. Kullanıcının yazdığını yap. Sürüm yeniden istenirse: aw release ${version}`,
+    decline: ({ version }) => `v${version} was not released. Do what the user wrote. If they want the release again: aw release ${version}`,
   },
 };
 /** The cards about one work item. */
@@ -110,7 +100,7 @@ export async function prepareCard(project, session, kind, wanted) {
 }
 
 /** Options that would make the user believe that something was approved. */
-const asksForApproval = ({ options: choices }) => choices?.some(({ label }) => /onayl|approv/i.test(label));
+const asksForApproval = ({ options: choices }) => choices?.some(({ label }) => APPROVING.test(label));
 /** Whether a question is about a card, whose mark is a number such as "#12" or "v1.3.0". */
 const names = (question, mark) => new RegExp(`(?<![\\w#])${mark.replaceAll('.', '\\.')}(?!\\w|\\.\\d)`).test(question);
 
@@ -122,8 +112,8 @@ const names = (question, mark) => new RegExp(`(?<![\\w#])${mark.replaceAll('.', 
 export async function showCard(project, session, id, questions) {
   if (!questions.some(asksForApproval)) return null;
   const ready = readSession(project, session)?.card;
-  if (!ready) return { refused: 'Onay kartını aw hazırlar: aw card <no> <requirements | design | small | manual> veya aw release <sürüm>. Bu soru bir onay kartı değilse seçeneğin adında "onayla" geçmesin.' };
-  if (questions.length > 1 || !names(questions[0].question, ready.mark)) return { refused: `Hazırlanan kart ${ready.mark} için. Onu tek soru olarak, aw çıktısındaki gibi göster.` };
+  if (!ready) return { refused: 'aw prepares the approval card: aw card <no> <requirements | design | small | manual> or aw release <version>. If this question is no approval card, no option may be called "approve" or "onayla".' };
+  if (questions.length > 1 || !names(questions[0].question, ready.mark)) return { refused: `The card that is ready is for ${ready.mark}. Show it as the only question, exactly as aw printed it.` };
   const { refused, question } = await CARDS[ready.kind].show(project, ready);
   if (refused) return { refused };
   changeSession(project, session, { shown: { ...ready, id, question: question.question } });
@@ -147,6 +137,6 @@ export async function takeAnswer(project, session, id, { answers, annotations } 
     return text;
   } catch (error) {
     // The card stays, so it can be shown again.
-    return `${mark} için verilen onay kaydedilemedi: ${error.message}. Kullanıcıya söyle ve kartı yeniden göster: ${CARDS[kind].again(open)}`;
+    return `The approval of ${mark} could not be recorded: ${error.message}. Tell the user and show the card again: ${CARDS[kind].again(open)}`;
   }
 }

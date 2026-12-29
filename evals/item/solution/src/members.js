@@ -38,7 +38,7 @@ export function createMembers({ store, mail, settings = {}, now = Date.now }) {
     if (!id) return;
     const code = newCode();
     await store.set('sign-in', address, { id, code, until: inMinutes(signInMinutes) });
-    await mail.send(address, 'Giriş kodun', `Giriş kodun: ${code}`);
+    await mail.send(address, 'Your sign-in code', `Your sign-in code: ${code}`);
   }
 
   async function signIn(email, code) {
@@ -59,7 +59,7 @@ export function createMembers({ store, mail, settings = {}, now = Date.now }) {
     if (await store.get('email', address)) throw new MemberError('EMAIL_TAKEN');
     const code = newCode();
     await store.set('email-change', id, { address, code, until: inMinutes(emailChangeMinutes) });
-    await mail.send(address, 'Yeni e-posta adresini doğrula', `Doğrulama kodun: ${code}`);
+    await mail.send(address, 'Confirm your new e-mail address', `Your code: ${code}`);
   }
 
   /** Moves the member to the address the code was sent to and tells the old one. */
@@ -73,7 +73,7 @@ export function createMembers({ store, mail, settings = {}, now = Date.now }) {
     await store.set('member', id, member);
     await store.remove('email', before.email);
     await store.remove('email-change', id);
-    await mail.send(before.email, 'E-posta adresin değişti', `Hesabının adresi ${member.email} oldu. Bunu sen yapmadıysan bize yaz.`);
+    await mail.send(before.email, 'Your e-mail address has changed', `The address of your account is now ${member.email}. If you did not do this, write to us.`);
     return member;
   }
 

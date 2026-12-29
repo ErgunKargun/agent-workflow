@@ -40,12 +40,12 @@ export async function listRecords(hub) {
   const known = [hub.owner.toLowerCase(), 'github-actions[bot]'];
   const lists = await together([DEFECT, DEBT].map(({ name }) => hub.all('/issues', { state: 'open', labels: name })));
   return lists.flatMap((issues, i) => issues.filter((issue) => !issue.pull_request).map(({ number, title, html_url: url, body, user }) => ({
-    number, title: known.includes(user.login.toLowerCase()) ? title : 'başkasının açtığı kayıt', url, label: [DEFECT, DEBT][i].name, item: linkOf(body),
+    number, title: known.includes(user.login.toLowerCase()) ? title : 'a record somebody else opened', url, label: [DEFECT, DEBT][i].name, item: linkOf(body),
   })));
 }
 
 /** The criteria only the user can check that nobody has checked in this commit. */
-export const unchecked = ({ number, record }, commit) => (confirmed(record, commit) ? [] : readRequirements(record.requirements ?? '', number).criteria.filter(({ marks }) => marks.includes('elle')));
+export const unchecked = ({ number, record }, commit) => (confirmed(record, commit) ? [] : readRequirements(record.requirements ?? '', number).criteria.filter(({ marks }) => marks.includes('manual')));
 
 /**
  * How far the release of a merged commit is.

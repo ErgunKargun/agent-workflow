@@ -20,9 +20,9 @@ const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 export async function readWork(project, number) {
   const { path, owner, options } = placeOf(project);
   const issue = await unlessMissing(api('GET', `${path}/issues/${number}`, {}, options));
-  if (!issue) throw new Error(`#${number} bulunamadı.`);
+  if (!issue) throw new Error(`#${number} was not found.`);
   const work = toWork(issue, owner);
-  if (!work) throw new Error(`#${number} bir iş kaydı değil. Yalnızca aw new ile, depo sahibinin hesabından açılan Issue sayılır.`);
+  if (!work) throw new Error(`#${number} is not a work item. Only an issue that aw new opened from the account of the repository's owner counts.`);
   return work;
 }
 
@@ -32,7 +32,7 @@ export async function listWork(project) {
   return (await all(`${path}/issues`, { state: 'open', creator: owner }, options)).flatMap((issue) => toWork(issue, owner) ?? []);
 }
 
-const plain = (title) => title.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+const plain = (title) => title.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Opens a work item, or finds the open one with the same title. */
 export async function createWork(project, { type, title, request }) {
@@ -40,7 +40,7 @@ export async function createWork(project, { type, title, request }) {
   const [works, { login }] = await together([listWork(project), api('GET', 'user', {}, options)]);
   const known = works.find((work) => plain(work.title) === plain(title));
   if (known) return { ...known, found: true };
-  if (!same(login, owner)) throw new Error(`İş kaydı açılmadı: gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`);
+  if (!same(login, owner)) throw new Error(`The work item was not opened: gh works with the account ${login}, but only the owner of the repository, ${owner}, can open one. To change the account: gh auth switch`);
   const issue = await api('POST', `${path}/issues`, { title: title.trim(), body: render({ state: { ...EMPTY, type }, request, requirements: null, design: null }) }, options);
   return { ...toWork(issue, owner), found: false };
 }
@@ -60,7 +60,7 @@ function withRuns(record, project, number) {
 /** The record as it stands now, with the runs of this computer. */
 async function readNow(project, number) {
   const work = await readWork(project, number);
-  if (!work.record) throw new Error(`#${number} içindeki kayıt okunamıyor. Issue'nun düzenleme geçmişinden son sağlam metni geri yükle.`);
+  if (!work.record) throw new Error(`The record in #${number} cannot be read. Restore the last good text from the edit history of the issue.`);
   return { work, record: withRuns(work.record, project, number) };
 }
 
@@ -89,7 +89,7 @@ const basisOf = ({ state: { runs, retried, ...state }, ...texts }) => JSON.strin
  * @param now the record as it is inside `changeWork`
  */
 export function unchanged({ number, record }, now) {
-  if (basisOf(record) !== basisOf(now)) throw new Error(`#${number} bu sırada başka bir kopyada değişti. Durum: aw status ${number}. Burada sürdürmek için: aw resume ${number}`);
+  if (basisOf(record) !== basisOf(now)) throw new Error(`#${number} has meanwhile changed in another copy. State: aw status ${number}. To go on here: aw resume ${number}`);
   return now;
 }
 
@@ -107,7 +107,7 @@ export async function catchUp(project, work) {
   const record = work.record && withRuns(work.record, project, work.number);
   if (!record || render(record) === render(work.record)) return work;
   return changeWork(project, work.number, (now) => now).catch((error) => {
-    console.error(`agent-workflow: #${work.number} kaydı GitHub'da güncellenemedi, sonraki komutta yeniden denenir: ${error.message}`);
+    console.error(`agent-workflow: the record of #${work.number} could not be updated on GitHub, the next command tries again: ${error.message}`);
     return { ...work, record };
   });
 }

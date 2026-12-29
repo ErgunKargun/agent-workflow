@@ -6,14 +6,14 @@ export const say = (...lines) => console.log(lines.flat().join('\n'));
 export const refuse = (text) => { throw new Error(text); };
 export const bullets = (lines) => lines.map((line) => `- ${line}`).join('\n');
 /** Whose turn it is, as the user reads it. */
-export const WAITS = { user: 'sen', orchestrator: 'orchestrator', github: 'GitHub' };
+export const WAITS = { user: 'the user', orchestrator: 'orchestrator', github: 'GitHub' };
 export const table = (head, rows) => [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`);
 
 /** The project the command was started in. */
 export function current(online = false) {
   const project = readProject({ dir: process.cwd(), session, online });
   if (project?.config) return project;
-  return refuse(project?.notice ?? 'Bu klasörde ajan sistemi kurulu değil. Kurmak için: aw init');
+  return refuse(project?.notice ?? 'The agent system is not installed in this folder. To install it: aw init');
 }
 
 /** What was given on the standard input. */

@@ -26,15 +26,15 @@ export async function openCopy(root, room, repository, branch) {
   mkdirSync(room, { recursive: true });
   const folder = realpathSync.native(mkdtempSync(join(room, 'portfolio-')));
   try {
-    await attempt(folder, `${repository} kopyalanamadı`, ['clone', '--quiet', '--no-tags', ...NO_HOOKS, addressOf(root, repository), '.']);
+    await attempt(folder, `${repository} could not be copied`, ['clone', '--quiet', '--no-tags', ...NO_HOOKS, addressOf(root, repository), '.']);
     // The commits there carry the name the owner uses in this project.
     for (const key of ['user.name', 'user.email']) {
       const value = git(root, ['config', '--get', key])?.trim();
       if (value) git(folder, ['config', key, value]);
     }
     const isThere = commitOf(folder, `refs/remotes/origin/${branch}`) !== null;
-    await attempt(folder, `${branch} dalı açılamadı`, ['switch', '--quiet', '-c', branch, ...(isThere ? ['--track', `origin/${branch}`] : ['--no-track', baseOf(folder)])]);
-    if (git(folder, ['merge', '--quiet', '--no-edit', baseOf(folder)]) === null && conflictsOf(folder).length === 0) refuse(`${branch} dalı sitenin son hâline alınamadı`);
+    await attempt(folder, `Branch ${branch} could not be opened`, ['switch', '--quiet', '-c', branch, ...(isThere ? ['--track', `origin/${branch}`] : ['--no-track', baseOf(folder)])]);
+    if (git(folder, ['merge', '--quiet', '--no-edit', baseOf(folder)]) === null && conflictsOf(folder).length === 0) refuse(`Branch ${branch} could not be moved to the newest state of the site`);
     return folder;
   } catch (error) {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
@@ -57,19 +57,19 @@ export function mentions(folder, repository) {
  * @returns {Promise<string[]>} the files that differ from the site
  */
 export async function commitCopy(folder, message) {
-  await attempt(folder, 'Değişiklikler hazırlanamadı', ['add', '--all']);
+  await attempt(folder, 'The changes could not be prepared', ['add', '--all']);
   // In a merge that is not finished, the site as it is now is the other side.
   const merging = commitOf(folder, 'MERGE_HEAD');
   const from = merging ?? git(folder, ['merge-base', baseOf(folder), 'HEAD'])?.trim();
   const changed = from && git(folder, ['diff', '--cached', '--name-only', '--no-renames', '-z', from]);
-  if (changed == null) refuse('Kopyadaki değişiklikler okunamadı');
+  if (changed == null) refuse('The changes in the copy could not be read');
   const files = paths(changed);
-  if (files.length === 0) refuse('Kopyada gönderilecek bir değişiklik yok', 'Bu sürümle sitede değişecek bir şey gerçekten yoksa bunu kullanıcıya söyle. O isterse: aw portfolio skip <neden>');
+  if (files.length === 0) refuse('The copy has no change to send', 'If this version really changes nothing on the site, tell the user. If they want it: aw portfolio skip <reason>');
   const foreign = files.filter((path) => !allowed(defaults.agents.coder.write, path));
-  if (foreign.length) refuse('Kopyada coder rolünün değiştiremeyeceği dosyalar var', foreign.join('\n'));
+  if (foreign.length) refuse('The copy has files that the coder may not change', foreign.join('\n'));
   // Git ends with 1 when it finds nothing.
   const { code, stdout, stderr } = await run('git', ['--literal-pathspecs', 'grep', '--cached', '-l', '-I', '-E', '^(<<<<<<<|>>>>>>>) ', '--', ...files], { cwd: folder, timeoutMs: 60_000 });
-  if (code !== 1) refuse(code === 0 ? 'Kopyada çözülmemiş çakışma var' : 'Kopyadaki çakışmalar denetlenemedi', (stdout || stderr).trim());
-  if (merging || git(folder, ['diff', '--cached', '--quiet', 'HEAD']) === null) await attempt(folder, 'Değişiklikler commit edilemedi', ['commit', '--quiet', '-m', message]);
+  if (code !== 1) refuse(code === 0 ? 'The copy has a conflict that is not resolved' : 'The copy could not be checked for conflicts', (stdout || stderr).trim());
+  if (merging || git(folder, ['diff', '--cached', '--quiet', 'HEAD']) === null) await attempt(folder, 'The changes could not be committed', ['commit', '--quiet', '-m', message]);
   return files;
 }

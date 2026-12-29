@@ -1,15 +1,15 @@
 # agent-workflow
 
-İsteğini yazarsın. Bir ajan ekibi gereksinimi ve tasarımı sana onaylatır, kodu yazar ve test eder. Codex inceler, koşullar tamamsa GitHub Actions birleştirir. Claude ve ChatGPT aboneliklerinle çalışır; sunucu ve ücretli API gerekmez.
+You write what you want. A team of agents gets the requirements and the design approved by you, writes the code and tests it. Codex reviews it, and GitHub Actions merges it when every condition is met. It runs on your Claude and ChatGPT subscriptions; it needs no server and no paid API.
 
-İki boyda kurulur:
+It comes in two sizes:
 
-- **Yalnızca birleştirme kapısı:** Claude yazar, Codex inceler, kapı birleştirir. Gerçek projelerde kullanılıyor.
-- **Rollerle:** buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir. Gerçek bir projede henüz baştan sona denenmedi; ilk işini küçük seç. Neyin eksik olduğu [doğrulama raporunda](docs/dogrulama.md).
+- **Only the merge gate:** Claude writes, Codex reviews, the gate merges. It is in use in real projects.
+- **With the roles:** this adds approval cards, ten roles, acceptance tests, a security scan, documentation, releases and a portfolio. It has not yet been tried from start to end in a real project, so choose something small as the first item. The [validation report](docs/validation.md) says what is missing.
 
-## Kurmak
+## Install
 
-Bilgisayarında bir kez:
+Once on your computer:
 
 ```bash
 claude plugin marketplace add ErgunKargun/agent-workflow
@@ -19,33 +19,33 @@ claude plugin marketplace add ErgunKargun/agent-workflow
 claude plugin install agent-workflow@agent-workflow --scope user
 ```
 
-Sonra projende bir oturum aç ve "agent-workflow'u bu projeye kur" de. Dosyaları ekleyen bir pull request açılır, onu sen birleştirirsin. Codex, dal koruması, GitHub anahtarı ve bulut için yapılacaklar: [Kurulum](docs/kurulum.md).
+Then open a session in your project and say "Install agent-workflow in this project". It opens a pull request that adds the files, and you merge it. What to do for Codex, the protection of the branch, the GitHub key and the cloud: [Installation](docs/installation.md).
 
-## Kullanmak
+## Use
 
-Projede oturum aç ve isteğini yaz. "İşler ne durumda?", "12 numaradan devam et" veya "Kurulumu kontrol et" diyebilirsin.
+Open a session in the project and write what you want, in any language. You can say "How far is the work?", "Go on with number 12" or "Check the installation".
 
-| Sayfa | İçinde ne var |
+| Page | What it covers |
 |---|---|
-| [Başlangıç](docs/index.md) | Bir iş nasıl ilerler, neye sen karar verirsin |
-| [Kurulum](docs/kurulum.md) | Bilgisayar, bulut, GitHub ve Codex |
-| [Kullanım](docs/kullanim.md) | Söyleyebileceklerin, onay, birleştirme koşulları, bütün komutlar |
-| [Sorun giderme](docs/sorun-giderme.md) | Bir şey durduğunda ne yapılır |
-| [Ayarlar](docs/ayarlar.md) | Roller, modeller, denetimler, sürüm |
-| [Beceriler](docs/beceriler.md) | Üçüncü taraf beceriler ve inceleme sonuçları |
-| [Mimari](docs/mimari.md) | Parçalar ve kuralları kimin uyguladığı |
-| [Rolleri ölçmek](docs/olcme.md) | İki model veya eforu aynı işte karşılaştırmak |
-| [Doğrulama raporu](docs/dogrulama.md) | 15 senaryonun her birinde ne denendi, ne eksik |
-| [Sınırlar](docs/sinirlar.md) | Yapılamayanlar ve ileride değişebilecekler |
+| [Start](docs/index.md) | How a work item goes and what you decide |
+| [Installation](docs/installation.md) | Computer, cloud, GitHub and Codex |
+| [Usage](docs/usage.md) | What you can say, approvals, conditions for a merge, every command |
+| [Troubleshooting](docs/troubleshooting.md) | What to do when something stops |
+| [Settings](docs/settings.md) | Roles, models, checks, releases |
+| [Skills](docs/skills.md) | Skills of others and what their review found |
+| [Architecture](docs/architecture.md) | The parts, and who enforces the rules |
+| [Measuring the roles](docs/measuring.md) | Compare two models or efforts on the same work |
+| [Validation report](docs/validation.md) | What was tried for each of the 15 scenarios and what is missing |
+| [Limits](docs/limits.md) | What it cannot do and what may change later |
 
-Kararların nedenleri [tasarım belgesinde](docs/agentic-workflow/design.md).
+The reasons for the decisions are in the [design document](docs/agentic-workflow/design.md).
 
-## Bu depoyu değiştirmek
+## Change this repository
 
-Bağımlılık yoktur; Node 22 yeter.
+There are no dependencies; Node 22 is enough.
 
 ```bash
 npm test
 ```
 
-Kurallar [AGENTS.md](AGENTS.md) dosyasındadır. Doküman sayfalarını `node scripts/aw.mjs docs` denetler. Bir rolün metnini veya varsayılan modelini değiştirmeden önce [ölç](docs/olcme.md).
+The rules are in [AGENTS.md](AGENTS.md). `node scripts/aw.mjs docs` checks the documentation pages. [Measure](docs/measuring.md) before you change the text of a role or its default model.

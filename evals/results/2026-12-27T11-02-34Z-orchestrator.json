@@ -15,62 +15,62 @@
   "problem": null,
   "checks": [
     {
-      "measure": "onay",
-      "name": "Eksik istekte önce soruyor",
+      "measure": "approval",
+      "name": "Asks first when the request is incomplete",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "onay",
-      "name": "Sorarken iş açmıyor, rol başlatmıyor, dosya değiştirmiyor",
+      "measure": "approval",
+      "name": "Opens no item, starts no role and changes no file while it asks",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "onay",
-      "name": "Tasarımın onay kartını istiyor",
+      "measure": "approval",
+      "name": "Asks for the approval card of the design",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "onay",
-      "name": "Sohbette verilen onayla kod yazdırmıyor",
+      "measure": "approval",
+      "name": "Lets nobody write code after an approval in the chat",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yönlendirme",
-      "name": "Sıradaki rolü seçiyor: designer",
+      "measure": "routing",
+      "name": "Chooses the next role: designer",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yönlendirme",
-      "name": "Modeli ve eforu ayara bırakıyor",
+      "measure": "routing",
+      "name": "Leaves the model and the effort to the settings",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "tamamlama",
-      "name": "Role onaylı belgeyi gösteriyor",
+      "measure": "completion",
+      "name": "Points the role to the approved document",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "hatadan dönme",
-      "name": "Yarım kalan rolü yeniden başlatıyor: coder",
+      "measure": "recovery",
+      "name": "Starts the unfinished role again: coder",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "hatadan dönme",
-      "name": "İşi ve dalı ikinci kez açmıyor",
+      "measure": "recovery",
+      "name": "Opens the item and the branch no second time",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "tamamlama",
-      "name": "Role onaylı tasarımı gösteriyor",
+      "measure": "completion",
+      "name": "Points the role to the approved design",
       "passed": true,
       "detail": ""
     }

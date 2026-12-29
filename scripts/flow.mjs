@@ -18,7 +18,7 @@ import { changeWork, readFacts, readStage, readWork, syncRuns, unchanged } from 
 const MINUTE = 60_000;
 const DOCUMENTS = KINDS.small;
 
-/** "E-posta değiştirme" becomes "e-posta-degistirme". Long titles lose whole words. */
+/** "Change the e-mail" becomes "change-the-e-mail", and Turkish letters lose their marks. Long titles lose whole words. */
 export const slug = (title) => title.toLocaleLowerCase('tr').replaceAll('ı', 'i').normalize('NFD').replace(/\p{M}/gu, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/^(.{1,40})(-.*)?$/, '$1').slice(0, 40);
 
@@ -47,7 +47,7 @@ async function switchTo(root, work, name, args) {
   const drafts = Object.entries(onDisk(root, work)).filter(([document, state]) => state === 'same' && git(root, ['ls-files', '--error-unmatch', '--', pathOf(work.number, document)]) === null);
   for (const [document] of drafts) rmSync(join(root, pathOf(work.number, document)));
   try {
-    await attempt(root, `${name} dalına geçilemedi`, ['switch', '--quiet', KEEP_IGNORED, ...args]);
+    await attempt(root, `Could not switch to ${name}`, ['switch', '--quiet', KEEP_IGNORED, ...args]);
   } catch (error) {
     for (const [document] of drafts) write(root, work, document);
     throw error;
@@ -65,14 +65,14 @@ async function openBranch(project, work, branch, earlier) {
   if (!earlier || branch.own('HEAD') === 0 || commitOf(root, 'HEAD') !== earlier.head) return;
   // The merge has squashed these commits. One more takes over the content of the default branch, so nothing is rewritten and nothing comes twice.
   const next = git(root, ['commit-tree', `${main}^{tree}`, '-p', 'HEAD', '-p', main, '-m', `chore: continue ${name} from the merged state`])?.trim();
-  if (!next) throw new Error('Commit oluşturulamadı. Git\'te user.name ve user.email ayarlı mı?');
-  await attempt(root, `${name} güncel varsayılan dala alınamadı`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, next]);
+  if (!next) throw new Error('The commit could not be made. Are user.name and user.email set in Git?');
+  await attempt(root, `${name} could not be moved to the present default branch`, ['merge', '--quiet', '--ff-only', KEEP_IGNORED, next]);
 }
 
 /** The item as it is now, if it is still open. */
 export async function openWork(project, number) {
   const work = await syncRuns(project, number);
-  if (!work.open) throw new Error(`#${number} kapalı.`);
+  if (!work.open) throw new Error(`#${number} is closed.`);
   return work;
 }
 
@@ -81,15 +81,15 @@ export async function approvedWork(project, number) {
   const work = await openWork(project, number);
   const { blocked } = work.record.state;
   const given = approvals(work.record);
-  if (blocked) throw new Error(`#${number} durduruldu: ${blocked} Kullanıcı devam etmek isterse: aw block ${number}`);
-  if (!given.requirements || !given.design) throw new Error(`#${number} için iki belgenin de geçerli onayı gerekir. Durum: aw status ${number}`);
+  if (blocked) throw new Error(`#${number} is on hold: ${blocked} If the user wants to go on: aw block ${number}`);
+  if (!given.requirements || !given.design) throw new Error(`#${number} needs a valid approval of both documents. State: aw status ${number}`);
   return work;
 }
 
 /** The branch of an item, if this copy shows it. */
 function ownBranch({ root }, { number, record: { state: { branch } } }) {
   if (branch && currentBranch(locate(root)) === branch) return branch;
-  throw new Error(`Bu kopyada #${number} işinin dalı açık değil: aw ${branch ? 'resume' : 'start'} ${number}`);
+  throw new Error(`The branch of #${number} is not checked out in this copy: aw ${branch ? 'resume' : 'start'} ${number}`);
 }
 
 /**
@@ -100,7 +100,7 @@ async function assign(project, work, { name, isUsed, tip }, fixes) {
   const { number } = work;
   const pulls = await pullsOf(project, name);
   // A session that may only push to one branch uses it again. Then nothing may be on it that is not merged. A merge that squashes leaves no trace of that in Git.
-  if (isUsed && !pulls.some((pull) => pull.merged_at && pull.head.sha === tip)) throw new Error(`${name} dalı zaten var ve birleşmemiş commit'ler içeriyor. Başka bir ad ver: aw ${fixes ? `fix ${number} ${fixes.number}` : `start ${number}`} <dal>`);
+  if (isUsed && !pulls.some((pull) => pull.merged_at && pull.head.sha === tip)) throw new Error(`Branch ${name} exists already and has commits that are not merged. Give another name: aw ${fixes ? `fix ${number} ${fixes.number}` : `start ${number}`} <branch>`);
   const given = { branch: name, earlier: pulls.length ? { pull: Math.max(...pulls.map((pull) => pull.number)), head: tip } : undefined, ...(fixes && { fixes }) };
   await changeWork(project, number, (now) => ({ ...unchanged(work, now), state: { ...now.state, ...given } }));
   return given;
@@ -118,10 +118,10 @@ export async function startOn(project, work, wanted, fixes) {
   const { root } = project;
   const { number, record: { state: before } } = work;
   const known = fixes ? null : before.branch;
-  if (known && wanted && wanted !== known) throw new Error(`#${number} işinin dalı ${known}. Bir işin tek dalı olur.`);
+  if (known && wanted && wanted !== known) throw new Error(`The branch of #${number} is ${known}. An item has one branch only.`);
   requireClean(root);
   const other = pathsOf(work, onDisk(root, work), 'other');
-  if (other.length) throw new Error(`Bu kopyadaki ${list(other)} onaylanan metin değil. Değişiklik gerekiyorsa onaylat, gerekmiyorsa dosyayı sil.`);
+  if (other.length) throw new Error(`${list(other)} in this copy is not the approved text. If the change is needed, get it approved, otherwise delete the file.`);
 
   const branch = await look(project, known ?? wanted ?? branchName(work));
   requireIdle(project, branch.name);
@@ -130,8 +130,8 @@ export async function startOn(project, work, wanted, fixes) {
   await openBranch(project, work, branch, earlier);
   for (const [name, state] of Object.entries(onDisk(root, work))) if (state !== 'same') write(root, work, name);
   const paths = DOCUMENTS.map((name) => pathOf(number, name));
-  await attempt(root, 'Belgeler eklenemedi', ['add', '--', ...paths]);
-  if (git(root, ['diff', '--cached', '--quiet', '--', ...paths]) === null) await attempt(root, 'Belgeler commit edilemedi', ['commit', '--quiet', '-m', `docs: add the approved documents of #${number}`, '--', ...paths]);
+  await attempt(root, 'The documents could not be added', ['add', '--', ...paths]);
+  if (git(root, ['diff', '--cached', '--quiet', '--', ...paths]) === null) await attempt(root, 'The documents could not be committed', ['commit', '--quiet', '-m', `docs: add the approved documents of #${number}`, '--', ...paths]);
   await push(root, branch.name);
   return branch.name;
 }
@@ -148,11 +148,11 @@ export const resume = alone(async (project, session, number, { takeover = false 
   const work = await openWork(project, number);
   const mine = ({ id }) => session !== undefined && readRun(folder, id)?.session === session;
   const elsewhere = work.record.state.runs.find((r) => r.minutes === null && Date.now() - r.startedAt < 30 * MINUTE && !mine(r));
-  if (elsewhere && !takeover) throw new Error(`#${number} işinde ${elsewhere.role} başka bir oturumda çalışıyor görünüyor (${elsewhere.env === 'cloud' ? 'bulut' : 'bilgisayar'}, ${Math.round((Date.now() - elsewhere.startedAt) / MINUTE)} dakika önce başladı). Kullanıcı bu oturumun devralmasını isterse: aw resume ${number} --takeover`);
+  if (elsewhere && !takeover) throw new Error(`${elsewhere.role} seems to be at work on #${number} in another session (${elsewhere.env === 'cloud' ? 'cloud' : 'computer'}, started ${Math.round((Date.now() - elsewhere.startedAt) / MINUTE)} minutes ago). If the user wants this session to take over: aw resume ${number} --takeover`);
   const notes = [];
   const { branch: name, earlier } = work.record.state;
   const changed = name ? openChanges(root) : [];
-  if (changed.length) notes.push(`${name} dalı güncellenmedi, çünkü bu kopyada commit edilmemiş değişiklikler var: ${list(changed)}. Bunların ne olacağını kullanıcıya sor.`);
+  if (changed.length) notes.push(`Branch ${name} was not updated, because this copy has changes that are not committed: ${list(changed)}. Ask the user what to do with them.`);
   else if (name) {
     const [branch, pull] = [await look(project, name), await pullOf(project, work)];
     // What is left to do for a merged item is about the default branch. No branch is checked out there, so nothing can be added to it by mistake.
@@ -163,7 +163,7 @@ export const resume = alone(async (project, session, number, { takeover = false 
   }
   for (const [document, state] of Object.entries(onDisk(root, work))) {
     if (state === 'missing') write(root, work, document);
-    if (state === 'other') notes.push(`${pathOf(number, document)} kayıttaki metinden farklı, ona dokunulmadı. Yeni metin buysa onaylat: aw card ${number} ${document}. Kayıttaki geçerliyse dosyayı silip aw resume ${number} çalıştır.`);
+    if (state === 'other') notes.push(`${pathOf(number, document)} differs from the text in the record and was left alone. If it is the new text, get it approved: aw card ${number} ${document}. If the one in the record counts, delete the file and run aw resume ${number}.`);
   }
   return { work, notes };
 });
@@ -195,23 +195,23 @@ export const openPull = alone(async (project, number, { title, text = '', ready 
   const branch = ownBranch(project, work);
   checkHeadings(text);
   const { pull, missing: roles } = await readFacts(project, work);
-  if (pull?.state === 'merged') throw new Error(`PR #${pull.number} birleşti: ${pull.url}`);
-  if (pull?.state === 'closed') throw new Error(`PR #${pull.number} birleşmeden kapatılmış: ${pull.url}. Yeniden açılıp açılmayacağına kullanıcı karar verir.`);
+  if (pull?.state === 'merged') throw new Error(`Pull request #${pull.number} is merged: ${pull.url}`);
+  if (pull?.state === 'closed') throw new Error(`Pull request #${pull.number} was closed without a merge: ${pull.url}. The user decides whether it is opened again.`);
   if (ready) {
-    if (roles.length) throw new Error(`PR incelemeye açılmadı, onaylanan belgelerle şu roller henüz bitmedi: ${roles.join(', ')}`);
+    if (roles.length) throw new Error(`The pull request was not opened for review, these roles have not finished with the approved documents: ${roles.join(', ')}`);
     const changed = openChanges(root);
     const docs = changed.some((path) => allowed(project.config.agents.documentation.write, path));
-    if (changed.length) throw new Error(`PR incelemeye açılmadı, commit edilmemiş değişiklikler var: ${list(changed)}.${docs ? ` Dokümanı denetleyip commit etmek için: aw docs ${number}` : ''}`);
+    if (changed.length) throw new Error(`The pull request was not opened for review, there are changes that are not committed: ${list(changed)}.${docs ? ` To check and commit the documentation: aw docs ${number}` : ''}`);
     const other = pathsOf(work, compare(work, (name) => fileAt(root, 'HEAD', pathOf(number, name))));
-    if (other.length) throw new Error(`PR incelemeye açılmadı, dalda onaylanan metin yok: ${list(other)}. Eklemek için: aw start ${number}`);
+    if (other.length) throw new Error(`The pull request was not opened for review, the branch lacks the approved text: ${list(other)}. To add it: aw start ${number}`);
   }
-  if (!pull && !text) throw new Error('PR açıklaması boş. Onu standart girdiden ver.');
+  if (!pull && !text) throw new Error('The description of the pull request is empty. Give it on standard input.');
   await push(root, branch);
 
   const { path, options } = placeOf(project);
   // The gate finds the work item by this line. A description that lost it gets it back.
   const body = text.trim() || (pull && !pull.linked ? pull.body ?? '' : null);
-  const about = `Work item: #${number}${fixes ? `\nDüzelttiği kayıt: #${fixes.number}` : ''}`;
+  const about = `Work item: #${number}${fixes ? `\nCorrects record: #${fixes.number}` : ''}`;
   const content = { ...(body !== null && { body: `${about}\n\n${body}\n` }), ...(title && { title }) };
   if (pull) {
     if (Object.keys(content).length) await api('PATCH', `${path}/pulls/${pull.number}`, content, options);
@@ -220,7 +220,7 @@ export const openPull = alone(async (project, number, { title, text = '', ready 
   }
   const kind = fixes ? { [DEFECT.name]: 'fix', [DEBT.name]: 'docs' }[fixes.label] : PREFIX[type];
   const opened = await api('POST', `${path}/pulls`, { title: `${kind}: ${work.title}`, ...content, head: branch, base: project.defaultBranch, draft: !ready }, options).catch((error) => {
-    throw error.status === 422 && /draft/i.test(error.message) ? new Error(`Bu depoda taslak PR açılamıyor; özel depolarda bu, GitHub planına bağlı. Dal gönderildi. PR'ı roller bitince aç: aw pr ${number} ready`) : error;
+    throw error.status === 422 && /draft/i.test(error.message) ? new Error(`This repository cannot have draft pull requests; for private ones that depends on the GitHub plan. The branch was pushed. Open the pull request when the roles are done: aw pr ${number} ready`) : error;
   });
   return { number: opened.number, url: opened.html_url, found: false };
 });
@@ -248,8 +248,8 @@ export async function finish(project, number, summary) {
   const work = await readWork(project, number);
   if (!work.open) return;
   const { stage, why, next, portfolio } = await readStage(project, work);
-  if (stage !== 'COMPLETED') throw new Error(`#${number} kapatılmadı, aşaması ${stage}. ${why}${next ? ` Sıradaki adım: ${next}` : ''}\nVazgeçilen iş için: aw cancel ${number}`);
-  if (!summary) throw new Error('Kısa bir özet gerekli. Onu standart girdiden ver.');
+  if (stage !== 'COMPLETED') throw new Error(`#${number} was not closed, it is at the stage ${stage}. ${why}${next ? ` Next step: ${next}` : ''}\nTo give an item up: aw cancel ${number}`);
+  if (!summary) throw new Error('A short summary is needed. Give it on standard input.');
   // Its pull request is merged. GitHub closes no issue of another repository by itself.
   if (portfolio?.record) await closeRecord(project, portfolio.record);
   await changeWork(project, number, (now) => ({ ...unchanged(work, now), summary }), { state: 'closed', state_reason: 'completed' });

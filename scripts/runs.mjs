@@ -31,7 +31,7 @@ export function begin({ id, role, session, root, work = null, small = false, por
 }
 
 /** Why what a run has left may not be sent yet, or null. */
-export const unfinished = (run) => (!run ? 'henüz çalışmadı' : !run.endedAt ? 'hâlâ çalışıyor' : run.problem ? `sorunla bitti: ${run.problem}` : null);
+export const unfinished = (run) => (!run ? 'has not worked on this branch yet' : !run.endedAt ? 'is still at work' : run.problem ? `ended with a problem: ${run.problem}` : null);
 
 /** The run that was started last among those that `belongs` picks. */
 export const lastRun = (folder, belongs) => readRuns(folder).filter(belongs).sort((a, b) => a.startedAt - b.startedAt).at(-1);
@@ -57,10 +57,10 @@ export const settledRun = (folder, belongs) => withLock(folder, 'runs', () => la
 /** Why a run may not begin although its start was allowed a moment ago, or null. */
 function overtaken(folder, run) {
   const place = locate(run.root);
-  if (run.branch !== undefined && run.branch !== currentBranch(place)) return 'Rol başlarken bu kopyada başka bir dala geçildi.';
+  if (run.branch !== undefined && run.branch !== currentBranch(place)) return 'While the role started, another branch was checked out in this copy.';
   const now = focusOf(place, run.session);
-  if (['work', 'portfolio', 'refactor'].some((key) => run[key] !== now[key])) return 'Rol başlarken oturum başka bir işe geçti.';
-  return run.portfolio && isSending(folder) ? 'Portföyün kopyası şu anda gönderiliyor.' : null;
+  if (['work', 'portfolio', 'refactor'].some((key) => run[key] !== now[key])) return 'While the role started, the session turned to other work.';
+  return run.portfolio && isSending(folder) ? 'The copy of the portfolio is being sent at the moment.' : null;
 }
 
 /**
@@ -108,11 +108,11 @@ export function openTasks(folder, agent, tasks) {
   const listed = Array.isArray(tasks) ? tasks : null;
   return readFolder(join(folder, 'tasks')).filter((own) => own.agent === agent).flatMap(({ task }) => {
     const found = listed?.find(({ id }) => id === task);
-    return found ? [`\`${found.command ?? found.description}\` (${task})`] : listed && task ? [] : [task ?? 'adı bilinmiyor'];
+    return found ? [`\`${found.command ?? found.description}\` (${task})`] : listed && task ? [] : [task ?? 'name unknown'];
   });
 }
 
-const KIND = { new: 'yeni', deleted: 'silindi', changed: 'değişti' };
+const KIND = { new: 'new', deleted: 'deleted', changed: 'changed' };
 
 /**
  * Looks at the files that changed while a role or a command worked, also in other copies of the project inside of its own. Each copy is judged by who works there.
@@ -123,15 +123,15 @@ export function inspect(project, run, made) {
   const own = changedSince(run.root, run.before, project.defaultBranch, made);
   const copies = own && changedCopies(run.root, run.before, project.defaultBranch, run.startedAt);
   const places = Object.entries(copies ? { [run.root]: own, ...copies } : {});
-  if (!places.length || places.some(([, changes]) => !changes)) return { problem: 'Hangi dosyaların değiştiği okunamadı. Sonucu kullanmadan önce çalışma kopyasını kullanıcıyla birlikte kontrol et.' };
+  if (!places.length || places.some(([, changes]) => !changes)) return { problem: 'Which files changed could not be read. Look at the working copy together with the user before you use the result.' };
   const runs = readRuns(project.folder);
   const foreign = places.flatMap(([root, changes]) => {
     const folder = relative(run.root, root).split(sep).join('/');
     return checkChanges({ config: project.config, run: { ...run, root }, runs, paths: Object.keys(changes) }).map((path) => `${folder && `${folder}/`}${path} (${KIND[changes[path]]})`);
   });
   if (foreign.length === 0) return { problem: null };
-  const files = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` ve ${foreign.length - 20} dosya daha` : '');
-  return { files, problem: `Yetkisi dışındaki dosyalar değişti: ${files}. Değişikliği kullanıcı yapmış olabilir; ona sormadan geri alma ve commit ettirme.` };
+  const files = foreign.slice(0, 20).join(', ') + (foreign.length > 20 ? ` and ${foreign.length - 20} more files` : '');
+  return { files, problem: `Files changed that the role may not write: ${files}. The user may have made the change; do not undo or commit it without asking them.` };
 }
 
 /**
@@ -175,7 +175,7 @@ export function settle(project, wanted, ended = () => true) {
     else saveCommand(project.folder, { ...command, startedAt: Date.now(), before: snapshot(command.root, guardsOf(project.config)) });
     if (command.problem) return [command.problem];
     const { problem } = inspect(project, command, command.startedAt);
-    return problem ? [`\`${command.text}\` komutundan sonra: ${problem}`] : [];
+    return problem ? [`After the command \`${command.text}\`: ${problem}`] : [];
   }).join('\n');
 }
 
@@ -183,5 +183,5 @@ export function settle(project, wanted, ended = () => true) {
 export function news(project, session) {
   const open = readRuns(project.folder).filter((run) => run.session === session && run.endedAt && run.problem && !run.told);
   for (const run of open) saveRun(project.folder, { ...run, told: true });
-  return open.map((run) => `${run.role} rolünün sonucu bu hâliyle kullanılamaz (${run.id}): ${run.problem}`).join('\n');
+  return open.map((run) => `The result of the ${run.role} role cannot be used as it is (${run.id}): ${run.problem}`).join('\n');
 }

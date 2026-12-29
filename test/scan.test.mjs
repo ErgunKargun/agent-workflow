@@ -82,16 +82,16 @@ test('what the scanners found is given from the root of the repository', async (
 test('a scanner that did not finish is a problem, not a clean result', async (t) => {
   const problem = async (options, expected) => { const { problems } = await scanned(t, options); assert.equal(problems.length, 1, problems.join()); assert.match(problems[0], expected); };
   // Each of these is an answer the real programs gave.
-  await problem({ osv: { code: 127, out: '', err: 'Error running vulnmatch/osvdev enricher: max retries exceeded\n' } }, /OSV-Scanner taramayı bitiremedi: Error running vulnmatch/);
+  await problem({ osv: { code: 127, out: '', err: 'Error running vulnmatch/osvdev enricher: max retries exceeded\n' } }, /OSV-Scanner could not finish the scan: Error running vulnmatch/);
   await problem({ osv: { code: 130, err: 'Ignored invalid config file at osv-scanner.toml because: toml\n' } }, /Ignored invalid config/);
   await problem({ osv: { code: 1, out: JSON.stringify(report({ score: '1' })), err: 'Error running javascript/packagelockjson extractor: b/package-lock.json: could not extract\n' } }, /b\/package-lock\.json/);
-  await problem({ gitleaks: { code: 0, err: '4:46AM ERR [git] fatal: Invalid revision range\n4:46AM INF no leaks found\n' } }, /gitleaks taramayı bitiremedi: 4:46AM ERR/);
+  await problem({ gitleaks: { code: 0, err: '4:46AM ERR [git] fatal: Invalid revision range\n4:46AM INF no leaks found\n' } }, /gitleaks could not finish the scan: 4:46AM ERR/);
   await problem({ gitleaks: { code: 1, out: null, err: '4:47AM FTL unable to load gitleaks config\n' } }, /FTL/);
-  await problem({ osv: { code: 2 } }, /kod 2/);
-  await problem({ gitleaks: { code: 1 } }, /kod 1/);
-  await problem({ osv: { out: '{}' } }, /sonucu okunamadı/);
-  await problem({ gitleaks: { out: '{ "a": 1 }' } }, /sonucu okunamadı/);
-  await problem({ gitleaks: { out: null } }, /sonucu okunamadı/);
+  await problem({ osv: { code: 2 } }, /code 2/);
+  await problem({ gitleaks: { code: 1 } }, /code 1/);
+  await problem({ osv: { out: '{}' } }, /result of .* could not be read/);
+  await problem({ gitleaks: { out: '{ "a": 1 }' } }, /result of .* could not be read/);
+  await problem({ gitleaks: { out: null } }, /result of .* could not be read/);
 });
 
 test('findings beside a problem are still shown', async (t) => {
@@ -103,16 +103,16 @@ test('an unknown range of commits is a problem', async (t) => {
   for (const range of [`${'1'.repeat(40)}..HEAD`, 'HEAD..HEAD', '..x']) {
     const { problems, leaks } = await scanned(t, { range });
     assert.deepEqual(leaks, []);
-    assert.match(problems.join(), /Commit aralığı okunamadı.*fetch-depth: 0/);
+    assert.match(problems.join(), /range of commits could not be read.*fetch-depth: 0/);
   }
 });
 
 test('a program that is missing or takes too long is a problem', async (t) => {
   const tool = [process.execPath, fileURLToPath(new URL('fake-scanner.mjs', import.meta.url)), 'osv'];
   const { problems } = await scanned(t, { tools: { osv: tool, gitleaks: ['there-is-no-such-program'] } });
-  assert.match(problems.join(), /gitleaks taramayı bitiremedi: program bulunamadı/);
+  assert.match(problems.join(), /gitleaks could not finish the scan: the program was not found/);
   const late = await scanned(t, { tools: { osv: tool, gitleaks: [process.execPath, '-e', 'setTimeout(() => {}, 60_000)'] }, timeoutMs: 1_500 });
-  assert.match(late.problems.join(), /gitleaks taramayı bitiremedi: süresi doldu/);
+  assert.match(late.problems.join(), /gitleaks could not finish the scan: its time was over/);
 });
 
 /** Runs the action in a repository of two commits. The second one is what a pull request adds. */
@@ -138,11 +138,11 @@ async function secured(t, { event = 'pull_request', osv = {}, gitleaks = {}, set
 test('the action passes a clean repository and says what was scanned', async (t) => {
   const pull = await secured(t);
   assert.deepEqual([pull.code, pull.result], [0, 'result=passed'], pull.output);
-  assert.match(pull.summary, /temiz[^]*PR'ın commit'leri[^]*Yüksek ve üstü/);
+  assert.match(pull.summary, /clean[^]*the commits of the pull request[^]*What is high or higher blocks/);
   assert.ok(pull.scannedWith.includes(pull.range));
   const push = await secured(t, { event: 'push' });
   assert.equal(push.code, 0);
-  assert.match(push.summary, /deponun bugünkü dosyaları/);
+  assert.match(push.summary, /the files of the repository/);
   assert.match(push.scannedWith, /"dir"/);
 });
 
@@ -151,18 +151,18 @@ test('the action fails on what blocks, by the level the project sets', async (t)
   assert.equal((await secured(t, { osv })).code, 0);
   const strict = await secured(t, { osv, settings: '{ "version": 1, "security": { "blockAt": "medium" } }', inputs: { 'block-at': 'critical' } });
   assert.deepEqual([strict.code, strict.result], [1, 'result=failed']);
-  assert.match(strict.summary, /\| `lib 1\.2\.0` \(geliştirme\) \| orta \| evet \| `GHSA-1` \| `1\.2\.6` \|/);
-  assert.match(strict.output, /::error::lib 1\.2\.0: GHSA-1, düzey orta\./);
+  assert.match(strict.summary, /\| `lib 1\.2\.0` \(development\) \| medium \| yes \| `GHSA-1` \| `1\.2\.6` \|/);
+  assert.match(strict.output, /::error::lib 1\.2\.0: GHSA-1, level medium\./);
   const leak = await secured(t, { gitleaks: { code: 3, out: JSON.stringify([{ RuleID: 'github-pat', StartLine: 4, File: 'a|b.js', Commit: 'abcdef1234', Secret: 'ghp_x', Message: 'ghp_x' }]) } });
   assert.equal(leak.code, 1);
-  assert.match(leak.summary, /\| `a\\\|b\.js:4` \| `github-pat` \| abcdef1 \|[^]*iptal et/);
+  assert.match(leak.summary, /\| `a\\\|b\.js:4` \| `github-pat` \| abcdef1 \|[^]*Revoke it/);
   assert.doesNotMatch(leak.summary + leak.output, /ghp_x/);
 });
 
 test('the action fails when it cannot say that nothing is there', async (t) => {
   const failed = await secured(t, { osv: { code: 127, out: '', err: 'Error running x\n' } });
   assert.equal(failed.code, 1);
-  assert.match(failed.summary, /tamamlanamadı[^]*Error running x/);
+  assert.match(failed.summary, /not finished[^]*Error running x/);
   assert.notEqual((await secured(t, { settings: '{ broken' })).code, 0);
   assert.notEqual((await secured(t, { inputs: { 'block-at': 'severe' } })).code, 0);
 });
@@ -188,7 +188,7 @@ test('a download with another content is not run', async (t) => {
   assert.equal(readFileSync(await fetchTool('tool', { url: at('/tool'), sha256: print('program') }, target), 'utf8'), 'program');
   assert.equal(readFileSync(await fetchTool('tool', { url: at('/tool.tar.gz'), sha256: print(packed) }, folder(t)), 'utf8'), 'program');
   const empty = folder(t);
-  await assert.rejects(fetchTool('tool', { url: at('/tool'), sha256: print('another') }, empty), /beklenen dosya değil, çalıştırılmadı/);
+  await assert.rejects(fetchTool('tool', { url: at('/tool'), sha256: print('another') }, empty), /is not the expected file and was not run/);
   await assert.rejects(fetchTool('tool', { url: at('/gone'), sha256: print('program') }, empty), /404/);
   await assert.rejects(fetchTool('tool', { url: at('/away'), sha256: print('program') }, empty));
   assert.deepEqual(readdirSync(empty), []);
