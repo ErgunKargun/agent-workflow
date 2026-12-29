@@ -1,8 +1,11 @@
 /** The record of a work item as it stands in the body of a GitHub issue. Everything here is pure. */
 import { createHash } from 'node:crypto';
 
-/** What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself. */
-export const EMPTY = { v: 1, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
+/**
+ * What a new record holds. `approvals` name the text they were given for, so a changed text ends them by itself.
+ * `v` also stands for the headings and marks of the documents. Whoever changes them raises it, because an older reader would find no criteria in a new document and take it for done.
+ */
+export const EMPTY = { v: 2, type: 'feature', branch: null, approvals: {}, runs: [], retried: {}, blocked: null };
 
 const TITLES = { request: 'Request', requirements: 'Requirements', design: 'Design', summary: 'Summary' };
 const SECTIONS = Object.keys(TITLES);

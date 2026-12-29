@@ -245,7 +245,7 @@ The body of the issue holds the two documents and a hidden block with the state:
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "type": "feature",
   "branch": "feature/REQ-12-change-the-e-mail",
   "approvals": {
@@ -268,7 +268,7 @@ The body of the issue holds the two documents and a hidden block with the state:
 
 The approval of the design also depends on the text of the requirements on that day; if the requirements change, both end at once. Every run carries the version of the two documents that the role found at its start (`version`, a digest of the texts). If the documents change and are approved again, roles that finished with the old version do not count as finished and work again; until then the gate does not merge either. The size of the item, its risk and its effect on documentation are not stored here but read from the top of the approved `design.md`. When the item is closed, a summary is added as a third part.
 
-When a role starts, it enters the list `runs`; when it ends, its time, result and number of tokens are written. `commit` is the commit the role saw at its start; it stays empty if there were files that were not committed. The reason of a failure is not written, because it can hold the name of a file and everybody reads it in a public repository. For the state and the approvals only the body of an issue that the owner of the repository opened is read; comments never count as an approval. An unknown version `v` counts as unreadable: no role starts and the gate waits.
+When a role starts, it enters the list `runs`; when it ends, its time, result and number of tokens are written. `commit` is the commit the role saw at its start; it stays empty if there were files that were not committed. The reason of a failure is not written, because it can hold the name of a file and everybody reads it in a public repository. For the state and the approvals only the body of an issue that the owner of the repository opened is read; comments never count as an approval. An unknown version `v` counts as unreadable: no role starts and the gate waits. The version also changes when the headings or marks of the documents do, so that no program looks for criteria in a document whose form it does not know.
 
 When two sessions, on your computer and in the cloud, change the same record, neither deletes what the other wrote. GitHub cannot update the text of an issue "only if it has not changed meanwhile", so whoever changes the record first puts 👀 on the issue, reads the record again, writes it and removes the emoji. GitHub keeps the same emoji of the same account only once, so the second copy waits for its turn. The 👀 of a session that broke off does not count after a minute. Steps such as opening a branch or closing an item stop if the information behind their decision has changed in another copy meanwhile, and tell you to read the state again. So two copies cannot open two branches for the same item. That is why only the account of the owner of the repository can change the record.
 

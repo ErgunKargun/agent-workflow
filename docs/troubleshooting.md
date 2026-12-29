@@ -121,7 +121,7 @@ If the task runs but the role does not start, the model or the effort of the tas
 
 ## The record of an item is broken
 
-The record is in the body of the issue and is not changed by hand. If it cannot be read, no role starts and the gate waits. Open the history of the edits of the issue on GitHub and put the last good text back.
+The record is in the body of the issue and is not changed by hand. If it cannot be read, no role starts and the gate waits. If it was not changed, the plugin and the workflows of the project are of different versions: move the commit of agent-workflow in `.github/workflows/` to the version of the plugin. Open the history of the edits of the issue on GitHub and put the last good text back.
 
 The message "Another copy is changing the record of ..." means that another session is writing the same record or was closed while it did. If it was closed, the 👀 that stays on the issue no longer counts after a minute; run the command again.
 

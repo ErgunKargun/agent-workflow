@@ -27,7 +27,7 @@ test('a job that failed without a test is a failure too', () => {
 
 test('a criterion for after the merge needs its test there', () => {
   const criteria = [{ id: 'AC-12-1', marks: ['test'] }, { id: 'AC-12-2', marks: ['post-merge'] }, { id: 'AC-12-3', marks: ['manual'] }];
-  assert.deepEqual(failuresOf({ jobs: {}, reported: [], tests: [], problems: [], criteria }), [{ name: 'No passed test for AC-12-2', criterion: 'AC-12-2', item: 12 }]);
+  assert.deepEqual(failuresOf({ jobs: {}, reported: [], tests: [], problems: [], criteria }), [{ name: 'No passed test for AC-12-2', key: 'criterion:AC-12-2', criterion: 'AC-12-2', item: 12 }]);
   assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail', 'skipped')] }), ['No passed test for AC-12-2']);
   assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail')] }), []);
   assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail', 'failed')] }), ['AC-12-2 mail']);
@@ -66,16 +66,21 @@ test('a run proves only what it has seen in order', () => {
   assert.deepEqual(proven({ tests: [ran('ok', 'passed', 'a.spec.js', 'email'), ran('later', 'skipped'), ran('bad', 'failed')] }), ['a.spec.js › email › ok']);
   // On another system the same test was left out or has failed.
   for (const result of ['skipped', 'failed']) for (const tests of [[ran('a'), ran('a', result)], [ran('a', result), ran('a')]]) assert.deepEqual(proven({ tests }), []);
-  assert.deepEqual(proven({ jobs: { test: 'success', security: 'failure', docs: 'skipped' } }), ['Job: test']);
+  assert.deepEqual(proven({ jobs: { test: 'success', security: 'failure', docs: 'skipped' } }), ['job:test']);
   const criteria = [{ id: 'AC-12-1', marks: ['post-merge'] }, { id: 'AC-12-2', marks: ['post-merge'] }, { id: 'AC-12-3', marks: ['test'] }];
-  assert.deepEqual(proven({ criteria, tests: [ran('AC-12-1 mail'), ran('AC-12-2 mail', 'skipped'), ran('AC-12-3 x')] }), ['AC-12-1 mail', 'AC-12-3 x', 'No passed test for AC-12-1']);
+  assert.deepEqual(proven({ criteria, tests: [ran('AC-12-1 mail'), ran('AC-12-2 mail', 'skipped'), ran('AC-12-3 x')] }), ['AC-12-1 mail', 'AC-12-3 x', 'criterion:AC-12-1']);
 
-  // The words about a broken report change, the report stays the same one.
+  // The words about a failure may change with the next version of this program, the failure stays the same one.
   const [broken] = failuresOf({ ...run, reported: [], problems: [{ file: 'a.xml', text: 'a.xml could not be read: x' }] });
   const [none] = failuresOf({ ...run, reported: [], problems: [{ file: null, text: 'There is no test report.' }] });
   const [unread] = failuresOf({ ...run, reported: [], problems: [], unreadable: [12] });
   const issues = [broken, none, unread].map((failure, number) => ({ number, body: report([failure], about).body }));
-  assert.deepEqual(compare([{ ...broken, name: 'a.xml could not be read: y' }], issues, new Set()).known, [0]);
+  const [job, lacking] = failuresOf({ ...run, jobs: { security: 'failure' }, reported: [], problems: [], criteria: criteria.slice(0, 1) });
+  for (const failure of [broken, none, unread, job, lacking]) {
+    const record = { number: 7, body: report([failure], about).body };
+    assert.deepEqual(compare([{ ...failure, name: 'said in another way' }], [record], new Set()).known, [7], failure.name);
+    assert.deepEqual(compare([{ ...failure, key: 'another' }], [record], new Set()).known, [], failure.name);
+  }
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['b.xml'] })), { fresh: [], known: [], gone: [1], unproven: [0, 2] });
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['a.xml'], readable: [12] })).gone, [0, 1, 2]);
 });

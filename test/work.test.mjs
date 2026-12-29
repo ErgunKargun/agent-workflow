@@ -21,7 +21,7 @@ const failsWith = (promise, expected) => assert.rejects(promise, (error) => { as
 test('only an issue of the owner is a record', async (t) => {
   const { github, project: p } = project(t);
   const { body } = item(1);
-  github.change({ issues: [item(1, { user: { login: 'O' } }), item(2, { user: { login: 'stranger' } }), item(3, { body: 'An ordinary issue.' }), item(4, { body: body.replace('"v":1', '"v":9') })], pulls: [{ number: 5, state: 'open', head: 'x', base: 'master', body }] });
+  github.change({ issues: [item(1, { user: { login: 'O' } }), item(2, { user: { login: 'stranger' } }), item(3, { body: 'An ordinary issue.' }), item(4, { body: body.replace(/"v":\d+/, '"v":99') })], pulls: [{ number: 5, state: 'open', head: 'x', base: 'master', body }] });
   assert.deepEqual((await listWork(p)).map(({ number, record: r }) => [number, r !== null]), [[1, true], [4, false]]);
   assert.equal((await readWork(p, 1)).title, 'Item 1');
   assert.equal((await readWork(p, 4)).record, null);

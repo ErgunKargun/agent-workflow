@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readRequirements } from '../scripts/documents.mjs';
 import { approvals, approve, EMPTY, fingerprint, ownPull, parse, render, versionOf } from '../scripts/record.mjs';
 
 const RECORD = {
@@ -54,10 +55,23 @@ test('a changed requirement also ends the approval of the design', () => {
 test('anything unknown or damaged is no record', () => {
   const body = render(RECORD);
   for (const damaged of [
-    null, '', 'An ordinary issue.', `Quoted:\n${body}`, body.replace('"v":1', '"v":2'), body.replace('{"v"', '{v'), body.replace('"runs":[]', '"runs":null'), body.replace('"approvals":{}', '"approvals":[]'), body.replace('"approvals":{}', '"approvals":null'), body.replace(/state .* -->/, 'state null -->'),
+    null, '', 'An ordinary issue.', `Quoted:\n${body}`, body.replace(/"v":\d+/, '"v":99'), body.replace('{"v"', '{v'), body.replace('"runs":[]', '"runs":null'), body.replace('"approvals":{}', '"approvals":[]'), body.replace('"approvals":{}', '"approvals":null'), body.replace(/state .* -->/, 'state null -->'),
     body.replace('<!-- /agent-workflow:requirements -->', ''), body.replace('<!-- agent-workflow:design -->', ''), `${body}\n<!-- agent-workflow:design -->\nx\n<!-- /agent-workflow:design -->`,
     body.replaceAll('agent-workflow:requirements', 'agent-workflow:other'),
   ]) assert.equal(parse(damaged), null, damaged);
+});
+
+test('the version of a record says in which form its documents are', () => {
+  // Written out on purpose. When this fails because the headings or marks of the documents have changed, `v` in record.mjs has to change as well:
+  // otherwise a reader of the other version finds no criteria in an approved document and takes it for done.
+  const body = [
+    '<!-- agent-workflow:state {"v":2,"type":"feature","branch":null,"approvals":{},"runs":[],"retried":{},"blocked":null} -->', '<!-- agent-workflow:requirements -->', '## Requirements', '- REQ-12-1 The e-mail can change.',
+    '## Acceptance criteria', '- AC-12-1 (REQ-12-1) [test] One', '- AC-12-2 (REQ-12-1) [post-merge] Two', '- AC-12-3 (REQ-12-1) [manual] Three', '<!-- /agent-workflow:requirements -->',
+  ].join('\n');
+  assert.equal(EMPTY.v, 2);
+  assert.deepEqual(readRequirements(parse(body).requirements, 12).criteria.map(({ id, marks }) => [id, ...marks]), [['AC-12-1', 'test'], ['AC-12-2', 'post-merge'], ['AC-12-3', 'manual']]);
+  // The documents of version 1 had Turkish headings.
+  assert.equal(parse(body.replace('"v":2', '"v":1')), null);
 });
 
 test('a document with our own marks is refused', () => {

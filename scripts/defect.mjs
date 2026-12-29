@@ -10,11 +10,8 @@ const KEPT = 2_000;
 /** A test with the headings it stands under. Some programs repeat them, and Node gives every test the class "test". */
 const nameOf = ({ name, suites }) => [...new Set([...suites.filter((suite) => suite !== 'test'), name])].join(' › ');
 
-const failedJob = (job) => `Job: ${job}`;
-const untested = (id) => `No passed test for ${id}`;
-const damaged = (number) => `The record of #${number} could not be read, its criteria are unknown`;
-/** What a report is remembered by. What is said about a broken one changes with its content. */
-const reportOf = (file) => `Report: ${file ?? 'none'}`;
+/** What a failure is remembered by when it is not a test. The words about it may change with the next version, the key may not: an issue that is open would never be closed. */
+const KEYS = { job: (name) => `job:${name}`, criterion: (id) => `criterion:${id}`, record: (number) => `record:${number}`, report: (file) => `report:${file ?? 'none'}` };
 
 /** Whether the tests came to their end. If not, what is missing in the reports says nothing. */
 export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] === 'success');
@@ -25,7 +22,7 @@ export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] =
  * @param tests, problems as readReports returns them
  * @param criteria those of all items whose merge is part of the commit
  * @param unreadable the numbers of items whose record is damaged
- * @returns {{ name: string, key?: string, criterion: string | null, item?: number }[]} `key` is what a failure is remembered by when that is not its name.
+ * @returns {{ name: string, key?: string, criterion: string | null, item?: number }[]} `key` is what a failure is remembered by, for a test that is its name.
  *   `item` is there when it is not the merge that has to be corrected, but this item that lacks a test
  */
 export function failuresOf({ jobs, reported, tests, problems, criteria, unreadable = [] }) {
@@ -33,27 +30,27 @@ export function failuresOf({ jobs, reported, tests, problems, criteria, unreadab
   const failed = tests.filter(({ result }) => result === 'failed');
   const found = [
     ...failed.map((test) => ({ name: nameOf(test), criterion: criterionOf(test) })),
-    ...broken.filter((job) => failed.length === 0 || !reported.includes(job)).map((job) => ({ name: failedJob(job), criterion: null })),
+    ...broken.filter((job) => failed.length === 0 || !reported.includes(job)).map((job) => ({ name: `Job: ${job}`, key: KEYS.job(job), criterion: null })),
   ];
   if (ended({ jobs, reported })) {
     const lacking = judge(criteria, tests, 'post-merge').filter(({ result }) => ['missing', 'skipped'].includes(result));
-    found.push(...problems.map(({ file, text }) => ({ name: text, key: reportOf(file), criterion: null })), ...lacking.map(({ id }) => ({ name: untested(id), criterion: id, item: Number(id.split('-')[1]) })));
+    found.push(...problems.map(({ file, text }) => ({ name: text, key: KEYS.report(file), criterion: null })), ...lacking.map(({ id }) => ({ name: `No passed test for ${id}`, key: KEYS.criterion(id), criterion: id, item: Number(id.split('-')[1]) })));
   }
-  found.push(...unreadable.map((number) => ({ name: damaged(number), criterion: null })));
+  found.push(...unreadable.map((number) => ({ name: `The record of #${number} could not be read, its criteria are unknown`, key: KEYS.record(number), criterion: null })));
   return [...new Map(found.map((failure) => [failure.name, failure])).values()];
 }
 
 /**
- * What a run has seen in order, in the words a failure is remembered by. A test that was skipped, renamed or taken out is not among it.
+ * What a run has seen in order, by the keys of the failures. A test that was skipped, renamed or taken out is not among it.
  * @param files the reports that were read to their end
  * @param readable the numbers of items whose record can be read
  */
 export function provenBy({ jobs, tests, files, criteria, readable }) {
   return new Set([
     ...[...Map.groupBy(tests, nameOf)].filter(([, same]) => same.every(({ result }) => result === 'passed')).map(([name]) => name),
-    ...Object.keys(jobs).filter((job) => jobs[job] === 'success').map(failedJob),
-    ...judge(criteria, tests, 'post-merge').filter(({ result }) => result === 'passed').map(({ id }) => untested(id)),
-    ...(files.length ? [null, ...files] : []).map(reportOf), ...readable.map(damaged),
+    ...Object.keys(jobs).filter((job) => jobs[job] === 'success').map(KEYS.job),
+    ...judge(criteria, tests, 'post-merge').filter(({ result }) => result === 'passed').map(({ id }) => KEYS.criterion(id)),
+    ...(files.length ? [null, ...files] : []).map(KEYS.report), ...readable.map(KEYS.record),
   ]);
 }
 
