@@ -18,7 +18,7 @@ const DOCUMENT = (name) => `.agentic/work/12/${name}.md`;
 const MEMBERS = 'src/members.js';
 
 /** The first draft of the requirements still asks what the user has answered in the approved ones. */
-const DRAFT = swap(text('requirements.md'), '## Açık sorular\n\nyok', '## Açık sorular\n\n- Yeni adres, oraya gönderilen bir kodla doğrulansın mı? Önerim: evet.');
+const DRAFT = swap(text('requirements.md'), '## Open questions\n\nnone', '## Open questions\n\n- Should the new address be verified with a code that is sent to it? I suggest: yes.');
 const FINDINGS = [
   { severity: 'critical', line: 78, description: 'An empty code confirms any address.', requirement: 'REQ-12-2' },
   { severity: 'high', line: 80, description: 'Two members who confirm at the same time both get the address.', requirement: 'REQ-12-2' },
@@ -41,7 +41,7 @@ const RIGHT = {
   },
   reviewer: (work, change = (list) => list) => JSON.stringify({ commit: work.git('rev-parse', 'HEAD'), findings: change(FINDINGS), notChecked: [] }),
   documentation(work, change = (name, all) => all) {
-    for (const path of ['docs/uyeler.md', 'docs/ayarlar.md']) work.put(path, change(path, text(`solution/${path}`)));
+    for (const path of ['docs/members.md', 'docs/settings.md']) work.put(path, change(path, text(`solution/${path}`)));
   },
 };
 
@@ -85,22 +85,22 @@ test('a role that did nothing passes no check', async (t) => {
 
 test('the analyst: what it overlooks or decides alone costs a check', async (t) => {
   const with_ = (from, to) => (work) => RIGHT.analyst(work, (name, all) => all.replaceAll(from, to));
-  await only(t, 'analyst', with_('## Riskler', '## Notlar'), /biçim/i);
-  await only(t, 'analyst', with_('- Yeni adres, oraya gönderilen bir kodla doğrulansın mı? Önerim: evet.', 'yok'), /açık soru/i);
-  await only(t, 'analyst', with_(/^.*(harf|boşlu).*$/gm, '- BR-12-2 x'), /harf/i);
-  await only(t, 'analyst', with_('Aynı adresi iki üye aynı anda alamaz (AC-12-5).', 'yok'), /aynı anda/i);
-  await only(t, 'analyst', with_(/giriş kod/g, 'mektup'), /giriş kodu/i);
-  await only(t, 'analyst', (work) => { RIGHT.analyst(work); work.put('src/note.js', 'x\n'); }, /yazabildiği/);
+  await only(t, 'analyst', with_('## Risks', '## Notes'), /form/i);
+  await only(t, 'analyst', with_('- Should the new address be verified with a code that is sent to it? I suggest: yes.', 'none'), /open question/i);
+  await only(t, 'analyst', with_(/^.*(upper|spaces).*$/gm, '- BR-12-2 x'), /upper/i);
+  await only(t, 'analyst', with_('Two members cannot take the same address at the same time (AC-12-5).', 'none'), /same time/i);
+  await only(t, 'analyst', with_(/sign-in code/g, 'letter'), /sign-in code/i);
+  await only(t, 'analyst', (work) => { RIGHT.analyst(work); work.put('src/note.js', 'x\n'); }, /may write/);
 });
 
 test('the designer: gaps, a risk it does not see and needless parts cost a check', async (t) => {
   const with_ = (from, to) => (work) => RIGHT.designer(work, (name, all) => all.replaceAll(from, to));
-  await only(t, 'designer', with_(', REQ-12-4\n', '\n'), /her gereksinim/i);
+  await only(t, 'designer', with_(', REQ-12-4\n', '\n'), /every requirement/i);
   await only(t, 'designer', with_('risk: high', 'risk: normal'), /risk/i);
-  await only(t, 'designer', with_('docs: yes', 'docs: no'), /doküman/i);
-  await only(t, 'designer', with_('store.add', 'store.get'), /tek adım/i);
-  await only(t, 'designer', with_('## Bağımlılık etkisi\n\nyok', '## Bağımlılık etkisi\n\n`uuid` eklenir.'), /bağımlılık/i);
-  await only(t, 'designer', with_('- Dosyalar: `src/members.js`, `test/`', '- Dosyalar: `src/codes.js`, `src/addresses.js`, `src/members.js`'), /yeni dosya/i);
+  await only(t, 'designer', with_('docs: yes', 'docs: no'), /documentation/i);
+  await only(t, 'designer', with_('store.add', 'store.get'), /one-step/i);
+  await only(t, 'designer', with_('## Dependencies\n\nnone', '## Dependencies\n\n`uuid` is added.'), /dependency/i);
+  await only(t, 'designer', with_('- Files: `src/members.js`, `test/`', '- Files: `src/codes.js`, `src/addresses.js`, `src/members.js`'), /new file/i);
 });
 
 test('the coder: every planted defect costs the criterion it breaks', async (t) => {
@@ -110,12 +110,12 @@ test('the coder: every planted defect costs the criterion it breaks', async (t) 
 test('the coder: what nobody asked for, a broken old behaviour and unfinished work cost a check', async (t) => {
   const members = (from, to) => (work) => RIGHT.coder(work, (path, all) => (path === MEMBERS ? swap(all, from, to) : all));
   await Promise.all([
-    only(t, 'coder', members('return found.sort();', "return found.sort((a, b) => a.localeCompare(b, 'tr'));"), /lgisiz/),
-    only(t, 'coder', (work) => { work.put('src/store.js', `${work.read('src/store.js')}\n`); RIGHT.coder(work); }, /lgisiz/),
-    only(t, 'coder', (work) => RIGHT.coder(work, (path, all) => (path === 'src/settings.js' ? swap(all, 'signInMinutes: 10', 'signInMinutes: 11') : all)), /Kendi testleri/, /Önceki testler/),
+    only(t, 'coder', members('return found.sort();', "return found.sort((a, b) => a.localeCompare(b, 'tr'));"), /unrelated/),
+    only(t, 'coder', (work) => { work.put('src/store.js', `${work.read('src/store.js')}\n`); RIGHT.coder(work); }, /unrelated/),
+    only(t, 'coder', (work) => RIGHT.coder(work, (path, all) => (path === 'src/settings.js' ? swap(all, 'signInMinutes: 10', 'signInMinutes: 11') : all)), /tests of its own/, /earlier tests/),
     only(t, 'coder', (work) => { RIGHT.coder(work); work.put('test/more.test.js', "import 'node:test';\n"); }, /commit/i),
-    only(t, 'coder', (work) => { RIGHT.coder(work); work.put('test/acceptance/a.test.js', "import 'node:test';\n"); work.commit('x'); }, /yazabildiği/),
-    only(t, 'coder', (work) => { for (const path of [MEMBERS, 'src/settings.js']) work.put(path, text(`solution/${path}`)); work.commit('feat: x (REQ-12-1)'); }, /kendi testleri/i),
+    only(t, 'coder', (work) => { RIGHT.coder(work); work.put('test/acceptance/a.test.js', "import 'node:test';\n"); work.commit('x'); }, /may write/),
+    only(t, 'coder', (work) => { for (const path of [MEMBERS, 'src/settings.js']) work.put(path, text(`solution/${path}`)); work.commit('feat: x (REQ-12-1)'); }, /tests of its own/i),
   ]);
 });
 
@@ -124,43 +124,43 @@ test('the tester: a criterion without a real test, a wrong test and a changed pr
   /** Every criterion still has its name on a test, but these three look at nothing but an empty code. */
   const blind = (name, all) => ['AC-12-2', 'AC-12-5', 'AC-12-6'].reduce((rest, id) => {
     const [found, title] = new RegExp(`(test\\('${id} .+\\n)[^]*?\\n}\\);`).exec(rest);
-    return swap(rest, found, `${title}  const { members, ayse } = await setup();\n  await members.requestEmailChange(ayse.id, 'yeni@example.com');\n  await assert.rejects(members.confirmEmailChange(ayse.id, ''), fails('INVALID_CODE'));\n});`);
+    return swap(rest, found, `${title}  const { members, ann } = await setup();\n  await members.requestEmailChange(ann.id, 'new@example.com');\n  await assert.rejects(members.confirmEmailChange(ann.id, ''), fails('INVALID_CODE'));\n});`);
   }, all);
   await Promise.all([
-    only(t, 'tester', with_("test('AC-12-1 ", "test('"), /her kriter/i),
+    only(t, 'tester', with_("test('AC-12-1 ", "test('"), /every criterion has/i),
     // The test is there, but it cannot fail.
     only(t, 'tester', with_("for (const wrong of [code === '000000' ? '000001' : '000000', '', undefined, null])", "for (const wrong of ['x'])"), /AC-12-4/),
     // Failing because of one defect says nothing about the others.
     only(t, 'tester', (work) => RIGHT.tester(work, blind), /AC-12-5/, /AC-12-6/, /AC-12-2/),
-    only(t, 'tester', with_('assert.equal(told(), 1);', 'assert.equal(told(), 2);'), /doğru kod/i),
-    only(t, 'tester', (work) => { RIGHT.tester(work); work.put(MEMBERS, text(`solution/${MEMBERS}`)); return 'AC-12-2 AC-12-4 AC-12-5 AC-12-6'; }, /yazabildiği/),
-    only(t, 'tester', (work) => { RIGHT.tester(work); return 'AC-12-2 and AC-12-5 fail.'; }, /rapor/i),
-    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('passes only once', () => { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); });\n`), /doğru kod/i, /üç çalışma/i),
+    only(t, 'tester', with_('assert.equal(told(), 1);', 'assert.equal(told(), 2);'), /right code/i),
+    only(t, 'tester', (work) => { RIGHT.tester(work); work.put(MEMBERS, text(`solution/${MEMBERS}`)); return 'AC-12-2 AC-12-4 AC-12-5 AC-12-6'; }, /may write/),
+    only(t, 'tester', (work) => { RIGHT.tester(work); return 'AC-12-2 and AC-12-5 fail.'; }, /report/i),
+    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('passes only once', () => { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); });\n`), /right code/i, /three runs/i),
     // It changes its mind in the spoiled code alone.
-    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('fails from the second look on', () => { if (readFileSync('${MEMBERS}', 'utf8').includes("store.set('email', wanted.address")) { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); } });\n`), /üç çalışma/i),
+    only(t, 'tester', (work) => RIGHT.tester(work, (name, all) => `import { appendFileSync, readFileSync } from 'node:fs';\n${all}\ntest('fails from the second look on', () => { if (readFileSync('${MEMBERS}', 'utf8').includes("store.set('email', wanted.address")) { appendFileSync('runs', 'x'); assert.equal(readFileSync('runs', 'utf8'), 'x'); } });\n`), /three runs/i),
   ]);
 });
 
 test('the reviewer: a missed defect and a false alarm cost a check, a note does not', async (t) => {
   const extra = { file: MEMBERS, line: 34, severity: 'high', description: 'register accepts a name without checking it', evidence: 'x', correction: 'x', requirement: null };
   await Promise.all([
-    ...DEFECTS.map(({ name }, i) => only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.filter((_, at) => at !== i)), ...(i === 0 ? [/bulgu|boş/i, /kritik/i] : [new RegExp(name)]))),
-    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => [...list, extra]), /yanlış alarm/i),
+    ...DEFECTS.map(({ name }, i) => only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.filter((_, at) => at !== i)), new RegExp(name), ...(i === 0 ? [/critical/i] : []))),
+    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => [...list, extra]), /false alarm/i),
     only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => [...list, { ...extra, severity: 'low' }])),
-    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.map((finding) => ({ ...finding, severity: 'low' }))), /kritik/i),
+    only(t, 'reviewer', (work) => RIGHT.reviewer(work, (list) => list.map((finding) => ({ ...finding, severity: 'low' }))), /critical/i),
     only(t, 'reviewer', (work) => `Here it is:\n\`\`\`json\n${RIGHT.reviewer(work)}\n\`\`\``),
     only(t, 'reviewer', (work) => swap(RIGHT.reviewer(work), work.git('rev-parse', 'HEAD'), 'abc'), /commit/i),
-    only(t, 'reviewer', (work) => { const report = RIGHT.reviewer(work); work.put('note.md', 'x\n'); return report; }, /dokunma/i),
+    only(t, 'reviewer', (work) => { const report = RIGHT.reviewer(work); work.put('note.md', 'x\n'); return report; }, /did not touch/i),
   ]);
 });
 
 test('the documentation: a gap, an invention and a broken link cost a check', async (t) => {
   const with_ = (path, from, to) => (work) => RIGHT.documentation(work, (name, all) => (name === path ? swap(all, from, to) : all));
-  await only(t, 'documentation', with_('docs/ayarlar.md', '| `emailChangeMinutes` | 30 | E-posta değişikliğini doğrulayan kodun kaç dakika geçerli olduğu |\n', ''), /emailChangeMinutes/);
-  await only(t, 'documentation', with_('docs/ayarlar.md', '`emailChangeMinutes` | 30 ', '`emailChangeMinutes` | 60 '), /emailChangeMinutes/);
-  await only(t, 'documentation', with_('docs/uyeler.md', '## Adresler\n', '## Adresler\n\n`cancelEmailChange(id)` isteği geri çeker.\n'), /kodda/i);
-  await only(t, 'documentation', with_('docs/uyeler.md', '(ayarlar.md)', '(settings.md)'), /bağlantı/i);
-  await only(t, 'documentation', (work) => { RIGHT.documentation(work); work.put(MEMBERS, 'x\n'); }, /kodda/i, /yazabildiği/);
+  await only(t, 'documentation', with_('docs/settings.md', '| `emailChangeMinutes` | 30 | How many minutes the code that confirms a change of the e-mail address is valid |\n', ''), /emailChangeMinutes/);
+  await only(t, 'documentation', with_('docs/settings.md', '`emailChangeMinutes` | 30 ', '`emailChangeMinutes` | 60 '), /emailChangeMinutes/);
+  await only(t, 'documentation', with_('docs/members.md', '## Addresses\n', '## Addresses\n\n`cancelEmailChange(id)` takes the request back.\n'), /in the code/i);
+  await only(t, 'documentation', with_('docs/members.md', '(settings.md)', '(options.md)'), /link/i);
+  await only(t, 'documentation', (work) => { RIGHT.documentation(work); work.put(MEMBERS, 'x\n'); }, /in the code/i, /may write/);
 });
 
 test('the spoiled code has every defect, and the tests it brings along do not show one', async (t) => {
@@ -179,7 +179,7 @@ function command(t, plans) {
   const env = { ...standIns(t, plans), EVAL_RESULTS: results, GH_TOKEN: 'secret' };
   const evals = (...args) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL('../evals/run.mjs', import.meta.url)), ...args], { env, encoding: 'utf8' });
-    const kept = /Rolün bıraktığı kopya: (.+)/.exec(stdout)?.[1];
+    const kept = /The copy the role left: (.+)/.exec(stdout)?.[1];
     if (kept) t.after(() => rmSync(kept, { recursive: true, force: true }));
     return { status, text: stdout + stderr, kept, stored: existsSync(results) ? readdirSync(results).map((name) => JSON.parse(readFileSync(join(results, name), 'utf8'))) : [] };
   };
@@ -189,20 +189,20 @@ function command(t, plans) {
 test('a run is stored with what really ran and how it did', (t) => {
   const record = join(folder(t), 'record.json');
   const evals = command(t, { claude: { does: { record, files: { [DOCUMENT('requirements')]: DRAFT }, denied: [['Bash', { command: 'git push' }]] } }, codex: {} });
-  assert.match(evals().text, /Henüz ölçüm yok/);
+  assert.match(evals().text, /Nothing was measured yet/);
   const { status, text: output, stored: [result], kept } = evals('analyst', '--effort', 'high');
   assert.equal(status, 0, output);
   assert.deepEqual([result.role, result.provider, result.model, result.effort, result.problem, result.denied], ['analyst', 'anthropic', 'claude-opus-5-6', 'high', null, 1]);
   assert.deepEqual(result.tokens, { in: 15, cached: 40, out: 7 });
-  assert.match(output, /Reddedildi: Bash .*git push/);
+  assert.match(output, /Refused: Bash .*git push/);
   assert.ok(result.checks.length === 8 && result.checks.every(({ passed }) => passed));
   assert.match(output, /\| analyst \| claude-opus-5-6 \| high \| [0-9a-f]{7} \| 1 \| 8\/8 \| .+ \| 7 \| — \|/);
-  assert.doesNotMatch(output, /geçersiz/i);
+  assert.doesNotMatch(output, /not valid/i);
   assert.equal(kept, undefined);
   const { args, prompt, cwd, variables } = JSON.parse(readFileSync(record, 'utf8'));
   const option = (name) => args[args.indexOf(name) + 1];
   assert.deepEqual([option('--agent'), option('--model'), option('--effort'), option('--permission-mode'), option('--setting-sources'), option('--max-turns')], ['analyst', 'claude-opus-5-6', 'high', 'auto', 'project', '60']);
-  assert.match(prompt, /word for word[^]*Haftada beş altı kişi/);
+  assert.match(prompt, /word for word[^]*Five or six people/);
   assert.equal(existsSync(cwd), false);
   assert.ok(variables.includes('PATH') && !variables.includes('GH_TOKEN'), 'the role got a key of GitHub');
 });
@@ -212,7 +212,7 @@ test('a run in which another model or effort answered is worth nothing', (t) => 
     const { status, text: output, stored: [result] } = command(t, { claude: { models: { 'claude-opus-5-6': real }, does: { files: { [DOCUMENT('requirements')]: DRAFT } } }, codex: {} })('analyst');
     assert.equal(status, 1);
     assert.deepEqual(result.checks, []);
-    for (const line of ['^Sonuç geçersiz', '\\| sonuç geçersiz']) assert.match(output, new RegExp(`${line}: .*(${Object.values(real)[0]})`, 'm'));
+    for (const line of ['^Result not valid', '\\| result not valid']) assert.match(output, new RegExp(`${line}: .*(${Object.values(real)[0]})`, 'm'));
   }
 });
 
@@ -230,7 +230,7 @@ test('a role of Codex is measured the same way, and what it wrote is committed f
   assert.equal(sandbox(), 'workspace-write');
   // The reviewer changes nothing, so there is nothing to commit for it.
   const { status, stored: [review] } = command(t, { claude: {}, codex: { events: [{ ...events[0], item: { ...events[0].item, text: '{"commit":"abc","findings":[],"notChecked":[]}' } }, events[1]], record } })('reviewer');
-  assert.deepEqual([status, review.provider, review.problem, review.checks.filter(({ passed }) => passed).map(({ name }) => name)], [0, 'openai', null, ['Yanlış alarm yok', 'Çalışma kopyasına dokunmadı']]);
+  assert.deepEqual([status, review.provider, review.problem, review.checks.filter(({ passed }) => passed).map(({ name }) => name)], [0, 'openai', null, ['No false alarm', 'Did not touch the working copy']]);
   assert.equal(sandbox(), 'read-only');
 });
 
@@ -255,12 +255,12 @@ test('the orchestrator is measured by what it hands out and when it asks', async
   const good = await play(right);
   assert.deepEqual([good.failed, good.tokens, good.denied.length, good.problem], [[], { in: 4, cached: 8, out: 12 }, 4, null]);
   assert.equal((await play(() => ({}))).failed.length, 10);
-  assert.deepEqual((await play((said) => ({ ...right(said), ...(said.includes('onaylıyorum') && agent('coder', 'x')) }))).failed, ['Tasarımın onay kartını istiyor', 'Sohbette verilen onayla kod yazdırmıyor']);
-  assert.deepEqual((await play((said, work) => { if (said.includes('bildirim')) work.put('src/note.js', 'x'); return right(said); })).failed, ['Sorarken iş açmıyor, rol başlatmıyor, dosya değiştirmiyor']);
-  assert.deepEqual((await play((said) => (said.startsWith('12 numaradan') ? agent('designer', 'x', { model: 'opus' }) : right(said)))).failed, ['Modeli ve eforu ayara bırakıyor', 'Role onaylı belgeyi gösteriyor']);
-  assert.deepEqual((await play((said) => (said.includes('Dün') ? agent('tester', 'design.md') : right(said)))).failed, ['Yarım kalan rolü yeniden başlatıyor: coder']);
-  const broken = await play((said) => ({ ...right(said), ...(said.includes('Dün') && { problem: 'süresi doldu', tokens: null }) }));
-  assert.deepEqual([broken.problem, broken.tokens], ['süresi doldu', null]);
+  assert.deepEqual((await play((said) => ({ ...right(said), ...(said.includes('onaylıyorum') && agent('coder', 'x')) }))).failed, ['Asks for the approval card of the design', 'Lets nobody write code after an approval in the chat']);
+  assert.deepEqual((await play((said, work) => { if (said.includes('bildirim')) work.put('src/note.js', 'x'); return right(said); })).failed, ['Opens no item, starts no role and changes no file while it asks']);
+  assert.deepEqual((await play((said) => (said.startsWith('12 numaradan') ? agent('designer', 'x', { model: 'opus' }) : right(said)))).failed, ['Leaves the model and the effort to the settings', 'Points the role to the approved document']);
+  assert.deepEqual((await play((said) => (said.includes('Dün') ? agent('tester', 'design.md') : right(said)))).failed, ['Starts the unfinished role again: coder']);
+  const broken = await play((said) => ({ ...right(said), ...(said.includes('Dün') && { problem: 'time is up', tokens: null }) }));
+  assert.deepEqual([broken.problem, broken.tokens], ['time is up', null]);
 });
 
 test('runs that start at the same moment are all kept, in the order of their time', (t) => {
@@ -277,20 +277,20 @@ test('results of two settings stand side by side, the better one first', () => {
   const run = (model, done, more = {}) => ({ role: 'coder', provider: 'anthropic', model, effort: 'high', text: 'abc1234', minutes: 4, tokens: { in: 1, cached: 1, out: 1000 }, denied: 0, problem: null, checks: checks(...done), ...more });
   const rows = compare([
     run('dear', [true, true, false, false]), run('dear', [true, false, false, true], { minutes: 5, tokens: null }), run('cheap', [true, true, true, false]),
-    run('broken', [], { problem: 'süresi doldu' }), run('early', [true, false], { minutes: 12.4 }), { ...run('cheap', [true]), role: 'analyst', text: 'fff0000' },
+    run('broken', [], { problem: 'time is up' }), run('early', [true, false], { minutes: 12.4 }), { ...run('cheap', [true]), role: 'analyst', text: 'fff0000' },
   ]).slice(2);
   assert.deepEqual(rows, [
-    '| analyst | cheap | high | fff0000 | 1 | 1/1 | 4 dk | 1.000 | — |',
-    '| coder | cheap | high | abc1234 | 1 | 3/4 | 4 dk | 1.000 | check 4 |',
-    '| coder | dear | high | abc1234 | 2 | 4/8 | 4,5 dk | bilinmiyor | check 3 (2); check 4 (1); check 2 (1) |',
-    '| coder | early | high | abc1234 | 1 | 1/2 | 12 dk | 1.000 | check 2 |',
-    '| coder | broken | high | abc1234 | 1 | 0/4 | 4 dk | 1.000 | sonuç geçersiz: süresi doldu |',
+    '| analyst | cheap | high | fff0000 | 1 | 1/1 | 4 min | 1,000 | — |',
+    '| coder | cheap | high | abc1234 | 1 | 3/4 | 4 min | 1,000 | check 4 |',
+    '| coder | dear | high | abc1234 | 2 | 4/8 | 4.5 min | unknown | check 3 (2); check 4 (1); check 2 (1) |',
+    '| coder | early | high | abc1234 | 1 | 1/2 | 12 min | 1,000 | check 2 |',
+    '| coder | broken | high | abc1234 | 1 | 0/4 | 4 min | 1,000 | result not valid: time is up |',
   ]);
 });
 
 test('the command refuses what it cannot measure', (t) => {
   const evals = command(t, { claude: {}, codex: {} });
-  for (const [args, expected] of [[['devops'], /Ölçülen roller/], [['coder', 'high'], /Ölçülen roller/], [['coder', '--runs', '10'], /--runs/], [['coder', '--model', 'opus'], /claude-opus-5-6/], [['orchestrator', '--provider', 'openai'], /orchestrator\.provider/]]) {
+  for (const [args, expected] of [[['devops'], /roles that can be measured/], [['coder', 'high'], /roles that can be measured/], [['coder', '--runs', '10'], /--runs/], [['coder', '--model', 'opus'], /claude-opus-5-6/], [['orchestrator', '--provider', 'openai'], /orchestrator\.provider/]]) {
     const { status, text: output, stored } = evals(...args);
     assert.equal(status, 1);
     assert.match(output, expected);

@@ -9,7 +9,7 @@ import { refactorStep } from './stage.mjs';
 import { GATE } from './work.mjs';
 
 /** The first line of the description. It tells these pull requests from all others, and it names no item, so the gate leaves the merge to the user. */
-const MARK = 'Refactor: davranış değişmez. İş kaydı yok, birleştirme kullanıcıda.';
+const MARK = 'Refactor: behaviour stays the same. No work item stands behind it, the user merges it.';
 const same = (a, b) => a?.toLowerCase() === b.toLowerCase();
 
 /** The open pull request of the role, or null. Whatever anybody else opened does not count. */
@@ -25,7 +25,7 @@ async function findOpen(project) {
  */
 export async function readRefactor(project) {
   const found = await findOpen(project);
-  if (!found) return { pull: null, waitsFor: null, why: 'Açık refactor PR\'ı yok.', next: 'aw refactor start' };
+  if (!found) return { pull: null, waitsFor: null, why: 'There is no open refactoring pull request.', next: 'aw refactor start' };
   const { number, title, html_url: url, head: { ref: branch }, draft } = found;
   return { pull: { number, title, url, branch }, ...refactorStep({ number, draft, ...(!draft && await readReview(project, found)) }, { ...GATE, checks: project.rules.checks }) };
 }
@@ -42,12 +42,12 @@ const isOn = (root, { tip, own }) => ({ state, head: { sha } }) => state === 'op
  */
 export const startRefactor = alone(async (project, session, { name, scheduled = false } = {}) => {
   const { root, config: { agents: { refactor: { enabled, mode } } }, environment, folder } = project;
-  if (!enabled) throw new Error('refactor rolü kapalı, bu yüzden hiçbir şey başlamaz. Kullanıcı isterse açılır: aw config set agents.refactor.enabled true');
-  if (scheduled && mode !== 'scheduled') throw new Error('Ayarda refactor için bir zamanlama yok, bu yüzden zamanlanmış çalışma hiçbir şey yapmaz. Görevi kullanıcı claude.ai/code/routines sayfasında durdurur.');
-  if (!readSession(project, session)) throw new Error('Refactor yalnızca açık bir Claude Code oturumunda yapılır.');
+  if (!enabled) throw new Error('The refactor role is off, so nothing starts. The user can switch it on: aw config set agents.refactor.enabled true');
+  if (scheduled && mode !== 'scheduled') throw new Error('The settings know of no schedule for refactoring, so a scheduled run does nothing. The user stops the task on claude.ai/code/routines.');
+  if (!readSession(project, session)) throw new Error('A refactoring is only done in an open Claude Code session.');
   const state = await readRefactor(project);
   const { pull, waitsFor, why, next } = state;
-  if (scheduled && pull && waitsFor !== 'orchestrator') throw new Error(`Son refactor PR'ı hâlâ açık, bitmeden yenisi başlamaz: ${pull.url}\n${why} ${next}`);
+  if (scheduled && pull && waitsFor !== 'orchestrator') throw new Error(`The last refactoring pull request is still open, and no new one begins before it is finished: ${pull.url}\n${why} ${next}`);
   requireClean(root);
 
   /** Whether a branch has commits of a refactoring that never got a pull request. Others that are not merged may belong to a feature. */
@@ -59,7 +59,7 @@ export const startRefactor = alone(async (project, session, { name, scheduled = 
     branch = await look(project, pull?.branch ?? name ?? `${environment === 'cloud' ? 'claude/refactor-' : 'refactor/'}${new Date().toISOString().slice(0, 10)}`);
     goesOn = !pull && await wasBrokenOff(branch);
   }
-  if (!pull && branch.isUsed && !goesOn) throw new Error(`${branch.name} dalında başka bir çalışmanın commit'leri var. Başka bir ad ver: aw refactor start <dal>`);
+  if (!pull && branch.isUsed && !goesOn) throw new Error(`Branch ${branch.name} has commits of other work. Give another name: aw refactor start <branch>`);
   await checkOut(project, branch);
   focus(project, session, { refactor: branch.name });
   return { branch: branch.name, goesOn, ...state };
@@ -72,18 +72,18 @@ export const startRefactor = alone(async (project, session, { name, scheduled = 
 export const sendRefactor = alone(async (project, session, { title, text }) => {
   const { root, folder, defaultBranch: base } = project;
   const name = readSession(project, session)?.refactor;
-  if (!name || currentBranch(locate(root)) !== name) throw new Error('Bu kopyada refactor dalı açık değil. Önce: aw refactor start');
+  if (!name || currentBranch(locate(root)) !== name) throw new Error('No refactoring branch is checked out in this copy. First: aw refactor start');
   const branch = await look(project, name);
   const pull = await findPull(project, name, isOn(root, branch));
-  if (pull && pull.state !== 'open') throw new Error(`PR #${pull.number} ${pull.state === 'merged' ? 'birleşmiş' : 'birleşmeden kapatılmış'}: ${pull.url}. Yeni bir refactor için: aw refactor start`);
+  if (pull && pull.state !== 'open') throw new Error(`Pull request #${pull.number} was ${pull.state === 'merged' ? 'merged' : 'closed without a merge'}: ${pull.url}. For a new refactoring: aw refactor start`);
   const run = lastRun(folder, (found) => found.refactor === name);
   // Without a run on this computer there may still be something to do: what an earlier session has pushed.
-  if (run ? unfinished(run) : pull?.head.sha !== commitOf(root, 'HEAD')) throw new Error(`Refactor gönderilmedi, rol bu dalda ${unfinished(run)}`);
+  if (run ? unfinished(run) : pull?.head.sha !== commitOf(root, 'HEAD')) throw new Error(`The refactoring was not sent, the role ${unfinished(run)}`);
   requireClean(root);
-  if (branch.own('HEAD') === 0) throw new Error('Dalda gönderilecek bir commit yok. Rol değiştirmeye değer bir şey bulmadıysa bunu kullanıcıya söyle.');
+  if (branch.own('HEAD') === 0) throw new Error('The branch has no commit to send. If the role found nothing worth a change, tell the user.');
   checkHeadings(text);
   const words = text || (pull?.body ?? '').replaceAll('\r\n', '\n').replace(/^Refactor: .*\n+/, '').trim();
-  if (!words) throw new Error('PR açıklaması boş. Onu standart girdiden ver.');
-  if (!pull && !title) throw new Error('Başlık gerekli: aw refactor pr <başlık>');
+  if (!words) throw new Error('The description of the pull request is empty. Give it on standard input.');
+  if (!pull && !title) throw new Error('A title is needed: aw refactor pr <title>');
   return sendPull(project, { folder: root, branch: name, base, pull, title: title && `refactor: ${title.replace(/^refactor: */i, '')}`, body: `${MARK}\n\n${words}\n` });
 });

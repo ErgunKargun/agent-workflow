@@ -44,13 +44,13 @@ export const readLeaks = (report) => report.map(({ File: file, StartLine: line, 
 async function ask({ name, tool: [program, ...first], args, file, trouble, codes, root, timeoutMs, read }) {
   const { code, stdout, stderr, missing, timedOut } = await run(program, [...first, ...args], { cwd: root, timeoutMs });
   const lines = `${stderr}\n${stdout}`.split('\n').map((line) => line.trim());
-  const reason = missing ? 'program bulunamadı' : timedOut ? 'süresi doldu' : lines.find((line) => trouble.test(line)) ?? (codes.includes(code) ? null : `kod ${code} ile durdu`);
-  const problems = reason ? [`${name} taramayı bitiremedi: ${reason.slice(0, 400)}`] : [];
+  const reason = missing ? 'the program was not found' : timedOut ? 'its time was over' : lines.find((line) => trouble.test(line)) ?? (codes.includes(code) ? null : `stopped with code ${code}`);
+  const problems = reason ? [`${name} could not finish the scan: ${reason.slice(0, 400)}`] : [];
   try {
     return { found: read(JSON.parse(readFileSync(file, 'utf8'))), problems };
   } catch (error) {
     // What a scanner that failed left behind is worth a look, but not needed.
-    return { found: [], problems: problems.length ? problems : [`${name} sonucu okunamadı: ${error.message}`] };
+    return { found: [], problems: problems.length ? problems : [`The result of ${name} could not be read: ${error.message}`] };
   }
 }
 
@@ -72,7 +72,7 @@ export async function scan({ tools, root, range = null, blockAt, timeoutMs = 600
     });
     if (range !== null && !(Number(git(root, ['rev-list', '--count', range])) > 0)) {
       const { found, problems } = await packages;
-      return { findings: found, leaks: [], problems: [...problems, `Commit aralığı okunamadı: ${range}. Depo bütün geçmişiyle alınmalı (fetch-depth: 0).`] };
+      return { findings: found, leaks: [], problems: [...problems, `The range of commits could not be read: ${range}. The repository has to be fetched with its whole history (fetch-depth: 0).`] };
     }
     const file = join(folder, 'leaks.json');
     // Merges show what was changed by hand in them, and files that Git treats as binary are read too.

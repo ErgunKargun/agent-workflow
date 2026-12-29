@@ -17,30 +17,30 @@ export async function modelProblems(roles) {
 }
 
 const atLeast = (version, wanted) => version.localeCompare(wanted, 'en', { numeric: true }) >= 0;
-const version = (name, found, wanted, fix) => ({ name: `${name} ${found ?? ''}`.trim(), problems: found && atLeast(found, wanted) ? [] : [`en az ${wanted} gerekli. ${fix}`] });
+const version = (name, found, wanted, fix) => ({ name: `${name} ${found ?? ''}`.trim(), problems: found && atLeast(found, wanted) ? [] : [`at least ${wanted} is needed. ${fix}`] });
 
 async function github(root) {
   const repository = root && repositoryOf(root);
   try {
     const [{ login }, about] = await together([api('GET', 'user'), ...(repository ? [api('GET', `repos/${repository}`)] : [])]);
-    if (!repository) return { name: `GitHub (${login})`, problems: root ? ['bu projenin origin adresi GitHub\'da değil; iş kaydı, PR ve birleştirme çalışmaz'] : [] };
+    if (!repository) return { name: `GitHub (${login})`, problems: root ? ['the origin of this project is not on GitHub; work items, pull requests and merging do not work'] : [] };
     const [owner] = repository.split('/');
-    return { name: `GitHub (${repository})`, isPrivate: about.private, problems: owner.toLowerCase() === login.toLowerCase() ? [] : [`gh ${login} hesabıyla çalışıyor, ama yalnızca deponun sahibi ${owner} iş açabilir. Hesabı değiştirmek için: gh auth switch`] };
+    return { name: `GitHub (${repository})`, isPrivate: about.private, problems: owner.toLowerCase() === login.toLowerCase() ? [] : [`gh works with the account ${login}, but only the owner of the repository, ${owner}, can open work items. To change the account: gh auth switch`] };
   } catch (error) {
-    return { name: 'GitHub', problems: [`${error.message}. Giriş için: gh auth login`] };
+    return { name: 'GitHub', problems: [`${error.message}. To log in: gh auth login`] };
   }
 }
 
 function project(root, found) {
-  if (!found) return { name: 'Proje ayarı', problems: ['bu klasörde ajan sistemi kurulu değil. Kurmak için: aw init'] };
-  return { name: `Proje ayarı${found.source ? `: ${found.source}` : ''}`, problems: found.notice ? [found.notice] : found.errors };
+  if (!found) return { name: 'Project settings', problems: ['the agent system is not installed in this folder. To install it: aw init'] };
+  return { name: `Project settings${found.source ? `: ${found.source}` : ''}`, problems: found.notice ? [found.notice] : found.errors };
 }
 
 function protection(root) {
   try {
     // The effort is compared whenever a role starts; these two decide whether another model may step in.
     const wrong = [...compareClaude(root).missing, ...compareClaude(root).other].filter(([key]) => key !== 'effortLevel');
-    return wrong.map(([key, value]) => `.claude/settings.json içinde ${key} = ${JSON.stringify(value)} olmalı. Eksikse aw init ekler`);
+    return wrong.map(([key, value]) => `.claude/settings.json must have ${key} = ${JSON.stringify(value)}. If it is missing, aw init adds it`);
   } catch (error) {
     return [error.message];
   }
@@ -53,15 +53,15 @@ const judged = (path, name, judge, note) => api('GET', path).then((found) => ({ 
 async function portfolio(project) {
   try {
     const site = await siteFor(project);
-    return site ? [await api('GET', placeOf(site).path).then(() => ({ name: 'Portföy', problems: [] }))] : [];
+    return site ? [await api('GET', placeOf(site).path).then(() => ({ name: 'Portfolio', problems: [] }))] : [];
   } catch (error) {
-    return [{ name: 'Portföy', problems: [], note: `site okunamadı, sürümler orada gösterilemez: ${error.message}. Bulutta o depo oturuma eklenmeli, bilgisayarda gh girişi onu kapsamalı. Bu proje orada gösterilmeyecekse: portfolio.enabled = false` }];
+    return [{ name: 'Portfolio', problems: [], note: `the site could not be read, so versions cannot be shown there: ${error.message}. In the cloud that repository has to be added to the session, on the computer the login of gh has to cover it. If this project shall not be shown there: portfolio.enabled = false` }];
   }
 }
 
 /** Whether these actions are there in the versions the workflows name. GitHub says so only when it runs them, and then nothing merges. */
 async function versions(used) {
-  const [source, name] = ['repos/ErgunKargun/agent-workflow', 'Action sürümleri'];
+  const [source, name] = ['repos/ErgunKargun/agent-workflow', 'Action versions'];
   try {
     // A session in the cloud may not be allowed to read this repository. That must not look like an action that is missing.
     await api('GET', source);
@@ -70,9 +70,9 @@ async function versions(used) {
       return unlessMissing(api('GET', `${source}/contents${path}/action.yml`, { ref }));
     }));
     const missing = used.filter((_, i) => !found[i]).map((action) => `agent-workflow${action}`);
-    return { name, problems: missing.length ? [`Yazılan sürümde bulunmuyor: ${missing.join(', ')}. İş akışlarına bu action'ları içeren bir sürüm yazılmalı; "v1" ilerleyene kadar bu, "master" dalının son commit'idir.`] : [] };
+    return { name, problems: missing.length ? [`Not in the version that is written there: ${missing.join(', ')}. The workflows need a version that has these actions; until "v1" moves on, that is the newest commit of "master".`] : [] };
   } catch (error) {
-    return { name, problems: [], note: `okunamadı. ${error.message}` };
+    return { name, problems: [], note: `could not be read. ${error.message}` };
   }
 }
 
@@ -83,13 +83,13 @@ function onGitHub(root, branch, { checks }, { files, isPrivate }) {
   const used = [...new Set(Object.values(files).flatMap((text) => actionsIn(text)))];
   return Promise.all([
     ...(used.length ? [versions(used)] : []),
-    judged(`${path}/rules/branches/${encodeURIComponent(branch)}`, `${branch} dalının koruması`, (rules) => {
+    judged(`${path}/rules/branches/${encodeURIComponent(branch)}`, `Protection of ${branch}`, (rules) => {
       const problems = ruleProblems(rules, checks);
-      return problems.length ? [...problems, 'Kural dosyasını aw ruleset yazar. Kullanıcı onu GitHub\'da Settings > Rulesets > New ruleset > Import a ruleset ile içe aktarır.'] : [];
-    }, 'GitHub bu depoda kural sunmuyor; özel depoda ücretli plan ister. Dalı yalnızca kancalar ve kapı korur'),
-    isPrivate ? { name: 'CodeQL', problems: [], note: 'kişisel hesapta yalnızca herkese açık depoda çalışır, burada kod taranmaz' }
-      : judged(`${path}/code-scanning/default-setup`, 'CodeQL', ({ state }) => (scanned || state === 'configured' ? [] : ['Kod taranmıyor. Kullanıcı açar: GitHub\'da Settings > Advanced Security > CodeQL analysis > Set up > Default']),
-        'durumu bu girişle okunamıyor. GitHub\'da Settings > Advanced Security altında "CodeQL analysis" açık olmalı'),
+      return problems.length ? [...problems, 'aw ruleset prints the rules. The user imports them on GitHub: Settings > Rulesets > New ruleset > Import a ruleset.'] : [];
+    }, 'GitHub offers no rules for this repository; private ones need a paid plan. Only the hooks and the gate protect the branch'),
+    isPrivate ? { name: 'CodeQL', problems: [], note: 'runs in personal accounts only for public repositories, so no code is scanned here' }
+      : judged(`${path}/code-scanning/default-setup`, 'CodeQL', ({ state }) => (scanned || state === 'configured' ? [] : ['The code is not scanned. The user switches it on: on GitHub under Settings > Advanced Security > CodeQL analysis > Set up > Default']),
+        'its state cannot be read with this login. On GitHub "CodeQL analysis" should be on under Settings > Advanced Security'),
   ]);
 }
 
@@ -97,7 +97,7 @@ function onGitHub(root, branch, { checks }, { files, isPrivate }) {
 async function skills(config) {
   const plugins = await installedPlugins();
   const missing = plugins && missingSkills(config, plugins);
-  return { name: 'Beceriler', problems: [], ...(!plugins ? { note: 'kurulu eklentiler okunamadı' } : missing.length && { note: `${missing.join(', ')} incelenen sürümde kurulu değil, roller onsuz çalışır. Nasıl kurulacağı: aw skills` }) };
+  return { name: 'Skills', problems: [], ...(!plugins ? { note: 'the installed plugins could not be read' } : missing.length && { note: `${missing.join(', ')} not installed in the reviewed version, the roles work without. How to install: aw skills` }) };
 }
 
 /** @returns {Promise<{ name: string, problems: string[], note?: string }[]>} in the order in which they should be put right. `note` says why something could not be judged */
@@ -115,13 +115,13 @@ export async function examine({ root, found }) {
   return [
     version('Node', process.versions.node, '22.0.0', 'https://nodejs.org'),
     version('Git', /\d+(\.\d+)+/.exec(git(process.cwd(), ['--version']) ?? '')?.[0], '2.29.0', 'https://git-scm.com'),
-    version('Claude Code', claude, '2.1.345', 'Güncellemek için: claude update'),
+    version('Claude Code', claude, '2.1.345', 'To update: claude update'),
     hub,
     project(root, found),
-    ...(found?.config ? [{ name: 'Model koruması', problems: protection(root) }, { name: 'İş akışları', problems: workflowProblems(files, rules) }] : []),
+    ...(found?.config ? [{ name: 'Model protection', problems: protection(root) }, { name: 'Workflows', problems: workflowProblems(files, rules) }] : []),
     ...remote,
-    { name: `Claude modelleri, gerçek çağrıyla (${names('anthropic')})`, problems: claudeModels },
-    ...(names('openai') ? [{ name: `Codex modelleri, yalnızca hesap ve listeden (${names('openai')})`, problems: codexModels }] : []),
+    { name: `Claude models, with a real call (${names('anthropic')})`, problems: claudeModels },
+    ...(names('openai') ? [{ name: `Codex models, only from the account and the list (${names('openai')})`, problems: codexModels }] : []),
     advice,
   ];
 }

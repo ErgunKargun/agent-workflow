@@ -5,26 +5,26 @@ import { wait } from './flow.mjs';
 import { preparePortfolio, sendPortfolio, skipPortfolio } from './portfolio.mjs';
 import { readRefactor, sendRefactor, startRefactor } from './refactor.mjs';
 
-export const USAGE = `  aw portfolio                   çıkan sürüm için portföy sitesinin kopyasını hazırlar veya kaldığı yerden açar
-  aw portfolio send              kopyayı commit eder, gönderir ve PR'ını açar; açıklamayı standart girdiden okur
-  aw portfolio skip <neden>      son sürümü portföyde göstermez; açık portföy PR'ını kapatır
-  aw refactor                    refactor rolünün ve açık PR'ının durumunu gösterir
-  aw refactor start [dal] [--scheduled]
-                                 rol açıksa yeni bir dal açar, bitmemiş refactor varsa onun dalına geçer; --scheduled,
-                                 ayarda zamanlama yoksa ve PR başkasını bekliyorsa hiçbir şey yapmaz
-  aw refactor pr <başlık>        dalı gönderir, PR'ı incelemeye açar veya günceller; açıklamayı standart girdiden okur
-  aw refactor wait               refactor PR'ı için GitHub'ı bekler; Codex 15 dakikada başlamazsa veya yarım saat haber gelmezse bırakır`;
+export const USAGE = `  aw portfolio                   prepares a copy of the portfolio site for the released version, or opens it again
+  aw portfolio send              commits and pushes the copy and opens its pull request; reads the description from standard input
+  aw portfolio skip <reason>     does not show the last version in the portfolio; closes an open portfolio pull request
+  aw refactor                    shows the state of the refactor role and of its open pull request
+  aw refactor start [branch] [--scheduled]
+                                 opens a new branch if the role is on, or goes on with a refactoring that is not finished; with
+                                 --scheduled it does nothing without a schedule in the settings or while the pull request waits for others
+  aw refactor pr <title>         pushes the branch and opens or updates its pull request; reads the description from standard input
+  aw refactor wait               waits for GitHub; gives up when Codex does not start in 15 minutes or nothing happens for half an hour`;
 
 /** What to do when waiting for the pull request of a refactoring brought nothing. */
 export const afterWaiting = ({ waitsFor, noReview }) => {
   if (waitsFor !== 'github') return null;
   return noReview
-    ? 'Codex 15 dakikadır son commit\'i incelemiyor. Onun için PR\'a `@codex review` yazılmadıysa bir kez yaz ve yeniden bekle. Yazıldıysa dur ve kullanıcıya söyle.'
-    : 'Yarım saattir sonuç gelmedi. Bir kez daha bekle, yine gelmezse dur ve kullanıcıya söyle.';
+    ? 'For 15 minutes Codex has not looked at the last commit. If nobody has written `@codex review` on the pull request for it, write that once and wait again. If somebody has, stop and tell the user.'
+    : 'No result for half an hour. Wait once more; if there is still none, stop and tell the user.';
 };
 
 /** Where the refactoring stands, for the user. */
-const describe = ({ pull, waitsFor, why, next }) => [...(pull ? [`Refactor PR'ı #${pull.number} ${pull.title}: ${pull.url}`] : []), why, ...(waitsFor ? [`Beklenen: ${WAITS[waitsFor]}`] : []), `Sıradaki adım: ${next}`];
+const describe = ({ pull, waitsFor, why, next }) => [...(pull ? [`Refactoring pull request #${pull.number} ${pull.title}: ${pull.url}`] : []), why, ...(waitsFor ? [`Waiting for: ${WAITS[waitsFor]}`] : []), `Next step: ${next}`];
 
 export const commands = {
   async portfolio([action, ...rest]) {
@@ -32,22 +32,22 @@ export const commands = {
     if (action === 'send' && rest.length === 0) {
       const { number, url, files } = await sendPortfolio(project, session, await input());
       return say(
-        `Portföy PR'ı #${number} incelemeye açık: ${url}`, `Değişen dosyalar: ${files.join(', ')}`,
-        'Siteyi o deponun GitHub\'daki denetimleri derler ve dener. Sonucunu bir işle beklemek için: aw wait <no>',
+        `Portfolio pull request #${number} is open for review: ${url}`, `Changed files: ${files.join(', ')}`,
+        'The checks of that repository on GitHub build and test the site. To wait for the result with an item: aw wait <no>',
       );
     }
     if (action === 'skip') {
-      const { tag, record, pull, unread } = await skipPortfolio(project, session, rest.join(' ').trim() || refuse('Neden gerekli: aw portfolio skip <neden>'));
-      return say(`${tag} portföyde gösterilmeyecek. Neden #${record} kaydında.`, ...(pull ? [`Portföy PR'ı #${pull} kapatıldı.`] : []), ...(unread ? ['Portföy deposu okunamadı. Orada açık bir PR kaldıysa kullanıcı kapatır.'] : []));
+      const { tag, record, pull, unread } = await skipPortfolio(project, session, rest.join(' ').trim() || refuse('A reason is needed: aw portfolio skip <reason>'));
+      return say(`${tag} will not be shown in the portfolio. The reason is in record #${record}.`, ...(pull ? [`Portfolio pull request #${pull} is closed.`] : []), ...(unread ? ['The portfolio repository could not be read. If a pull request is still open there, the user closes it.'] : []));
     }
     if (action) refuse(USAGE);
     const { record, release, branch, folder, conflicts, known } = await preparePortfolio(project, session);
     return say(
-      `${release.tag} için portföy kaydı: #${record.number} ${record.url}`, `Sitenin kopyası: ${folder} (${branch} dalı)`,
-      known.length ? `Sitede bu projeyi anan dosyalar: ${known.join(', ')}` : 'Sitede bu projenin adresi geçmiyor, proje orada henüz yok görünüyor.',
-      ...(conflicts.length ? [`Site bu arada aynı yerlerde değişti. Coder önce şu dosyalardaki çakışmaları çözer: ${conflicts.join(', ')}`] : []),
-      `Çıkan sürümün dosyaları: git show ${release.commit}:<dosya>. Sürüm notu: ${release.url}`,
-      'Sıradaki adım: coder rolünü başlat. Görevinde ne yazacağını agent-workflow:release becerisi söyler. Bitince: aw portfolio send',
+      `Portfolio record for ${release.tag}: #${record.number} ${record.url}`, `Copy of the site: ${folder} (branch ${branch})`,
+      known.length ? `Files of the site that name this project: ${known.join(', ')}` : 'The site does not contain the address of this project, so it does not seem to be there yet.',
+      ...(conflicts.length ? [`Meanwhile the site has changed in the same places. The coder first resolves the conflicts in these files: ${conflicts.join(', ')}`] : []),
+      `Files of the released version: git show ${release.commit}:<file>. Release notes: ${release.url}`,
+      'Next step: start the coder. The skill agent-workflow:release says what belongs into its task. Afterwards: aw portfolio send',
     );
   },
 
@@ -59,13 +59,13 @@ export const commands = {
       if (more.length || name?.startsWith('-')) refuse(USAGE);
       const { branch, goesOn, pull, why } = await startRefactor(project, session, { name, scheduled: rest.includes('--scheduled') });
       return say(
-        pull ? `Son refactor PR'ı bitmediği için yenisi başlamadı, onun dalına geçildi: ${branch}` : goesOn ? `Yarıda kalan refactor sürüyor: ${branch}` : `${branch} dalı hazır.`, ...(pull ? [`PR #${pull.number}: ${pull.url}`, why] : []),
-        `Sıradaki adım: refactor rolünü başlat. Bitince: aw refactor pr${pull ? '' : ' <başlık>'}`,
+        pull ? `The last refactoring pull request is not finished, so no new one was begun. Now on its branch: ${branch}` : goesOn ? `A refactoring that was broken off goes on: ${branch}` : `Branch ${branch} is ready.`, ...(pull ? [`PR #${pull.number}: ${pull.url}`, why] : []),
+        `Next step: start the refactor role. Afterwards: aw refactor pr${pull ? '' : ' <title>'}`,
       );
     }
     if (action === 'pr') {
       const { number, url } = await sendRefactor(project, session, { title: rest.join(' ').trim(), text: await input() });
-      return say(`Refactor PR'ı #${number} incelemeye açık: ${url}`, 'Sonucunu beklemek için: aw refactor wait');
+      return say(`Refactoring pull request #${number} is open for review: ${url}`, 'To wait for the result: aw refactor wait');
     }
     if (action === 'wait') {
       const state = await wait(() => readRefactor(project));
@@ -73,7 +73,7 @@ export const commands = {
     }
     if (action) refuse(USAGE);
     const state = await readRefactor(project);
-    const off = 'refactor rolü kapalı. Kullanıcı isterse açılır: aw config set agents.refactor.enabled true';
-    return say(settings.enabled ? `refactor rolü: ${activity(settings)}` : off, ...(settings.enabled || state.pull ? describe(state) : [state.why]));
+    const off = 'The refactor role is off. The user can switch it on: aw config set agents.refactor.enabled true';
+    return say(settings.enabled ? `refactor role: ${activity(settings)}` : off, ...(settings.enabled || state.pull ? describe(state) : [state.why]));
   },
 };

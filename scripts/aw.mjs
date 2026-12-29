@@ -24,32 +24,32 @@ import { describe, installCommands, missingSkills, skillRows, SKILLS } from './s
 import { recordRun } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
 
-const USAGE = `Kullanım:
-  aw init                        sistemin eksik dosyalarını bu projeye ekler, var olana dokunmaz
-  aw doctor                      kurulumu, GitHub ayarlarını ve modelleri denetler
-  aw ruleset                     varsayılan dalı koruyan kural dosyasını yazar; GitHub'da kullanıcı içe aktarır
-  aw agents                      rolleri, modellerini ve eforlarını gösterir
-  aw skills [ad]                 becerileri gösterir: açık mı, kim ne zaman kullanır, kurulu mu
-  aw config                      geçerli ayarı gösterir
-  aw config set <yol> <değer>    ayarı bu oturum için değiştirir, örneğin agents.coder.effort max
-                                 (birbirine bağlı ayarlar için birden çok yol ve değer yazılabilir)
-  aw config publish              oturumun ayarını kalıcı yapan PR'ı açar
-  aw run <rol>                   Codex rolünü çalıştırır; görevi standart girdiden okur
-  aw runs                        rollerin son çalışmalarını gösterir
-  aw runs end <kimlik>           yarıda kalmış bir çalışmanın kaydını kapatır
+const USAGE = `Usage:
+  aw init                        adds the missing files of the system to this project and touches none that is there
+  aw doctor                      checks the installation, the settings on GitHub and the models
+  aw ruleset                     prints the rules that protect the default branch; the user imports them on GitHub
+  aw agents                      shows the roles with their models and efforts
+  aw skills [name]               shows the skills: whether they are on, who uses them when, whether they are installed
+  aw config                      shows the settings in force
+  aw config set <path> <value>   changes a setting for this session, for example agents.coder.effort max
+                                 (settings that depend on each other can be given together)
+  aw config publish              opens the pull request that keeps the settings of the session
+  aw run <role>                  runs a Codex role; reads its task from standard input
+  aw runs                        shows the last runs of the roles
+  aw runs end <id>               closes the record of a run that was broken off
 
-İşler:
+Work items:
 ${items.USAGE}
 
-Portföy ve refactor:
+Portfolio and refactoring:
 ${extras.USAGE}`;
 
 const listed = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`);
 
 /** What the user should know about the settings before looking at them. */
 const remarks = ({ errors, overrides }) => [
-  ...(errors.length ? [`Ayar hatalı, bu yüzden hiçbir rol başlamaz:\n${bullets(errors)}`, ''] : []),
-  ...(listed(overrides).length ? [`Yalnızca bu oturum için:\n${bullets(listed(overrides))}`, ''] : []),
+  ...(errors.length ? [`The settings are wrong, so no role starts:\n${bullets(errors)}`, ''] : []),
+  ...(listed(overrides).length ? [`Only for this session:\n${bullets(listed(overrides))}`, ''] : []),
 ];
 
 /** `max` stays a text, `true`, `60` and `["Read"]` become what they look like. */
@@ -64,43 +64,43 @@ function parse(text) {
 async function set(args) {
   if (args.length === 0 || args.length % 2) refuse(USAGE);
   const project = current();
-  const known = readSession(project, session) ?? refuse('Geçici ayar açık bir Claude Code oturumuna bağlıdır; bu komutu orada orchestrator çalıştırır.');
+  const known = readSession(project, session) ?? refuse('A temporary setting belongs to an open Claude Code session; the orchestrator runs this command there.');
   let overrides = project.overrides;
   for (let i = 0; i < args.length; i += 2) overrides = withValue(overrides, args[i], parse(args[i + 1]));
   const next = withOverrides(project, overrides);
   const wrong = next.errors.filter((error) => !project.errors.includes(error));
-  if (wrong.length) refuse(`Ayar değişmedi:\n${bullets(wrong)}`);
+  if (wrong.length) refuse(`The settings did not change:\n${bullets(wrong)}`);
   const changed = ROLES.filter((role) => next.config.agents[role].enabled && ['enabled', 'provider', 'model', 'effort'].some((key) => next.config.agents[role][key] !== project.config.agents[role][key]));
   const problems = await modelProblems(changed.map((role) => next.config.agents[role]));
-  if (problems.length) refuse(`Ayar değişmedi, çünkü rol bununla çalışamaz:\n${bullets(problems)}\nHangi model ve eforun kullanılacağına kullanıcı karar verir.`);
+  if (problems.length) refuse(`The settings did not change, because the role cannot work with this:\n${bullets(problems)}\nThe user decides which model and effort to use.`);
 
   changeSession(project, session, { overrides });
   // The files belong where the session looks for them. This command may run in another worktree.
   const { errors } = writeRoles(next, known.root);
-  say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'Kullanıcının bir sonraki mesajından itibaren geçerli, bu oturumla birlikte biter. Kalıcı yapmak için: aw config publish');
+  say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'In force from the next message of the user until this session ends. To keep it: aw config publish');
   const paths = args.filter((_, i) => i % 2 === 0);
   const shared = paths.filter(isCommon);
-  if (shared.length) say(`GitHub'daki kapı ve denetimler oturumun ayarını bilmez. ${shared.join(', ')} orada ancak bu PR birleşince değişir.`);
-  if (paths.some((path) => path.startsWith('skills.'))) say('Açılan becerinin kurulu olup olmadığını aw skills gösterir.');
+  if (shared.length) say(`The gate and the checks on GitHub do not know the settings of a session. ${shared.join(', ')} changes there only when this pull request is merged.`);
+  if (paths.some((path) => path.startsWith('skills.'))) say('aw skills shows whether the skill is installed.');
   const { model, effort } = next.config.agents.orchestrator;
-  if (changed.includes('orchestrator')) say(`Ana oturumun modelini kullanıcı değiştirir: /model ${model} ve /effort ${effort}`);
+  if (changed.includes('orchestrator')) say(`The user changes the model of the main session: /model ${model} and /effort ${effort}`);
 }
 
 async function runRole(role) {
   const project = current();
   const { config, errors, folder, root } = project;
-  if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`${role} rolü Claude ile çalışır; onu Agent aracı başlatır.`);
+  if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`The ${role} role runs with Claude; the Agent tool starts it.`);
   // Whether the user wants a role that only runs on request was asked by the hook.
   const ready = await readStart(project, session, project, role);
   const refused = checkStart(ready);
   if (refused?.decision === 'deny') refuse(refused.reason);
-  const task = await input() || refuse('Görev boş. Onu standart girdiden ver.');
+  const task = await input() || refuse('The task is empty. Give it on standard input.');
 
   const settings = config.agents[role];
   const { model, effort } = settings;
   const { work, portfolio } = ready.on;
   let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...ready.on, branch: ready.branch, config }), model, effort };
-  const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Bitmeden durduruldu.' }));
+  const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Stopped before it was done.' }));
   run = await claim(folder, run);
   await recordRun(project, run);
   const late = run.problem ?? checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
@@ -112,32 +112,32 @@ async function runRole(role) {
     const files = writtenBy(project, run, openChanges(root));
     const branch = currentBranch(locate(root));
     if (files.length === 0) return { files, problems: [] };
-    if (!branch || ['master', 'main', project.defaultBranch].includes(branch)) return { files: [], problems: [`Bu kopyada bir iş dalı açık değil (${branch ?? 'hiçbir dal'}). Dosyalar yerinde duruyor: ${files.join(', ')}`] };
+    if (!branch || ['master', 'main', project.defaultBranch].includes(branch)) return { files: [], problems: [`No work branch is checked out in this copy (${branch ?? 'no branch'}). The files are still there: ${files.join(', ')}`] };
     await commitFiles(root, files, commitMessage(answer.text) ?? `chore: ${role}${work ? ` for #${work}` : ''}`);
     return { files, problems: [] };
   };
   const { files, problems } = problem || portfolio || settings.write.length === 0 ? { files: [], problems: [] } : await commit().catch((error) => ({ files: [], problems: [error.message] }));
-  if (problems.length) problem = `Hiçbir ${role === 'documentation' ? 'doküman' : 'dosya'} commit edilmedi, önce bunlar düzelmeli:\n${bullets(problems)}`;
+  if (problems.length) problem = `No ${role === 'documentation' ? 'page' : 'file'} was committed, this has to be corrected first:\n${bullets(problems)}`;
   done();
   const endedAt = Date.now();
   const { tokens = null } = answer;
   await recordRun(project, { ...run, endedAt, problem, tokens, told: true });
-  if (problem) refuse(`${role} rolünün sonucu kullanılamaz: ${problem}`);
-  say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Denetimden geçti ve commit' : 'Commit'} edildi: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `girdi ${tokens.in}, önbellekten ${tokens.cached}, çıktı ${tokens.out} token` : 'token sayısı bilinmiyor'}`);
+  if (problem) refuse(`The result of the ${role} role cannot be used: ${problem}`);
+  say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Checked and committed' : 'Committed'}: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `${tokens.in} tokens in, ${tokens.cached} from the cache, ${tokens.out} out` : 'number of tokens unknown'}`);
 }
 
-const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} dakika`;
+const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} min`;
 
 const commands = {
   init() {
-    const { root } = locate(process.cwd()) ?? refuse('Bu klasör bir Git deposu değil.');
+    const { root } = locate(process.cwd()) ?? refuse('This folder is not a Git repository.');
     const { done, left } = init(root);
-    say(done, ...(left.length ? ['', `Tamamlanması gereken:\n${bullets(left)}`, `İşlerin örnekleri: ${fileURLToPath(new URL('../templates', import.meta.url))}`] : []), '', 'Dosyalar varsayılan dala birleşince sistem yeni oturumlarda açılır. GitHub tarafında eksik kalanı aw doctor gösterir.');
+    say(done, ...(left.length ? ['', `Still to do:\n${bullets(left)}`, `Examples of the jobs: ${fileURLToPath(new URL('../templates', import.meta.url))}`] : []), '', 'Once the files are on the default branch, new sessions start with the system. aw doctor shows what is missing on GitHub.');
   },
 
   ruleset() {
     const { rules, errors } = current();
-    if (errors.length) refuse(`Ayar geçersiz:\n${bullets(errors)}`);
+    if (errors.length) refuse(`The settings are invalid:\n${bullets(errors)}`);
     say(JSON.stringify(rulesetFor(rules.checks), null, 2));
   },
 
@@ -155,25 +155,25 @@ const commands = {
 
   async skills([name]) {
     const { config } = current();
-    if (name && !Object.hasOwn(SKILLS, name)) refuse(`${name} kayıtta yok. Kayıttaki beceriler: ${Object.keys(SKILLS).join(', ')}`);
+    if (name && !Object.hasOwn(SKILLS, name)) refuse(`${name} is not in the registry. The skills there: ${Object.keys(SKILLS).join(', ')}`);
     const plugins = await installedPlugins();
     if (name) return say(describe(name, config, plugins));
     const missing = missingSkills(config, plugins);
-    return say(table(['Beceri', 'Durum', 'Roller', 'İnceleme', 'Kurulum'], skillRows(config, plugins)), '', ...(missing.length ? [
-      'Açık olup kurulu olmayanları kullanıcı kurar. Bilgisayarda:', '', ...installCommands(missing, plugins), '',
-      'Bulut oturumları hesaba eklenen eklentileri kullanır: claude.ai/customize/plugins altında ErgunKargun/agent-workflow marketplace\'i eklenir. Oradan eklenen eklenti bilgisayarda da görünür.', '',
-    ] : []), 'Bir becerinin ayrıntısı: aw skills <ad>');
+    return say(table(['Skill', 'State', 'Roles', 'Review', 'Installed'], skillRows(config, plugins)), '', ...(missing.length ? [
+      'The user installs those that are on but not installed. On the computer:', '', ...installCommands(missing, plugins), '',
+      'Cloud sessions use the plugins added to the account: add the marketplace ErgunKargun/agent-workflow under claude.ai/customize/plugins. A plugin added there also shows up on the computer.', '',
+    ] : []), 'More about one skill: aw skills <name>');
   },
 
   async config([action, ...args]) {
     if (action === 'set') return set(args);
     if (action === 'publish') {
       const { url, others } = await publish(current(true));
-      return say(`PR hazır: ${url}`, 'Kullanıcı birleştirince yeni oturumlarda kalıcı olur.', ...(others.length ? [`Ayarı değiştiren eski PR'lar da açık; yenisi birleşince kapatılmalı:\n${bullets(others)}`] : []));
+      return say(`The pull request is ready: ${url}`, 'Once the user has merged it, it stays in force for new sessions.', ...(others.length ? [`Older pull requests that change the settings are open as well; close them once the new one is merged:\n${bullets(others)}`] : []));
     }
     if (action) refuse(USAGE);
     const project = current();
-    return say(`Kaynak: ${project.source}. Ortam: ${project.environment === 'cloud' ? 'bulut' : 'bilgisayar'}.`, '', ...remarks(project), JSON.stringify(project.config, null, 2));
+    return say(`Source: ${project.source}. Environment: ${project.environment === 'cloud' ? 'cloud' : 'computer'}.`, '', ...remarks(project), JSON.stringify(project.config, null, 2));
   },
 
   run: ([role]) => (role ? runRole(role) : refuse(USAGE)),
@@ -182,15 +182,15 @@ const commands = {
     const project = current();
     const { folder } = project;
     if (action === 'end') {
-      const run = (id && readRun(folder, id)) ?? refuse(`Böyle bir çalışma yok: ${id ?? 'kimlik yazılmadı'}`);
-      if (run.endedAt) return say(`${run.role} (${id}) zaten bitmiş.`);
-      await recordRun(project, { ...run, endedAt: Date.now(), problem: 'Kaydı elle kapatıldı.', told: true });
-      return say(`${run.role} (${id}) kaydı kapatıldı.`);
+      const run = (id && readRun(folder, id)) ?? refuse(`There is no such run: ${id ?? 'no id given'}`);
+      if (run.endedAt) return say(`${run.role} (${id}) has already ended.`);
+      await recordRun(project, { ...run, endedAt: Date.now(), problem: 'Its record was closed by hand.', told: true });
+      return say(`The record of ${run.role} (${id}) is closed.`);
     }
     if (action) refuse(USAGE);
     const last = readRuns(folder).sort((a, b) => b.startedAt - a.startedAt).slice(0, 10);
-    const state = (run) => (!run.endedAt ? 'çalışıyor' : run.problem ? `sorunlu: ${run.problem.split('\n')[0]}` : 'bitti');
-    return say(last.length ? table(['Rol', 'Kimlik', 'Model', 'Efor', 'Süre', 'Durum'], last.map((run) => [run.role, run.id, run.model ?? '?', run.effort ?? '?', minutes(run), state(run)])) : 'Henüz hiçbir rol çalışmadı.');
+    const state = (run) => (!run.endedAt ? 'running' : run.problem ? `problem: ${run.problem.split('\n')[0]}` : 'done');
+    return say(last.length ? table(['Role', 'Id', 'Model', 'Effort', 'Time', 'State'], last.map((run) => [run.role, run.id, run.model ?? '?', run.effort ?? '?', minutes(run), state(run)])) : 'No role has worked yet.');
   },
 };
 

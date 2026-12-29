@@ -17,18 +17,18 @@ test('a release needs the newest commit, its tests and no open defect', () => {
   assert.deepEqual(problems(), []);
   assert.deepEqual(problems({}, { commit: NEW }), []);
   for (const [patch, expected, wanted] of [
-    [{}, /^Onaylanan aaaaaaa artık son commit değil, arada bbbbbbb birleşti/, { commit: OLD }],
-    [{ last: { tag: 'v1.2.3', commit: NEW } }, /^v1\.2\.3 sürümünden beri birleşen bir şey yok/],
-    [{ tests: { state: 'unknown' } }, /post-merge\.yml yok: aw init/],
-    [{ tests: { state: 'none' } }, /bbbbbbb.*çalışmadı: aw test/],
-    [{ tests: { state: 'running', url: 'run' } }, /sürüyor: run/],
-    [{ tests: { state: 'failed', url: 'run' } }, /geçmedi: run.*aw test/],
-    [{ records: [{ number: 15, title: 'Hata', label: 'defect', item: 12 }] }, /^Açık hata #15 \(Hata\): aw fix 12 15$/],
-    [{ records: [{ number: 16, title: 'Eksik', label: 'docs-debt', item: null }] }, /^Eksik doküman #16 \(Eksik\): aw new fix/],
-    [{ unreadable: [14] }, /#14 kaydı okunamıyor/],
+    [{}, /^The approved commit aaaaaaa is no longer the last one, bbbbbbb was merged since/, { commit: OLD }],
+    [{ last: { tag: 'v1.2.3', commit: NEW } }, /^Nothing was merged since v1\.2\.3/],
+    [{ tests: { state: 'unknown' } }, /no post-merge\.yml that runs the tests after a merge: aw init/],
+    [{ tests: { state: 'none' } }, /not run for the last commit \(bbbbbbb\): aw test/],
+    [{ tests: { state: 'running', url: 'run' } }, /are running: run/],
+    [{ tests: { state: 'failed', url: 'run' } }, /failed: run.*aw test/],
+    [{ records: [{ number: 15, title: 'Defect', label: 'defect', item: 12 }] }, /^Open defect #15 \(Defect\): aw fix 12 15$/],
+    [{ records: [{ number: 16, title: 'Usage page', label: 'docs-debt', item: null }] }, /^Missing documentation #16 \(Usage page\): aw new fix/],
+    [{ unreadable: [14] }, /record of #14 cannot be read/],
     [{ items: [{ number: 12, type: 'fix', manual: ['AC-12-2', 'AC-12-3'] }] }, /#12.*\(AC-12-2, AC-12-3\): aw card 12 manual/],
-    [{ security: false }, /security rolü son commit'e \(bbbbbbb\) bakmadı.*aw resume 12.*v1\.2\.3\.\.bbbbbbb/],
-    [{ security: false, last: null }, /projenin tamamı/],
+    [{ security: false }, /security role has not looked at the last commit \(bbbbbbb\).*aw resume 12.*v1\.2\.3\.\.bbbbbbb/],
+    [{ security: false, last: null }, /the whole project/],
   ]) {
     const found = problems(patch, wanted);
     assert.equal(found.length, 1, JSON.stringify([patch, found]));
@@ -41,16 +41,16 @@ test('a release needs the newest commit, its tests and no open defect', () => {
   const closed = structuredClone(defaults);
   closed.agents.security.enabled = false;
   assert.deepEqual(problems({ security: false }, {}, closed), []);
-  assert.match(problems({}, {}, { ...defaults, release: { ...defaults.release, enabled: false } })[0], /sürüm kapalı/);
+  assert.match(problems({}, {}, { ...defaults, release: { ...defaults.release, enabled: false } })[0], /Releases are off/);
 });
 
 test('a version is a number above the last one', () => {
   for (const version of ['1.2.4', '1.3.0', '2.0.0', '1.10.0']) assert.deepEqual(problems({}, { version }), [], version);
-  for (const version of ['1.2.3', '1.2.2', '1.1.9', '0.9.9']) assert.match(problems({}, { version })[0], /Son sürüm v1\.2\.3\. Yeni numara/, version);
-  for (const version of ['v1.3.0', '1.3', '1.3.0-beta', '', undefined, '1.3.0; x']) assert.match(problems({}, { version })[0], /bir sürüm numarası değil/, version);
+  for (const version of ['1.2.3', '1.2.2', '1.1.9', '0.9.9']) assert.match(problems({}, { version })[0], /last version is v1\.2\.3\. The new number/, version);
+  for (const version of ['v1.3.0', '1.3', '1.3.0-beta', '', undefined, '1.3.0; x']) assert.match(problems({}, { version })[0], /is not a version number/, version);
   assert.deepEqual(problems({ last: { tag: '1.9.0', commit: OLD } }, { version: '1.10.0' }), []);
   assert.deepEqual(problems({ last: null }, { version: '0.1.0' }), []);
-  assert.match(problems({ last: { tag: 'nightly', commit: OLD } })[0], /Son sürümün adı nightly/);
+  assert.match(problems({ last: { tag: 'nightly', commit: OLD } })[0], /last version is called nightly/);
 });
 
 test('the next number follows from what is in the release', () => {
@@ -69,11 +69,11 @@ test('production needs a protected environment and a written way back', () => {
   assert.deepEqual(found({}), []);
   assert.deepEqual(found({ environment: environment({ prevent_self_review: true, reviewers: [me, { type: 'User', reviewer: { login: 'other' } }] }) }), []);
   for (const [patch, expected] of [
-    [{ isPrivate: true }, /^Depo özel/], [{ isPrivate: undefined }, /^Depo özel/], [{ environment: null }, /"production" adlı ortam yok/],
-    [{ environment: environment({ reviewers: [] }) }, /onaylayan kimse yok/], [{ environment: { protection_rules: [], can_admins_bypass: false } }, /onaylayan kimse yok/], [{ environment: { can_admins_bypass: false } }, /onaylayan kimse yok/],
+    [{ isPrivate: true }, /^The repository is private/], [{ isPrivate: undefined }, /^The repository is private/], [{ environment: null }, /no environment called "production"/],
+    [{ environment: environment({ reviewers: [] }) }, /^Nobody approves/], [{ environment: { protection_rules: [], can_admins_bypass: false } }, /^Nobody approves/], [{ environment: { can_admins_bypass: false } }, /^Nobody approves/],
     [{ environment: environment({ prevent_self_review: true }) }, /Prevent self-review/],
-    [{ environment: environment({}, { can_admins_bypass: true }) }, /yöneticiler korumayı atlayabiliyor/], [{ environment: environment({}, { can_admins_bypass: undefined }) }, /yöneticiler/],
-    [{ rollback: false }, /^Geri alma adımları yazılmamış: docs\/rollback\.md$/],
+    [{ environment: environment({}, { can_admins_bypass: true }) }, /^Administrators can bypass the protection/], [{ environment: environment({}, { can_admins_bypass: undefined }) }, /^Administrators/],
+    [{ rollback: false }, /^The steps to roll back are not written: docs\/rollback\.md$/],
   ]) {
     assert.equal(found(patch).length, 1, JSON.stringify(patch));
     assert.match(found(patch)[0], expected);
@@ -111,7 +111,7 @@ const read = (issues, pulls = [], { latest = true } = {}) => {
 test('a release holds what was merged since the last one', async () => {
   const issues = [
     issue(10), issue(12), issue(14), issue(16, { branch: null }), issue(18, { type: 'fix', branch: 'fix/20', fixes: { number: 20, pull: 19 } }), issue(22, { fixes: { number: 23, pull: 23 }, earlier: { pull: 23 } }), issue(20, { branch: 'feature/22', earlier: { pull: 25 } }), issue(24, {}, { body: '<!-- agent-workflow:state {} -->' }),
-    issue(26, {}, { requirements: documents(26).requirements.replace('[test]', '[elle]') }),
+    issue(26, {}, { requirements: documents(26).requirements.replace('[test]', '[manual]') }),
   ];
   const pulls = [[11, 'feature/10', OLD], [13, 'feature/12', NEW], [15, 'feature/14', null], [19, 'feature/18', NEW], [21, 'fix/20', null], [25, 'feature/22', NEW], [23, 'feature/22', OLD], [27, 'feature/26', NEW]];
   const { commit, last, items, unreadable, tests } = await read(issues, pulls);
@@ -167,23 +167,23 @@ test('the action makes the release the user agreed to', async (t) => {
   assert.equal(code, 0, output);
   assert.deepEqual(writes, [['POST', '/releases', { tag_name: 'v1.3.0', target_commitish: NEW, name: 'v1.3.0', body: '- E-posta', generate_release_notes: true, make_latest: 'true' }]]);
   assert.equal(outputs, 'tag=v1.3.0\nproduction=false\nrollback=docs/rollback.md\n');
-  assert.match(summary, /v1\.3\.0 çıktı[^]*https/);
+  assert.match(summary, /v1\.3\.0 is out[^]*https/);
   assert.equal((await run(t, { files: { 'CHANGELOG.md': null } })).writes[0][2].body, '');
 });
 
 test('the action refuses what the card would refuse', async (t) => {
   for (const [options, expected] of [
-    [{ inputs: { commit: OLD } }, /Onaylanan aaaaaaa artık son commit değil/], [{ runs: [] }, /çalışmadı: aw test/], [{ works: [issue(12, { runs: [] })] }, /security rolü/],
-    [{ defects: [{ number: 15, title: 'x', body: 'Work item: #12', user: { login: 'me' } }] }, /Açık hata #15/], [{ inputs: { version: '1.2.3' }, tags: { 'v1.2.3': OLD } }, /başka bir commit'te/], [{ inputs: { version: '1.2.0' } }, /Son sürüm v1\.2\.3/],
-    [{ settings: { version: 1, release: { enabled: false } } }, /sürüm kapalı/], [{ settings: null }, /config\.json yok/],
+    [{ inputs: { commit: OLD } }, /approved commit aaaaaaa is no longer the last one/], [{ runs: [] }, /not run for the last commit .*: aw test/], [{ works: [issue(12, { runs: [] })] }, /security role/],
+    [{ defects: [{ number: 15, title: 'x', body: 'Work item: #12', user: { login: 'me' } }] }, /Open defect #15/], [{ inputs: { version: '1.2.3' }, tags: { 'v1.2.3': OLD } }, /exists already for another commit/], [{ inputs: { version: '1.2.0' } }, /last version is v1\.2\.3/],
+    [{ settings: { version: 1, release: { enabled: false } } }, /Releases are off/], [{ settings: null }, /no \.agentic\/config\.json/],
     // Only the user starts it, and only from the branch whose workflow file is protected.
-    [{ env: { GITHUB_ACTOR: 'other' } }, /yalnızca deponun sahibi/], [{ env: { GITHUB_TRIGGERING_ACTOR: 'other' } }, /yalnızca deponun sahibi/], [{ env: { GITHUB_EVENT_NAME: 'push' } }, /elle başlatılan/], [{ env: { GITHUB_REF: 'refs/heads/x' } }, /yalnızca master dalında/],
-    [{ inputs: { version: '1.3.0/../x' } }, /geçersiz/], [{ inputs: { commit: 'master' } }, /geçersiz/],
+    [{ env: { GITHUB_ACTOR: 'other' } }, /Only the owner of the repository/], [{ env: { GITHUB_TRIGGERING_ACTOR: 'other' } }, /Only the owner of the repository/], [{ env: { GITHUB_EVENT_NAME: 'push' } }, /started by hand/], [{ env: { GITHUB_REF: 'refs/heads/x' } }, /started by hand on master/],
+    [{ inputs: { version: '1.3.0/../x' } }, /invalid/], [{ inputs: { commit: 'master' } }, /invalid/],
   ]) {
     const { code, writes, outputs, summary, output } = await run(t, options);
     assert.equal(code, 1, `${expected} ${output}`);
     assert.deepEqual([writes, outputs], [[], '']);
-    assert.match(output, new RegExp(`::error::${/geçersiz/.test(expected) ? '' : 'v1'}[^]*çıkmadı: `));
+    assert.match(output, new RegExp(`::error::${/invalid/.test(expected) ? '' : 'v1'}[^]*did not come out: `));
     assert.match(summary, expected);
   }
   // Settings that are wrong and a GitHub that does not answer stop it as well.
@@ -197,29 +197,29 @@ test('a release that exists is not made again', async (t) => {
   // The tests of a later commit and an open defect say nothing about what is out already.
   const { code, writes, outputs, summary } = await run(t, { tags: { 'v1.3.0': NEW }, runs: [], defects: [{ number: 15, title: 'x', body: '', user: { login: 'me' } }] });
   assert.deepEqual([code, writes, outputs], [0, [], 'tag=v1.3.0\nproduction=false\nrollback=docs/rollback.md\n']);
-  assert.match(summary, /v1\.3\.0 zaten çıkmıştı/);
+  assert.match(summary, /v1\.3\.0 was out already/);
   const other = await run(t, { tags: { 'v1.3.0': OLD } });
   assert.deepEqual([other.code, other.writes], [1, []]);
-  assert.match(other.summary, /v1\.3\.0 etiketi zaten var ve başka bir commit'te: aaaa/);
+  assert.match(other.summary, /tag v1\.3\.0 exists already for another commit: aaaa/);
   // GitHub took the request, but there is nothing to see, or somebody has made the tag elsewhere at the same moment.
   for (const makes of [null, OLD]) {
     const lost = await run(t, { makes });
     assert.deepEqual([lost.code, lost.outputs], [1, '']);
-    assert.match(lost.output, /göstermiyor/);
+    assert.match(lost.output, /does not show it/);
   }
 });
 
 test('the action lets nothing go to production without its protection', async (t) => {
   const settings = { version: 1, release: { production: true } };
-  const files = { 'docs/rollback.md': 'Önceki sürümü yeniden yayınla.' };
+  const files = { 'docs/rollback.md': 'Releases the last version again.' };
   const good = await run(t, { settings, files, environment: PROTECTED });
   assert.deepEqual([good.code, good.outputs], [0, 'tag=v1.3.0\nproduction=true\nrollback=docs/rollback.md\n'], good.output);
-  assert.match(good.summary, /senin onayını bekler: https:\/\/github\.com\/me\/app\/actions\/runs\/9/);
+  assert.match(good.summary, /waits for your approval on GitHub: https:\/\/github\.com\/me\/app\/actions\/runs\/9/);
   for (const [options, expected] of [
-    [{ files }, /"production" adlı ortam yok/], [{ files, environment: { ...PROTECTED, can_admins_bypass: true } }, /atlayabiliyor/], [{ environment: PROTECTED }, /Geri alma adımları/], [{ environment: PROTECTED, files: { 'docs/rollback.md': ' \n' } }, /Geri alma adımları/],
-    [{ files, environment: PROTECTED, repository: { private: true } }, /Depo özel/],
+    [{ files }, /no environment called "production"/], [{ files, environment: { ...PROTECTED, can_admins_bypass: true } }, /can bypass/], [{ environment: PROTECTED }, /steps to roll back/], [{ environment: PROTECTED, files: { 'docs/rollback.md': ' \n' } }, /steps to roll back/],
+    [{ files, environment: PROTECTED, repository: { private: true } }, /repository is private/],
     // The protection may have been taken away since the release came out.
-    [{ files, tags: { 'v1.3.0': NEW } }, /"production" adlı ortam yok/],
+    [{ files, tags: { 'v1.3.0': NEW } }, /no environment called "production"/],
   ]) {
     const { code, writes, outputs, summary } = await run(t, { settings, ...options });
     assert.deepEqual([code, writes, outputs], [1, [], '']);

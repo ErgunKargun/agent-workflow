@@ -38,7 +38,7 @@ export function createMembers({ store, mail, settings = {}, now = Date.now }) {
     if (!id) return;
     const code = newCode();
     await store.set('sign-in', address, { id, code, until: inMinutes(signInMinutes) });
-    await mail.send(address, 'Giriş kodun', `Giriş kodun: ${code}`);
+    await mail.send(address, 'Your sign-in code', `Your sign-in code: ${code}`);
   }
 
   async function signIn(email, code) {

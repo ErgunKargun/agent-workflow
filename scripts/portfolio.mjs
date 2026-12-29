@@ -30,18 +30,18 @@ export async function siteFor(project) {
 async function readRecords(project, wanted = 'all') {
   const hub = hubOf(project);
   const issues = await hub.all('/issues', { state: wanted, labels: PORTFOLIO.name, creator: hub.owner });
-  return issues.filter((issue) => !issue.pull_request).map(({ number, html_url: url, state, body }) => ({ number, url, open: state === 'open', release: releaseIn(body), failure: /^Son deneme: (.+)$/m.exec(body ?? '')?.[1].trim() ?? null }));
+  return issues.filter((issue) => !issue.pull_request).map(({ number, html_url: url, state, body }) => ({ number, url, open: state === 'open', release: releaseIn(body), failure: /^Last try: (.+)$/m.exec(body ?? '')?.[1].trim() ?? null }));
 }
 
 /** The record of an update that is not finished, or undefined. */
 export const openUpdate = async (project) => (project.rules.portfolio.enabled ? (await readRecords(project, 'open'))[0] : undefined);
 
-const titleOf = ({ release }) => `Portföy: ${release}`;
+const titleOf = ({ release }) => `Portfolio: ${release}`;
 const bodyOf = (site, { release, failure, skipped }) => `${[
   `Release: ${release}`,
-  `Bu sürüm https://github.com/${site.repository} sitesinde gösterilecek. Bu kayıt sürümü durdurmaz.`,
-  ...(failure ? [`Son deneme: ${failure}`] : []),
-  skipped ? `Gösterilmeyecek: ${skipped}` : 'Sürdürmek için: `aw portfolio`. Bu sürüm sitede gösterilmeyecekse: `aw portfolio skip <neden>`',
+  `This version is to be shown on https://github.com/${site.repository}. This record does not hold up a release.`,
+  ...(failure ? [`Last try: ${failure}`] : []),
+  skipped ? `Will not be shown: ${skipped}` : 'To go on: `aw portfolio`. If this version shall not be shown there: `aw portfolio skip <reason>`',
 ].join('\n\n')}\n`;
 
 /** Changes a record. What `values` does not name stays. */
@@ -85,9 +85,9 @@ export async function readPortfolio(project, tag) {
 /** What every step starts from: the site, the newest release and the open record. */
 async function lookUp(project) {
   const site = await siteFor(project);
-  if (!site) throw new Error('Bu proje portföyde gösterilmiyor. Ya ayarı kapalı (portfolio.enabled) ya da depo özel ve proje bunu ayarında açıkça istemiyor.');
+  if (!site) throw new Error('This project is not shown in the portfolio. Either that is off (portfolio.enabled), or the repository is private and the project does not ask for it in its settings.');
   const release = await latestRelease(hubOf(project));
-  if (!release) throw new Error('Projenin henüz bir sürümü yok. Portföy yalnızca çıkan sürümü gösterir.');
+  if (!release) throw new Error('The project has no release yet. The portfolio only shows released versions.');
   return { site, release, record: (await readRecords(project)).find(({ open }) => open) };
 }
 
@@ -97,7 +97,7 @@ async function trying(project, site, record, action) {
     return await action();
   } catch (error) {
     // The details can name files of this computer, so they only go to the session.
-    await change(project, site, record, { failure: `${error.short ?? 'Beklenmeyen bir hata'}.` }).catch(() => {});
+    await change(project, site, record, { failure: `${error.short ?? 'An unexpected error'}.` }).catch(() => {});
     throw error;
   }
 }
@@ -124,17 +124,17 @@ function copyOf(project, session, branch) {
  */
 export async function preparePortfolio(project, session) {
   const known = readSession(project, session);
-  if (!known) throw new Error('Portföy yalnızca açık bir Claude Code oturumunda güncellenir.');
+  if (!known) throw new Error('The portfolio can only be updated in an open Claude Code session.');
   const { site, release, record } = await withLock(project.folder, 'portfolio', async () => {
     const found = await lookUp(project);
     const { tag, commit: sha, at } = found.release;
-    if (project.rules.release.production && (await releaseOf(hubOf(project), project.defaultBranch, { sha, at }, true)).state !== 'done') throw new Error(`${tag} production'da henüz doğrulanmadı. Portföy yalnızca doğrulanan sürümü gösterir.`);
+    if (project.rules.release.production && (await releaseOf(hubOf(project), project.defaultBranch, { sha, at }, true)).state !== 'done') throw new Error(`${tag} has not been confirmed in production yet. The portfolio only shows confirmed versions.`);
     return { ...found, record: await openRecord(project, found) };
   });
   const branch = branchOf(project, record);
   const folder = copyOf(project, session, branch) ?? await trying(project, site, record, () => openCopy(project.root, known.scratchpad ?? tmpdir(), site.repository, branch));
   // The role reads what was released, not what is in the working copy.
-  if (!commitOf(project.root, release.commit)) await attempt(project.root, 'Sürümün dosyaları alınamadı', ['fetch', '--quiet', '--no-tags', 'origin', project.defaultBranch]);
+  if (!commitOf(project.root, release.commit)) await attempt(project.root, 'The files of the version could not be fetched', ['fetch', '--quiet', '--no-tags', 'origin', project.defaultBranch]);
   focus(project, session, { portfolio: folder, copy: folder });
   return { record, release, branch, folder, conflicts: conflictsOf(folder), known: mentions(folder, placeOf(project).repository) };
 }
@@ -148,20 +148,20 @@ export const sendPortfolio = (project, session, text) => whileSending(project.fo
   const { site, release: { tag, url }, record } = await lookUp(project);
   const branch = record && branchOf(project, record);
   const folder = record && copyOf(project, session, branch);
-  if (!folder) throw new Error('Bu oturumda hazır bir portföy kopyası yok. Önce: aw portfolio');
+  if (!folder) throw new Error('This session has no copy of the portfolio. First: aw portfolio');
   const pull = await findPull(site, branch);
-  if (record.release !== tag || (pull && pull.state !== 'open')) throw new Error(`Kopya hazırlandıktan sonra ${record.release === tag ? `PR #${pull.number} kapanmış` : `${tag} çıkmış`}. Önce: aw portfolio`);
+  if (record.release !== tag || (pull && pull.state !== 'open')) throw new Error(`Since the copy was prepared, ${record.release === tag ? `pull request #${pull.number} was closed` : `${tag} came out`}. First: aw portfolio`);
   const run = await settledRun(project.folder, (found) => found.portfolio === folder);
   // Without a run there may still be something to do: what an earlier session has pushed, on top of the newest state of the site.
-  if (run ? unfinished(run) : !isSent(folder, branch)) throw new Error(`Kopya gönderilmedi, coder orada ${unfinished(run)}`);
+  if (run ? unfinished(run) : !isSent(folder, branch)) throw new Error(`The copy was not sent, the coder there ${unfinished(run)}`);
   const words = text.trim() || (pull?.body ?? '').replaceAll('\r\n', '\n').replace(/^Release: .*\n.*\n+/, '').trim();
-  if (!words) throw new Error('PR açıklaması boş. Onu standart girdiden ver.');
+  if (!words) throw new Error('The description of the pull request is empty. Give it on standard input.');
 
   return trying(project, site, record, async () => {
     const title = `Show ${nameOf(project)} ${tag}`;
     const files = await commitCopy(folder, title);
     // GitHub's "Update branch" button may have added to the branch since.
-    if (pull && git(folder, ['merge-base', '--is-ancestor', pull.head.sha, 'HEAD']) === null) await attempt(folder, `${branch} dalı GitHub'da ilerlemiş ve birleştirilemedi`, ['pull', '--quiet', '--no-rebase', '--no-edit', 'origin', branch]);
+    if (pull && git(folder, ['merge-base', '--is-ancestor', pull.head.sha, 'HEAD']) === null) await attempt(folder, `Branch ${branch} has moved on GitHub and could not be merged`, ['pull', '--quiet', '--no-rebase', '--no-edit', 'origin', branch]);
     const sent = await sendPull(site, { folder, branch, base: defaultBranch(folder).branch, pull, title, body: `Release: ${tag}\n${url}\n\n${words}\n` });
     if (record.failure) await change(project, site, record, { failure: null });
     changeSession(project, session, { portfolio: undefined, copy: undefined });

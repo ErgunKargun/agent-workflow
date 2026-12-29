@@ -34,7 +34,7 @@ export function compareClaude(root) {
   try {
     if (existsSync(path)) settings = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
-    throw new Error(`${CLAUDE} geçerli JSON değil. Önce onu düzelt.`);
+    throw new Error(`${CLAUDE} is not valid JSON. Correct it first.`);
   }
   const wanted = values(JSON.parse(template('settings.json')));
   return { settings, missing: wanted.filter(([key]) => valueAt(settings, key) === undefined), other: wanted.filter(([key, value]) => ![undefined, value].includes(valueAt(settings, key))) };
@@ -57,7 +57,7 @@ export function init(root) {
   else if (readFileSync(agents, 'utf8').includes(rules.split('\n')[0])) kept.push('AGENTS.md');
   else {
     appendFileSync(agents, `\n${rules}`);
-    added.push('AGENTS.md (inceleme kuralları sonuna eklendi)');
+    added.push('AGENTS.md (the review rules were added at its end)');
   }
   add('CLAUDE.md', '@AGENTS.md\n');
 
@@ -83,12 +83,12 @@ export function init(root) {
   if (!['.github', '.', 'docs'].some((folder) => has(folder, /^pull_request_template(\.\w+)?$/i))) put('.github/pull_request_template.md', template('pull_request_template.md'));
 
   return {
-    done: [...(added.length ? [`Eklendi: ${added.join(', ')}`] : []), ...(kept.length ? [`Zaten vardı, dokunulmadı: ${kept.join(', ')}`] : [])],
+    done: [...(added.length ? [`Added: ${added.join(', ')}`] : []), ...(kept.length ? [`Was there already and stays as it is: ${kept.join(', ')}`] : [])],
     left: [
-      ...errors.map((error) => `${SETTINGS} geçersiz: ${error}`),
-      ...other.map(([key, value]) => `${CLAUDE} içinde ${key} = ${JSON.stringify(valueAt(settings, key))}. Sistem ${JSON.stringify(value)} bekliyor; değeri değiştirmedim.`),
+      ...errors.map((error) => `${SETTINGS} is invalid: ${error}`),
+      ...other.map(([key, value]) => `${CLAUDE} has ${key} = ${JSON.stringify(valueAt(settings, key))}. The system expects ${JSON.stringify(value)}; the value was not changed.`),
       ...workflowProblems(readWorkflows(root), config),
-      ...(readFileSync(agents, 'utf8').includes('.agentic/work/') ? [] : ['AGENTS.md onaylı belgelerden söz etmiyor, bu yüzden Codex PR\'ı onlara göre incelemez. Eksik satır şablonlardaki AGENTS.review.md dosyasında.']),
+      ...(readFileSync(agents, 'utf8').includes('.agentic/work/') ? [] : ['AGENTS.md does not mention the approved documents, so Codex does not review a pull request against them. The missing line is in AGENTS.review.md among the templates.']),
     ],
   };
 }

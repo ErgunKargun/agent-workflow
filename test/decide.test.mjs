@@ -87,7 +87,7 @@ test('asks a person when GitHub does not list every file', () => {
 const item = ({ plan, approved = ['requirements', 'design'], state, ...patch } = {}) => {
   const texts = documents(12, plan);
   const runs = ['coder', 'tester', 'documentation'].map((role) => DONE(role, { version: versionOf(texts) }));
-  return { number: 12, known: true, open: true, record: approve({ state: { ...EMPTY, branch: 'feature/x', runs, ...state }, request: 'İstek', ...texts }, approved, 'then'), documents: texts, debt: false, ...patch };
+  return { number: 12, known: true, open: true, record: approve({ state: { ...EMPTY, branch: 'feature/x', runs, ...state }, request: 'Request', ...texts }, approved, 'then'), documents: texts, debt: false, ...patch };
 };
 const withItem = (patch, more) => decide(pr({ branch: 'feature/x', item: item(patch), ...more }), options);
 

@@ -24,12 +24,12 @@ test('the start of a session introduces the workflow and writes the role files',
   const text = contextOf(hook('SessionStart', { source: 'startup' }));
   assert.match(text, /You are the orchestrator/);
   assert.match(text, /node "[^"\\]+\/scripts\/aw\.mjs"/);
-  assert.match(text, /origin\/master \([0-9a-f]{7}\)\. Ortam: bilgisayar/);
+  assert.match(text, /origin\/master \([0-9a-f]{7}\)\. Environment: computer/);
   assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| low \|/);
   assert.ok(text.length < 10_000);
   assert.match(readFileSync(agentFile('coder'), 'utf8'), /\neffort: low\n/);
   assert.equal(work.git('status', '--porcelain'), '');
-  assert.match(contextOf(hook('SessionStart', { source: 'compact' }, { env: { CLAUDE_CODE_REMOTE: 'true' } })), /Ortam: bulut/);
+  assert.match(contextOf(hook('SessionStart', { source: 'compact' }, { env: { CLAUDE_CODE_REMOTE: 'true' } })), /Environment: cloud/);
 });
 
 test('only the settings on the default branch count', (t) => {
@@ -37,7 +37,7 @@ test('only the settings on the default branch count', (t) => {
   hook('SessionStart', { source: 'startup' });
   work.put(CONFIG, '{"version":1,"agents":{"refactor":{"enabled":true}}}');
   hook('UserPromptSubmit', { prompt: 'x' });
-  assert.match(start('refactor').permissionDecisionReason, /kapalı/);
+  assert.match(start('refactor').permissionDecisionReason, /role is off/);
   work.git('checkout', '-q', '--', CONFIG);
   // A merged change arrives with the next session.
   origin.put(CONFIG, '{"version":1,"agents":{"refactor":{"enabled":true}}}');
@@ -49,20 +49,20 @@ test('only the settings on the default branch count', (t) => {
 test('settings that were not merged yet are announced and change nothing', (t) => {
   const { work, hook, start } = hooked(t, null);
   work.put(CONFIG, '{"version":1}');
-  assert.match(contextOf(hook('SessionStart', { source: 'startup' })), /PR birleşince/);
+  assert.match(contextOf(hook('SessionStart', { source: 'startup' })), /pull request that adds it is merged/);
   assert.equal(start('general-purpose'), undefined);
 });
 
 test('a project without "origin" uses the file on disk', (t) => {
   const { work, hook } = hooked(t);
   work.git('remote', 'remove', 'origin');
-  assert.match(contextOf(hook('SessionStart', { source: 'startup' })), /Ayar: çalışma kopyası/);
+  assert.match(contextOf(hook('SessionStart', { source: 'startup' })), /Settings: the working copy/);
 });
 
 test('a wrong setting stops every role and is shown to the user', (t) => {
   for (const settings of [{ version: 1, agents: { coder: { effort: 'maximum' } } }, '{ "version": 1, ']) {
     const { hook, start, agentFile } = hooked(t, settings);
-    const expected = typeof settings === 'string' ? /JSON nesnesi/ : /agents\.coder\.effort: "maximum" olamaz/;
+    const expected = typeof settings === 'string' ? /must hold a JSON object/ : /agents\.coder\.effort: "maximum" is not possible/;
     const answer = hook('SessionStart', { source: 'startup' });
     assert.match(contextOf(answer), expected);
     assert.match(answer.systemMessage, expected);
@@ -75,8 +75,8 @@ test('a default branch that cannot be read stops every role', (t) => {
   const { work, hook, start } = hooked(t);
   work.git('update-ref', '-d', 'refs/remotes/origin/master');
   work.git('remote', 'set-url', 'origin', join(work.root, 'gone'));
-  assert.match(hook('SessionStart', { source: 'startup' }).systemMessage, /okunamadı/);
-  assert.match(start('analyst').permissionDecisionReason, /okunamadı/);
+  assert.match(hook('SessionStart', { source: 'startup' }).systemMessage, /could not be read/);
+  assert.match(start('analyst').permissionDecisionReason, /could not be read/);
 });
 
 test('a project that was known stays one when its settings can no longer be read', (t) => {
@@ -90,14 +90,14 @@ test('a project that was known stays one when its settings can no longer be read
   for (const change of [() => {}, () => work.git('remote', 'remove', 'origin'), () => work.put(CONFIG, '{ "version": 1, "agents": { "refactor": { "enabled": true } } }')]) {
     change();
     for (const session of ['s1', 's2']) hook('UserPromptSubmit', { prompt: 'x' }, { session });
-    assert.match(start('analyst').permissionDecisionReason, /okunamadı/);
+    assert.match(start('analyst').permissionDecisionReason, /could not be read/);
     assert.equal(push(), 'deny');
   }
   work.git('remote', 'add', 'origin', address);
   work.git('fetch', '-q', 'origin');
   hook('UserPromptSubmit', { prompt: 'x' });
   assert.equal(start('analyst'), undefined);
-  assert.match(start('refactor').permissionDecisionReason, /kapalı/);
+  assert.match(start('refactor').permissionDecisionReason, /role is off/);
 });
 
 test('a project that nobody has seen with settings is left alone, whatever can be read of it', (t) => {
@@ -114,12 +114,12 @@ test('starts a role only as the settings say', (t) => {
   assert.equal(start('analyst'), undefined);
   assert.equal(start('Explore'), undefined);
   assert.match(start('analyst', { model: 'sonnet' }).permissionDecisionReason, /"model"/);
-  assert.match(start('general-purpose').permissionDecisionReason, /kayıtlı bir rol değil/);
-  assert.match(start('coder').permissionDecisionReason, /gereksinim ve tasarım onayı yok/);
+  assert.match(start('general-purpose').permissionDecisionReason, /not a registered role/);
+  assert.match(start('coder').permissionDecisionReason, /approval of the requirements and the design/);
   assert.match(hook('PreToolUse', { model: 'claude-sonnet-5-6', effort: { level: 'max' }, tool_name: 'Agent', tool_input: { subagent_type: 'analyst' } }).hookSpecificOutput.permissionDecisionReason, /\/model claude-opus-5-6/);
   // Claude Code would run what stands in the file, so a file that does not match the settings is put right first.
   writeFileSync(agentFile('analyst'), readFileSync(agentFile('analyst'), 'utf8').replace('effort: max', 'effort: low'));
-  assert.match(start('analyst').permissionDecisionReason, /yeniden yazıldı/);
+  assert.match(start('analyst').permissionDecisionReason, /written again/);
   assert.match(readFileSync(agentFile('analyst'), 'utf8'), /effort: max/);
   assert.equal(start('analyst'), undefined);
 });
@@ -170,35 +170,35 @@ test('in a worktree the files there are judged, with the settings of the project
 test('a session starts with the open work items', (t) => {
   const { hook, github } = hooked(t, { version: 1, agents: { refactor: { enabled: true, mode: 'scheduled', schedule: 'monthly' } } });
   const many = (from, make) => Array.from({ length: 11 }, (_, i) => make(from + i, { title: 'x'.repeat(250) }));
-  const items = [item(12, { title: 'E-posta değişsin' }), item(13, { state: 'closed' }), ...many(1020, item)];
+  const items = [item(12, { title: 'The e-mail can change' }), item(13, { state: 'closed' }), ...many(1020, item)];
   github.change({ issues: items });
   const answer = hook('SessionStart', { source: 'startup' });
   assert.equal(answer.systemMessage, undefined);
   const text = contextOf(answer);
-  assert.match(text, /Depo herkese açık[^]*Açık işler[^]*#12 E-posta değişsin[^]*ve 7 tane daha/);
-  assert.doesNotMatch(text, /#13|Bu oturumun işi|Sürümü durduran/);
+  assert.match(text, /repository is public[^]*Open work items[^]*#12 The e-mail can change[^]*and 7 more/);
+  assert.doesNotMatch(text, /#13|This session works on|hold up a release/);
   // Claude Code cuts off what is longer.
   github.change({ issues: [...items, ...many(2020, (number, more) => ({ number, state: 'open', user: { login: 'o' }, body: 'Work item: #1020', labels: [{ name: 'defect' }], ...more }))] });
   const full = contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' }));
-  assert.match(full, /Sürümü durduran[^]*#2020 x[^]*ve 6 tane daha/);
+  assert.match(full, /hold up a release[^]*#2020 x[^]*and 6 more/);
   assert.ok(full.length < 9_800, `${full.length} characters`);
   const { calls } = github.read();
   // After a summary the session goes on with what it knows.
-  assert.match(contextOf(hook('SessionStart', { source: 'compact' })), /Bu oturumun işi: #12/);
+  assert.match(contextOf(hook('SessionStart', { source: 'compact' })), /This session works on: #12/);
   assert.equal(github.read().calls, calls);
-  const record = (number, label) => ({ number, title: `Kayıt ${number}`, state: 'open', user: { login: 'github-actions[bot]' }, body: 'Work item: #12', labels: [{ name: label }] });
+  const record = (number, label) => ({ number, title: `Record ${number}`, state: 'open', user: { login: 'github-actions[bot]' }, body: 'Work item: #12', labels: [{ name: label }] });
   github.change({ issues: [record(40, 'defect'), record(41, 'docs-debt'), record(42, 'bug')], private: true });
   const quiet = contextOf(hook('SessionStart', { source: 'resume' }));
-  assert.match(quiet, /Depo özel\.[^]*Açık iş yok[^]*Sürümü durduran açık kayıtlar[^]*#40 Kayıt 40[^]*#41 Kayıt 41/);
+  assert.match(quiet, /repository is private[^]*No open work items[^]*records that hold up a release[^]*#40 Record 40[^]*#41 Record 41/);
   assert.doesNotMatch(quiet, /#42/);
   github.change({ refuse: [{ on: 'GET', status: 401 }] });
-  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /okunamadı.*HTTP 401/);
+  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /could not be read.*HTTP 401/);
 });
 
 test('commands of the main session and of roles are checked', (t) => {
   const { work, hook, uses } = hooked(t);
   hook('SessionStart', { source: 'startup' });
-  assert.match(uses(null, 'Bash', { command: 'gh pr merge 1' }).permissionDecisionReason, /birleştir/);
+  assert.match(uses(null, 'Bash', { command: 'gh pr merge 1' }).permissionDecisionReason, /merges a pull request/);
   assert.match(uses(null, 'Bash', { command: 'echo x > src/a.js' }).permissionDecisionReason, /src\/a\.js/);
   assert.match(uses('coder', 'PowerShell', { command: 'git push origin master' }).permissionDecisionReason, /master/);
   assert.match(uses('coder', 'Monitor', { command: 'gh release create v1' }).permissionDecisionReason, /release/);
@@ -230,7 +230,7 @@ test('the main session hears once of what was allowed for good', (t) => {
   allow('Bash(ls:*)');
   hook('SessionStart', { source: 'startup' });
   allow('Bash(ls:*)', 'Bash(npm test:*)', 'WebFetch');
-  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'x' } })), /eklendi: `Bash\(npm test:\*\)`, `WebFetch`\./);
+  assert.match(contextOf(hook('PostToolUse', { ...MAIN, tool_name: 'Agent', tool_use_id: 'a1', tool_input: {}, tool_response: { status: 'completed', agentId: 'x' } })), /added to .*: `Bash\(npm test:\*\)`, `WebFetch`\./);
   assert.equal(next(), '');
   allow('WebFetch');
   assert.equal(next(), '');
@@ -238,7 +238,7 @@ test('the main session hears once of what was allowed for good', (t) => {
   const place = { common: join(work.root, '.git') };
   saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
   allow('Read');
-  assert.match(next(), /eklendi: `Read`/);
+  assert.match(next(), /added to .*: `Read`/);
   const { allowed, ...session } = readSession(place, 's1');
   assert.deepEqual(session.overrides, { agents: { coder: { effort: 'max' } } });
   // Without a record of the start nobody can say what is new.
@@ -251,10 +251,10 @@ test('a damaged record is made anew instead of switching the rules off', (t) => 
   hook('SessionStart', { source: 'startup' });
   for (const content of ['{ broken', '{}', '']) {
     writeFileSync(join(work.root, '.git', 'agentic', 'state.json'), content);
-    assert.match(start('refactor').permissionDecisionReason, /kapalı/);
+    assert.match(start('refactor').permissionDecisionReason, /role is off/);
   }
   rmSync(join(work.root, '.git', 'agentic'), { recursive: true });
-  assert.match(start('refactor').permissionDecisionReason, /kapalı/);
+  assert.match(start('refactor').permissionDecisionReason, /role is off/);
 });
 
 test('a plugin that was loaded late introduces itself with the first message', (t) => {
@@ -274,12 +274,12 @@ test('temporary settings belong to one session', (t) => {
   assert.equal(hook('UserPromptSubmit', { prompt: 'x' }), null);
   assert.equal(effort(), 'max');
   // The next session works with the settings of the project and says so. The first one keeps its own.
-  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /bu oturumda geçerli değil: agents\.coder\.effort = "max"/);
+  assert.match(contextOf(hook('SessionStart', { source: 'startup' }, { session: 's2' })), /do not count in this one: agents\.coder\.effort = "max"/);
   assert.equal(effort(), defaults.agents.coder.effort);
   hook('UserPromptSubmit', { prompt: 'x' });
   assert.equal(effort(), 'max');
-  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Bu oturumun geçici ayarı: agents\.coder\.effort = "max"/);
-  assert.doesNotMatch(contextOf(hook('SessionStart', { source: 'clear' }, { session: 's3' })), /geçici ayar/);
+  assert.match(contextOf(hook('SessionStart', { source: 'resume' })), /Temporary settings of this session: agents\.coder\.effort = "max"/);
+  assert.doesNotMatch(contextOf(hook('SessionStart', { source: 'clear' }, { session: 's3' })), /temporary settings/);
 });
 
 test('the settings of another session do not hide who writes', (t) => {
@@ -315,7 +315,7 @@ test('removing the settings from the default branch switches everything off', (t
 test('a session above several repositories says that the system is off', (t) => {
   const { folder, hook } = hooked(t);
   const above = { env: { CLAUDE_PROJECT_DIR: folder } };
-  assert.match(contextOf(hook('SessionStart', { source: 'startup', cwd: folder }, above)), /kapalı.*origin, work/);
+  assert.match(contextOf(hook('SessionStart', { source: 'startup', cwd: folder }, above)), /is off in this session.*origin, work/);
   assert.equal(hook('PreToolUse', { ...MAIN, cwd: folder, tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose' } }, above), null);
 });
 
@@ -324,7 +324,7 @@ test('a guard that breaks refuses risky tools and lets reading go on', (t) => {
   hook('SessionStart', { source: 'startup' });
   // A file where the folder of the runs should be makes every record fail.
   writeFileSync(join(work.root, '.git', 'agentic', 'runs'), '');
-  assert.match(uses('coder', 'Bash', { command: 'ls' }).permissionDecisionReason, /çalışamadı/);
+  assert.match(uses('coder', 'Bash', { command: 'ls' }).permissionDecisionReason, /could not run/);
   const { status } = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: 's1', cwd: work.root, hook_event_name: 'SubagentStart', agent_id: 'a', agent_type: 'coder' }), env: { ...process.env, CLAUDE_PROJECT_DIR: work.root } });
   assert.equal(status, 1);
 });

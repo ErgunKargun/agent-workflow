@@ -30,7 +30,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/
 /** Lets a role do its part of the work in a throwaway copy, as a project would: its own instructions, tools and limits. */
 async function work(t, role, config) {
   const root = mkdtempSync(join(tmpdir(), 'aw-eval-'));
-  t.after((passed) => (passed ? rmSync(root, { recursive: true, force: true, maxRetries: 5 }) : console.log(`Rolün bıraktığı kopya: ${root}\nRolün raporu: ${join(root, REPORT)}`)));
+  t.after((passed) => (passed ? rmSync(root, { recursive: true, force: true, maxRetries: 5 }) : console.log(`The copy the role left: ${root}\nThe report of the role: ${join(root, REPORT)}`)));
   const copy = workcopy(root);
   const { task, prepare, grade } = CASES[role];
   const start = prepare(copy);
@@ -61,7 +61,7 @@ async function measure(role, config) {
     const { tokens, denied = [], problem, checks } = await (role === 'orchestrator' ? decide(t, config.agents[role]) : work(t, role, config));
     passed = !problem && checks.every((check) => check.passed);
     // Only shown: a command can hold a path of this computer, and the results are public.
-    for (const { name, input } of denied) say(`Reddedildi: ${name} ${JSON.stringify(input ?? {}).slice(0, 500)}`);
+    for (const { name, input } of denied) say(`Refused: ${name} ${JSON.stringify(input ?? {}).slice(0, 500)}`);
     return {
       role, provider, model, effort, text: createHash('sha256').update(instructions(role, config)).digest('hex').slice(0, 7), at: new Date(startedAt).toISOString(),
       minutes: Math.round((Date.now() - startedAt) / 6_000) / 10, tokens, denied: denied.length, problem, checks: problem ? [] : checks,
@@ -75,10 +75,10 @@ async function main() {
   const { values, positionals: [role, ...rest] } = parseArgs({ allowPositionals: true, options: { provider: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' }, runs: { type: 'string', default: '1' } } });
   if (!role) {
     const all = readAll(RESULTS);
-    return say(all.length ? compare(all) : 'Henüz ölçüm yok. Başlatmak için: npm run evals -- <rol>');
+    return say(all.length ? compare(all) : 'Nothing was measured yet. To start: npm run evals -- <role>');
   }
-  if (!ROLES.includes(role) || rest.length) throw new Error(`Ölçülen roller: ${ROLES.join(', ')}`);
-  if (!/^[1-9]$/.test(values.runs)) throw new Error('--runs 1 ile 9 arasında olmalı');
+  if (!ROLES.includes(role) || rest.length) throw new Error(`The roles that can be measured: ${ROLES.join(', ')}`);
+  if (!/^[1-9]$/.test(values.runs)) throw new Error('--runs must be from 1 to 9');
   // Skills are left out, so that a result depends on the role, its model and its effort alone.
   const { config: { skills } } = resolve({ project: { version: 1 }, environment: 'local' });
   const project = ['provider', 'model', 'effort'].filter((key) => values[key]).reduce((all, key) => withValue(all, `agents.${role}.${key}`, values[key]), { version: 1, skills: Object.fromEntries(Object.keys(skills).map((name) => [name, false])) });
@@ -87,8 +87,8 @@ async function main() {
   for (let i = 0; i < Number(values.runs); i++) {
     const result = await measure(role, config);
     say(result.checks.map(({ measure: kind, name, passed, detail }) => `${passed ? '✔' : '✘'} ${kind}: ${name}${detail ? `\n    ${detail.replaceAll('\n', '\n    ')}` : ''}`));
-    if (result.problem) say(`Sonuç geçersiz: ${result.problem}`);
-    say(`Kaydedildi: ${save(RESULTS, result)}`, '');
+    if (result.problem) say(`Result not valid: ${result.problem}`);
+    say(`Stored: ${save(RESULTS, result)}`, '');
     if (result.problem) process.exitCode = 1;
   }
   say(compare(readAll(RESULTS).filter((result) => result.role === role)));

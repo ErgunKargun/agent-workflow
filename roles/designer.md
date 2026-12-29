@@ -19,7 +19,7 @@ docs: yes
 - `risk`: `high` if the work touches sign-in, permissions, payment, personal data, data migration, secrets or CI, or breaks an outside interface. Otherwise `normal`.
 - `docs`: `yes` for a changed architecture, interface or setting, a new feature, a breaking change, a data migration or an important bug fix. Otherwise `no`.
 
-Then write in Turkish under these headings: Etkilenen parçalar, Seçenekler ve kararlar, Arayüz ve veri değişikliği, Geçiş ve geri alma, Görevler, Bağımlılık etkisi, Doküman etkisi, Risk düzeyi.
+Then write in English under these headings: Affected parts, Options and decisions, Interface and data changes, Migration and rollback, Tasks, Dependencies, Documentation, Risk level.
 
 - Compare two or three real options with what each costs, and say why you recommend one. If only one fits, say why the others do not.
 - Prefer what the project already uses. A new dependency, layer or abstraction needs a requirement that cannot be met without it.

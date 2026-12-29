@@ -47,7 +47,7 @@ test('every stage follows from what is on GitHub', () => {
     [{}, {}, 'READY_TO_MERGE', 'github'],
     [{ open: false, done: true }, {}, 'COMPLETED', null],
     [{ open: false }, {}, 'COMPLETED', null],
-    [{ record: record({ blocked: 'Codex girişi yok' }) }, {}, 'BLOCKED', 'user'],
+    [{ record: record({ blocked: 'No login for Codex' }) }, {}, 'BLOCKED', 'user'],
     [{ failed: 'coder' }, {}, 'FAILED', 'user'],
     [{ after: { ...AFTER, tests: { state: 'unknown' } } }, { state: 'merged' }, 'MERGED', 'orchestrator'],
     [{ after: { ...AFTER, tests: { state: 'none' } } }, { state: 'merged' }, 'MERGED', 'github'],
@@ -89,7 +89,7 @@ test('every stage follows from what is on GitHub', () => {
 test('an unreadable record is blocked, never ready', () => {
   const found = at({ record: null, approved: {} });
   assert.deepEqual([found.stage, found.waitsFor], ['BLOCKED', 'user']);
-  assert.match(at({ record: record({ blocked: 'Codex girişi yok.' }) }).why, /^Codex girişi yok\.$/);
+  assert.match(at({ record: record({ blocked: 'No login for Codex.' }) }).why, /^No login for Codex\.$/);
   // Whatever else the gate may find wrong with the item, nobody is told that it will merge.
   const bare = at({ record: { ...record(), state: EMPTY } });
   assert.deepEqual([bare.stage, bare.waitsFor], ['BLOCKED', 'user']);
@@ -146,25 +146,25 @@ test('the steps after the merge name what they are about', () => {
   assert.match(`${manual.why} ${manual.next}`, /AC-12-3, AC-12-4[^]*aw card 12 manual/);
   assert.match(after({}).next, /aw done 12/);
   const released = (...args) => { const { why, next } = at(release(...args), { state: 'merged' }); return `${why} ${next}`; };
-  assert.match(released('none'), /henüz bir sürümde değil[^]*aw release/);
-  assert.match(released('running'), /v1\.3\.0 hazırlanıyor: run[^]*aw wait 12/);
-  assert.match(released('failed'), /v1\.3\.0 çıkmadı: run[^]*aw release/);
-  assert.match(released('waiting', true), /onayını bekliyor: run[^]*Review deployments/);
-  assert.match(released('failed', true), /tamamlanmadı: run[^]*geri alma/);
-  assert.match(released('done', true), /v1\.3\.0 çıktı[^]*aw done 12/);
+  assert.match(released('none'), /is in no release yet[^]*aw release/);
+  assert.match(released('running'), /v1\.3\.0 is being prepared: run[^]*aw wait 12/);
+  assert.match(released('failed'), /v1\.3\.0 did not come out: run[^]*aw release/);
+  assert.match(released('waiting', true), /waits for the user's approval on GitHub.*: run[^]*Review deployments/);
+  assert.match(released('failed', true), /did not finish: run[^]*roll back/);
+  assert.match(released('done', true), /v1\.3\.0 is out[^]*aw done 12/);
 });
 
 test('the portfolio keeps an item open, and the user can leave the release out of it', () => {
   const text = (patch) => { const { why, next } = at(patch, { state: 'merged' }); return `${why} ${next}`; };
-  assert.match(text(shown({ state: 'none' })), /v1\.3\.0 çıktı[^]*aw portfolio\. [^]*aw portfolio skip <neden>/);
-  assert.match(text(shown({ state: 'open', record: { number: 20, failure: null } })), /#20\. Sürdür: aw portfolio/);
-  assert.match(text(shown({ state: 'open', record: { number: 20, failure: 'npm run build geçmedi.' } })), /#20\. Son deneme: npm run build geçmedi\. Sürdür/);
-  assert.match(text(shown({ state: 'unknown', problem: 'HTTP 404' })), /okunamadı: HTTP 404 [^]*aw portfolio skip/);
-  assert.match(text(shown({ state: 'closed', pull: { url: 'p' } })), /kapatılmış: p [^]*aw portfolio skip/);
-  assert.match(text(inReview({ unresolvedThreads: 1 })), /PR'ı p: 1 inceleme yorumu açık[^]*aw portfolio send/);
-  assert.match(text(inReview({ notes: [] })), /PR'ı p: [^]*aw wait 12/);
-  assert.match(text(inReview({ checks: [{ name: 'build', status: 'completed', conclusion: 'success' }, { name: 'build', status: 'completed', conclusion: 'success' }] })), /birleştirme sende: p\. Orada geçen denetimler: build Birleşince site yayımlanır/);
-  for (const checks of [[], [{ name: 'build', status: 'completed', conclusion: 'skipped' }]]) assert.match(text(inReview({ checks })), /hiçbir denetim geçmedi\. Sitenin derlendiği bilinmiyor: p/);
+  assert.match(text(shown({ state: 'none' })), /v1\.3\.0 is out[^]*aw portfolio\. [^]*aw portfolio skip <reason>/);
+  assert.match(text(shown({ state: 'open', record: { number: 20, failure: null } })), /#20\. Go on: aw portfolio/);
+  assert.match(text(shown({ state: 'open', record: { number: 20, failure: 'npm run build failed.' } })), /#20\. Last try: npm run build failed\. Go on/);
+  assert.match(text(shown({ state: 'unknown', problem: 'HTTP 404' })), /could not be read: HTTP 404 [^]*aw portfolio skip/);
+  assert.match(text(shown({ state: 'closed', pull: { url: 'p' } })), /closed without a merge: p [^]*aw portfolio skip/);
+  assert.match(text(inReview({ unresolvedThreads: 1 })), /pull request p: 1 review comments are open[^]*aw portfolio send/);
+  assert.match(text(inReview({ notes: [] })), /pull request p: [^]*aw wait 12/);
+  assert.match(text(inReview({ checks: [{ name: 'build', status: 'completed', conclusion: 'success' }, { name: 'build', status: 'completed', conclusion: 'success' }] })), /merge is up to the user: p\. Checks that passed there: build The merge publishes the site/);
+  for (const checks of [[], [{ name: 'build', status: 'completed', conclusion: 'skipped' }]]) assert.match(text(inReview({ checks })), /no check has passed there\. Whether the site builds is unknown: p/);
   // Before the release is out it is not asked about.
   assert.equal(at({ ...release('running'), portfolio: { state: 'none' } }, { state: 'merged' }).stage, 'RELEASE_READY');
 });
@@ -173,8 +173,8 @@ test('a correction names the issue it is about', () => {
   const fixes = (label) => ({ record: record({ fixes: { number: 15, label, since: 1, pull: 7 } }), pull: null });
   const found = at({ ...fixes('defect'), missing: ['coder', 'tester'] });
   assert.deepEqual([found.stage, found.waitsFor], ['IMPLEMENTING', 'orchestrator']);
-  assert.match(`${found.why} ${found.next}`, /#15[^]*coder rolünü başlat[^]*#15[^]*aw pr 12/);
-  assert.match(at({ ...fixes('docs-debt'), missing: ['documentation'] }).next, /documentation rolünü başlat/);
+  assert.match(`${found.why} ${found.next}`, /#15[^]*Start the coder role[^]*#15[^]*aw pr 12/);
+  assert.match(at({ ...fixes('docs-debt'), missing: ['documentation'] }).next, /Start the documentation role/);
 });
 
 test('a closed pull request asks the user', () => assert.deepEqual([at({}, { state: 'closed' }).stage, at({}, { state: 'closed' }).waitsFor], ['BLOCKED', 'user']));
@@ -187,7 +187,7 @@ test('a draft names the roles that still have to work', () => {
 test('a role that has to work again comes before a review of what there is', () => {
   const again = (pull) => { const { stage, waitsFor, why, next } = at({ missing: ['coder', 'tester'] }, pull); return [stage, waitsFor, /coder, tester/.test(why), next]; };
   // Nothing says that the gate will merge, and nobody waits for a review that the work of the role makes void.
-  for (const pull of [{}, { notes: [] }, { checks: [] }]) assert.deepEqual(again(pull), ['PR_OPEN', 'orchestrator', true, 'coder rolünü başlat.']);
+  for (const pull of [{}, { notes: [] }, { checks: [] }]) assert.deepEqual(again(pull), ['PR_OPEN', 'orchestrator', true, 'Start the coder role.']);
   // What was found is part of that work.
   assert.equal(again({ unresolvedThreads: 1 })[0], 'CHANGES_REQUESTED');
 });
@@ -236,7 +236,7 @@ test('only tries since the last success or since the user said go on count', () 
 
 test('says whether a review of the latest commit is under way', () => {
   const state = (review) => ({ author: BOT, commit: null, body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: HEAD, has_any_findings: null, ...review } })} -->` });
-  const told = (...notes) => { const { stage, why, noReview = false } = at({}, { notes }); return [stage, /inceliyor/.test(why), noReview]; };
+  const told = (...notes) => { const { stage, why, noReview = false } = at({}, { notes }); return [stage, /is reviewing/.test(why), noReview]; };
   assert.deepEqual(told(state({ status: 'running' })), ['REVIEWING', true, false]);
   // Neither of these brings a new review by itself: none at all, one of an older commit, one that is over.
   for (const notes of [[], [state({ status: 'running', commit_sha: '1'.repeat(40) })], [state({ status: 'completed', has_any_findings: true })]]) assert.deepEqual(told(...notes), ['REVIEWING', false, true]);

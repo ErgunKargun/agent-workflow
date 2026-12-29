@@ -10,7 +10,7 @@ test('reads the reports of Node, Vitest and Playwright', () => {
   // Each one is cut down from a report the program really wrote. Node leaves ">" as it is and puts tests with parts into suites.
   assert.deepEqual(brief(`<?xml version="1.0" encoding="utf-8"?>
 <testsuites>
-	<testcase name="AC-12-1 geçersiz &lt;adres> &amp; reddedilir" time="0.000691" classname="test"/>
+	<testcase name="AC-12-1 wrong &lt;address> &amp; refused" time="0.000691" classname="test"/>
 	<testcase name="AC-12-2 fails" time="0.000820" classname="test" failure="1 !== 2">
 		<failure type="testCodeFailure" message="1 !== 2">
 [Error [ERR_TEST_FAILURE]: Expected values:
@@ -27,7 +27,7 @@ test('reads the reports of Node, Vitest and Playwright', () => {
 	</testsuite>
 	<!-- tests 9 -->
 </testsuites>
-`), [['AC-12-1 geçersiz <adres> & reddedilir', ['test'], 'passed'], ['AC-12-2 fails', ['test'], 'failed'], ['todo', ['test'], 'skipped'], ['nested', ['email', 'deep', 'test'], 'passed']]);
+`), [['AC-12-1 wrong <address> & refused', ['test'], 'passed'], ['AC-12-2 fails', ['test'], 'failed'], ['todo', ['test'], 'skipped'], ['nested', ['email', 'deep', 'test'], 'passed']]);
   assert.deepEqual(brief(`<?xml version="1.0" encoding="UTF-8" ?>
 <testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.009">
     <testsuite name="a.test.js" timestamp="2026-12-27T04:00:45.988Z" hostname="vm" tests="3" failures="1" errors="0" skipped="1" time="0.009">
@@ -100,17 +100,17 @@ test('one failed test is enough to fail a criterion, and a skipped one proves no
 });
 
 test('what is looked at later is not missing now', () => {
-  const list = criteria('test', 'post-merge', 'elle', ['test', 'elle'], ['elle', 'post-merge']);
+  const list = criteria('test', 'post-merge', 'manual', ['test', 'manual'], ['manual', 'post-merge']);
   assert.deepEqual(results(list, ran(['AC-12-1'], ['AC-12-2'])), ['passed', 'later', 'manual', 'missing', 'later']);
   assert.deepEqual(results(list, ran(['AC-12-2']), 'post-merge'), ['later', 'passed', 'manual', 'later', 'missing']);
 });
 
 test('the criteria come out of the approved document', () => {
-  const text = '## Gereksinimler\n\n- REQ-12-1 a\n- REQ-12-2 b\n\n## Kabul kriterleri\n\n- AC-12-1 (REQ-12-1, REQ-12-2) [test] Geçersiz adres (boş) reddedilir.\n- **AC-12-2** (REQ-12-2) [post-merge][elle]: Mektup gelir.\n\n```\n- AC-12-3 (REQ-12-1) [test] örnek\n```\n';
+  const text = '## Requirements\n\n- REQ-12-1 a\n- REQ-12-2 b\n\n## Acceptance criteria\n\n- AC-12-1 (REQ-12-1, REQ-12-2) [test] A wrong address (empty) is refused.\n- **AC-12-2** (REQ-12-2) [post-merge][manual]: The mail arrives.\n\n```\n- AC-12-3 (REQ-12-1) [test] example\n```\n';
   const { problems, criteria: found } = readRequirements(text, 12, { small: true });
   assert.deepEqual(problems, []);
   assert.deepEqual(found, [
-    { id: 'AC-12-1', requirements: ['REQ-12-1', 'REQ-12-2'], marks: ['test'], text: 'Geçersiz adres (boş) reddedilir.' },
-    { id: 'AC-12-2', requirements: ['REQ-12-2'], marks: ['post-merge', 'elle'], text: 'Mektup gelir.' },
+    { id: 'AC-12-1', requirements: ['REQ-12-1', 'REQ-12-2'], marks: ['test'], text: 'A wrong address (empty) is refused.' },
+    { id: 'AC-12-2', requirements: ['REQ-12-2'], marks: ['post-merge', 'manual'], text: 'The mail arrives.' },
   ]);
 });

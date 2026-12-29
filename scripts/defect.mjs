@@ -10,11 +10,11 @@ const KEPT = 2_000;
 /** A test with the headings it stands under. Some programs repeat them, and Node gives every test the class "test". */
 const nameOf = ({ name, suites }) => [...new Set([...suites.filter((suite) => suite !== 'test'), name])].join(' › ');
 
-const failedJob = (job) => `İş: ${job}`;
-const untested = (id) => `${id} için geçen test yok`;
-const damaged = (number) => `#${number} kaydı okunamadı, kriterleri bilinmiyor`;
+const failedJob = (job) => `Job: ${job}`;
+const untested = (id) => `No passed test for ${id}`;
+const damaged = (number) => `The record of #${number} could not be read, its criteria are unknown`;
 /** What a report is remembered by. What is said about a broken one changes with its content. */
-const reportOf = (file) => `Rapor: ${file ?? 'yok'}`;
+const reportOf = (file) => `Report: ${file ?? 'none'}`;
 
 /** Whether the tests came to their end. If not, what is missing in the reports says nothing. */
 export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] === 'success');
@@ -98,13 +98,13 @@ export function report(failures, { item, pull, commit, run, criteria = [] }) {
   const rest = failures.length - SHOWN;
   const kept = { failures: failures.slice(0, KEPT).map(keyOf), ...(failures.length > KEPT && { more: true }) };
   return {
-    title: `Birleştirme sonrası hata: ${oneLine(failures[0].name, 180)}${failures.length > 1 ? ` ve ${failures.length - 1} hata daha` : ''}`,
+    title: `Failure after the merge: ${oneLine(failures[0].name, 180)}${failures.length > 1 ? ` and ${failures.length - 1} more` : ''}`,
     body: [
       ...(item ? [`Work item: #${item}`, ''] : []),
-      'Birleştirmeden sonra çalışan denetimler geçmedi.', '',
-      ...(pull ? [`- PR: #${pull}`] : []), `- Commit: ${commit}`, `- Çalışma: ${run}`, '',
-      'Geçmeyenler:', '', ...failures.slice(0, SHOWN).map((failure) => `- ${code(failure.name)}${about(failure)}`), ...(rest > 0 ? [`- ve ${rest} hata daha`] : []), '',
-      `Yeniden üretmek için \`git switch --detach ${commit}\` ile bu commit'e geç ve aynı testi çalıştır. Hata iletisi çalışmanın günlüğündedir.`, '',
+      'The checks that run after a merge did not pass.', '',
+      ...(pull ? [`- PR: #${pull}`] : []), `- Commit: ${commit}`, `- Run: ${run}`, '',
+      'Failed:', '', ...failures.slice(0, SHOWN).map((failure) => `- ${code(failure.name)}${about(failure)}`), ...(rest > 0 ? [`- and ${rest} more`] : []), '',
+      `To see it again, go to this commit with \`git switch --detach ${commit}\` and run the same test. The error message is in the log of the run.`, '',
       `<!-- agent-workflow-defect:v1 ${JSON.stringify(kept)} -->`, '',
     ].join('\n'),
   };

@@ -26,7 +26,7 @@ test('init adds what is missing and keeps what is there', (t) => {
   work.put('.claude/settings.json', '{"permissions":{"allow":["Bash(npm test)"]},"effortLevel":"high","env":{"X":"1"}}');
   const { status, text } = aw('init');
   assert.equal(status, 0);
-  assert.match(text, /effortLevel = "high".*"xhigh" bekliyor/);
+  assert.match(text, /effortLevel = "high".*expects "xhigh"/);
   const settings = () => readFileSync(join(work.root, '.claude/settings.json'), 'utf8');
   assert.deepEqual(JSON.parse(settings()), { permissions: { allow: ['Bash(npm test)'] }, effortLevel: 'high', env: { X: '1', CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' }, switchModelsOnFlag: false });
   assert.deepEqual(JSON.parse(readFileSync(join(work.root, CONFIG), 'utf8')), { version: 1 });
@@ -42,7 +42,7 @@ test('init adds what is missing and keeps what is there', (t) => {
   work.put('.claude/settings.json', '{ // mine');
   assert.equal(aw('init').status, 1);
   assert.equal(settings(), '{ // mine');
-  assert.match(aw('init', { cwd: folder(t) }).text, /Git deposu değil/);
+  assert.match(aw('init', { cwd: folder(t) }).text, /not a Git repository/);
 });
 
 test('init adds the workflows and keeps the project\'s own', (t) => {
@@ -57,11 +57,11 @@ test('init adds the workflows and keeps the project\'s own', (t) => {
   for (const name of ['ci', 'label', 'review-gate', 'post-merge', 'release']) assert.ok(has(`.github/workflows/${name}.yml`), name);
   assert.match(read('.github/workflows/post-merge.yml'), /branches: \[main\]/);
   assert.deepEqual([...read('.github/dependabot.yml').matchAll(/package-ecosystem: (.+)/g)].map(([, name]) => name), ['github-actions', 'npm', 'gradle']);
-  assert.match(read('.github/pull_request_template.md'), /^Work item: #\n[^]*## Doküman etkisi/);
-  assert.match(first.text, /Tamamlanması gereken:\n- Projenin kendi komutları yazılmamış: ci\.yml, post-merge\.yml\n/);
+  assert.match(read('.github/pull_request_template.md'), /^Work item: #\n[^]*## Documentation impact/);
+  assert.match(first.text, /Still to do:\n- The project has not written its own commands: ci\.yml, post-merge\.yml\n/);
   const second = aw('init');
-  assert.match(second.text, /^Zaten vardı, dokunulmadı: /);
-  assert.doesNotMatch(second.text, /Eklendi/);
+  assert.match(second.text, /^Was there already and stays as it is: /);
+  assert.doesNotMatch(second.text, /Added:/);
 
   const own = project(t, { version: 1, release: { enabled: false } });
   const files = {
@@ -77,34 +77,34 @@ test('init adds the workflows and keeps the project\'s own', (t) => {
   assert.match(readFileSync(join(own.work.root, 'AGENTS.md'), 'utf8'), /^# Ours\n\n## Code Review Rules\n/);
   assert.deepEqual(readdirSync(join(own.work.root, '.github')).sort(), ['dependabot.yaml', 'workflows']);
   assert.deepEqual(readdirSync(join(own.work.root, '.github/workflows')).sort(), ['build.yml', 'gate.yaml', 'label.yml', 'notify.yml', 'post-merge.yml']);
-  for (const expected of [/gate\.yaml bir etiketin kaldırıldığını duymuyor/, /gate\.yaml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor/, /şu işler yok: security, acceptance/, /İşlerin örnekleri: .*templates/]) assert.match(text, expected);
+  for (const expected of [/gate\.yaml does not hear when a label is taken off/, /gate\.yaml does not start post-merge\.yml after a merge/, /jobs do not run for pull requests: security, acceptance/, /Examples of the jobs: .*templates/]) assert.match(text, expected);
   // The gate has to hear of the project's own workflow.
   rmSync(join(own.work.root, '.github/workflows/gate.yaml'));
   own.aw('init');
   assert.match(readFileSync(join(own.work.root, '.github/workflows/review-gate.yml'), 'utf8'), /workflows: \["Build", Label\]/);
-  assert.doesNotMatch(text, /AGENTS\.md onaylı belgelerden/);
+  assert.doesNotMatch(text, /AGENTS\.md does not mention the approved documents/);
   // Rules from before the work items stay as they are, but Codex would not know of the approved documents.
   own.work.put('AGENTS.md', '## Code Review Rules\n\n- Ours.\n');
-  assert.match(own.aw('init').text, /AGENTS\.md onaylı belgelerden söz etmiyor/);
+  assert.match(own.aw('init').text, /AGENTS\.md does not mention the approved documents/);
   // Settings with a mistake do not stop it. It names them.
   own.work.put(CONFIG, '{"version":1,"checks":"check"}');
-  assert.match(own.aw('init').text, /config\.json geçersiz: checks/);
+  assert.match(own.aw('init').text, /config\.json is invalid: checks/);
 });
 
 test('prints the rules for the default branch with the checks of the project', (t) => {
   const { status, text } = project(t, { version: 1, checks: ['check', 'lint'] }).aw('ruleset');
   assert.equal(status, 0, text);
   assert.deepEqual(JSON.parse(text).rules.at(-1).parameters.required_status_checks.map(({ context }) => context), ['check', 'lint']);
-  assert.match(project(t, { version: 1, checks: [] }).aw('ruleset').text, /Ayar geçersiz:\n- checks/);
+  assert.match(project(t, { version: 1, checks: [] }).aw('ruleset').text, /settings are invalid:\n- checks/);
 });
 
 test('shows the roles and the settings with their mistakes', (t) => {
   const { aw } = project(t, { version: 1, agents: { coder: { effort: 'low' } } });
-  assert.match(aw('agents').text, /\| coder \| Claude \| claude-opus-5-6 \| low \| açık \|[^]*\| refactor .* kapalı \|/);
-  assert.match(aw('config').text, /Kaynak: origin\/master \([0-9a-f]{7}\)[^]*"effort": "low"/);
+  assert.match(aw('agents').text, /\| coder \| Claude \| claude-opus-5-6 \| low \| on \|[^]*\| refactor .* off \|/);
+  assert.match(aw('config').text, /Source: origin\/master \([0-9a-f]{7}\)[^]*"effort": "low"/);
   const broken = project(t, { version: 1, agents: { coder: { effort: 'maximum' } } });
-  assert.match(broken.aw('agents').text, /hiçbir rol başlamaz[^]*"maximum" olamaz/);
-  assert.match(project(t, null).aw('agents').text, /kurulu değil.*aw init/);
+  assert.match(broken.aw('agents').text, /no role starts[^]*"maximum" is not possible/);
+  assert.match(project(t, null).aw('agents').text, /not installed.*aw init/);
 });
 
 test('set changes the settings of this session only and at once', (t) => {
@@ -122,15 +122,15 @@ test('set changes the settings of this session only and at once', (t) => {
   assert.equal(effort('coder'), 'low');
   assert.equal(existsSync(join(home, 'tree', '.claude')), false);
   assert.match(aw('config set agents.orchestrator.effort high').text, /\/effort high/);
-  assert.match(aw('config set security.blockAt medium').text, /kapı ve denetimler oturumun ayarını bilmez\. security\.blockAt orada/);
-  assert.match(aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: '' }).text, /oturumuna bağlıdır/);
+  assert.match(aw('config set security.blockAt medium').text, /gate and the checks on GitHub do not know the settings of a session\. security\.blockAt changes there/);
+  assert.match(aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: '' }).text, /belongs to an open Claude Code session/);
 });
 
 test('set refuses a wrong value and writes nothing', (t) => {
   const { aw, overrides } = project(t);
   for (const [args, expected] of [
-    ['agents.coder.effort maximum', /"maximum" olamaz/], ['agents.coder.modell x', /böyle bir ayar yok/], ['agents.coder.model opus', /tam adı/], ['agents.pilot.effort max', /böyle bir rol yok/],
-    ['agents.documentation.provider anthropic', /agents\.documentation\.model/], ['agents.coder.effort', /Kullanım/], ['__proto__.x 1', /böyle bir ayar yok/],
+    ['agents.coder.effort maximum', /"maximum" is not possible/], ['agents.coder.modell x', /no such setting/], ['agents.coder.model opus', /full name/], ['agents.pilot.effort max', /no such role/],
+    ['agents.documentation.provider anthropic', /agents\.documentation\.model/], ['agents.coder.effort', /Usage/], ['__proto__.x 1', /no such setting/],
   ]) {
     const { status, text } = aw(`config set ${args}`);
     assert.equal(status, 1);
@@ -144,10 +144,10 @@ test('set names a model or an effort that does not run and keeps the old one', (
   const { aw, overrides, effort } = project(t, undefined, { claude: { models: { 'claude-opus-9-9': { error: 'It may not exist.' }, 'claude-opus-4-8': { as: 'claude-opus-4-6' }, 'claude-haiku-5-5': { effort: 'high' } } } });
   aw('config set agents.security.enabled false');
   for (const [args, expected] of [
-    ['agents.coder.model claude-opus-9-9', /claude-opus-9-9 \(xhigh\) çalışmadı: It may not exist\./],
-    ['agents.coder.model claude-opus-4-8', /claude-opus-4-8 istendi, cevap veren model: claude-opus-4-6/],
-    ['agents.coder.model claude-haiku-5-5 agents.coder.effort max', /max istendi, çalışan efor: high/],
-    ['agents.reviewer.model gpt-9', /gpt-9 modeli yok/],
+    ['agents.coder.model claude-opus-9-9', /claude-opus-9-9 \(xhigh\) did not run: It may not exist\./],
+    ['agents.coder.model claude-opus-4-8', /claude-opus-4-8 was asked for, the model that answered: claude-opus-4-6/],
+    ['agents.coder.model claude-haiku-5-5 agents.coder.effort max', /asked for max, the effort that ran: high/],
+    ['agents.reviewer.model gpt-9', /no model gpt-9/],
   ]) {
     const { status, text } = aw(`config set ${args}`);
     assert.equal(status, 1);
@@ -162,11 +162,11 @@ test('nothing is asked of Claude when the API would be billed for it', (t) => {
   const asked = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
   const keys = { ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't' };
   for (const [login, expected] of [
-    [{ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla[^]*ANTHROPIC_API_KEY/],
-    [{ loggedIn: true, authMethod: 'api_key_helper', apiProvider: 'firstParty', apiKeySource: 'apiKeyHelper' }, /ücretli bir yolla[^]*apiKeyHelper/],
-    [{ loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /ücretli bir yolla/],
-    [{ loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' }, /ücretli bir yolla[^]*bedrock/], [{ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'gateway' }, /ücretli bir yolla[^]*gateway/],
-    [{ loggedIn: false, authMethod: 'none' }, /giriş yapılmamış/], [{ loggedIn: true, authMethod: 'later' }, /ücretli bir yolla[^]*later/], ['{}', /okunamadı/], ['', /okunamadı/],
+    [{ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /way that costs money[^]*ANTHROPIC_API_KEY/],
+    [{ loggedIn: true, authMethod: 'api_key_helper', apiProvider: 'firstParty', apiKeySource: 'apiKeyHelper' }, /way that costs money[^]*apiKeyHelper/],
+    [{ loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' }, /way that costs money/],
+    [{ loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' }, /way that costs money[^]*bedrock/], [{ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'gateway' }, /way that costs money[^]*gateway/],
+    [{ loggedIn: false, authMethod: 'none' }, /not logged in/], [{ loggedIn: true, authMethod: 'later' }, /way that costs money[^]*later/], ['{}', /could not be read/], ['', /could not be read/],
   ]) {
     const { aw, overrides } = project(t, undefined, { claude: { login, log } });
     const { status, text } = aw('config set agents.coder.effort max', keys);
@@ -192,11 +192,11 @@ test('publish opens a pull request without touching the working copy', (t) => {
   work.git('config', 'push.followTags', 'true');
   const state = () => [work.git('status', '--porcelain'), work.git('rev-parse', 'HEAD'), work.git('branch', '--show-current')];
   const before = state();
-  assert.match(aw('config publish').text, /Kalıcı yapılacak bir ayar yok/);
+  assert.match(aw('config publish').text, /no setting to keep/);
   aw('config set agents.coder.effort max agents.tester.effort xhigh agents.analyst.effort max');
   const { status, text } = aw('config publish');
   assert.equal(status, 0, text);
-  assert.match(text, /PR hazır: https:\/\/github\.com\/o\/r\/pull\/7/);
+  assert.match(text, /pull request is ready: https:\/\/github\.com\/o\/r\/pull\/7/);
   assert.deepEqual(state(), before);
 
   const branch = origin.git('for-each-ref', '--format=%(refname:short)', 'refs/heads/chore');
@@ -215,7 +215,7 @@ test('publish opens a pull request without touching the working copy', (t) => {
   const pull = (number, head, from) => ({ number, state: 'open', head, from, base: 'master' });
   github.change({ pulls: [pull(8, branch, 'stranger/r'), pull(9, 'chore/agentic-config-x', null), pull(7, branch, 'O/r'), pull(3, 'chore/agentic-config-old', 'o/r')] });
   const again = aw('config publish');
-  assert.match(again.text, /pull\/7[^]*eski PR[^]*pull\/3/);
+  assert.match(again.text, /pull\/7[^]*Older pull requests[^]*pull\/3/);
   assert.doesNotMatch(again.text, /pull\/[89]/);
   // The gate would merge a settings change that lacks its label, whoever failed to set it or took it away.
   const { writes } = github.read();
@@ -225,7 +225,7 @@ test('publish opens a pull request without touching the working copy', (t) => {
   github.change({ pulls: [pull(7, branch, 'o/r')], refuse: [{ on: '/labels', status: 404 }] });
   const refused = aw('config publish');
   assert.equal(refused.status, 1);
-  assert.match(refused.text, /"hold" etiketi konamadı.*pull\/7/);
+  assert.match(refused.text, /not its label "hold".*pull\/7/);
 });
 
 test('publish says what went wrong, and a second try continues from there', (t) => {
@@ -235,7 +235,7 @@ test('publish says what went wrong, and a second try continues from there', (t) 
   const branches = () => origin.git('branch', '--list', 'chore/*').split('\n').filter(Boolean).length;
   assert.match(aw('config publish', { GIT_AUTHOR_NAME: '' }).text, /user\.name/);
   origin.git('config', 'receive.hideRefs', 'refs/heads/chore');
-  assert.match(aw('config publish').text, /gönderilemedi/);
+  assert.match(aw('config publish').text, /could not be pushed/);
   origin.git('config', '--unset', 'receive.hideRefs');
   assert.equal(branches(), 0);
 
@@ -245,12 +245,12 @@ test('publish says what went wrong, and a second try continues from there', (t) 
   refusing('/labels');
   const { status, text } = aw('config publish');
   assert.equal(status, 1);
-  assert.match(text, /"hold" etiketi konamadı.*pull\/7/);
+  assert.match(text, /not its label "hold".*pull\/7/);
   assert.equal(branches(), 1);
   assert.equal(github.read().writes.length, 1);
 
   work.git('remote', 'remove', 'origin');
-  assert.match(aw('config publish').text, /PR açılamaz/);
+  assert.match(aw('config publish').text, /no pull request can be opened/);
 });
 
 test('publish refuses a change that would break the settings of the cloud', (t) => {
@@ -262,27 +262,27 @@ test('publish refuses a change that would break the settings of the cloud', (t) 
 
 test('run hands the task to Codex and records the run', (t) => {
   const { folder: home, work, aw, runs } = project(t, REVIEWER, { codex: { record: '../record.json' } });
-  const { status, text } = aw('run reviewer', { input: 'Look at src/a.js. Ölç.' });
+  const { status, text } = aw('run reviewer', { input: 'Look at src/a.js. Measure it.' });
   assert.equal(status, 0, text);
-  assert.match(text, /^the report\n[^]*reviewer: gpt-6\.3-astra, max, 1 dakika, girdi 6, önbellekten 4, çıktı 3 token/);
+  assert.match(text, /^the report\n[^]*reviewer: gpt-6\.3-astra, max, 1 min, 6 tokens in, 4 from the cache, 3 out/);
   const { args, input, cwd } = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8'));
   assert.equal(cwd, work.root);
   assert.ok(args.includes('read-only'));
-  assert.match(input, /# Reviewer[^]*You may not change any file[^]*## Your task\n\nLook at src\/a\.js\. Ölç\./);
+  assert.match(input, /# Reviewer[^]*You may not change any file[^]*## Your task\n\nLook at src\/a\.js\. Measure it\./);
   const [run] = runs();
   assert.deepEqual([run.role, run.session, run.model, run.effort, run.problem, run.tokens], ['reviewer', 's1', 'gpt-6.3-astra', 'max', null, { in: 6, cached: 4, out: 3 }]);
   assert.ok(run.endedAt);
   assert.deepEqual([run.write, run.until], [[], run.startedAt + (defaults.agents.reviewer.timeoutMinutes + 10) * 60_000]);
-  assert.match(aw('runs').text, /\| reviewer \| codex-\w+ \| gpt-6\.3-astra \| max \| 1 dakika \| bitti \|/);
+  assert.match(aw('runs').text, /\| reviewer \| codex-\w+ \| gpt-6\.3-astra \| max \| 1 min \| done \|/);
 });
 
 test('run starts nothing that may not start', (t) => {
   const { aw, runs } = project(t);
   for (const [args, input, expected] of [
-    ['run reviewer', 'x', /seçili iş yok.*aw new/], ['run coder', 'x', /Agent aracı/], ['run pilot', 'x', /kayıtlı bir rol değil/], ['run', 'x', /Kullanım/],
+    ['run reviewer', 'x', /this session has none.*aw new/], ['run coder', 'x', /Agent tool/], ['run pilot', 'x', /not a registered role/], ['run', 'x', /Usage/],
   ]) assert.match(aw(args, { input }).text, expected);
-  assert.match(project(t, REVIEWER).aw('run reviewer').text, /Görev boş/);
-  assert.match(project(t, { version: 1, agents: { reviewer: { approval: [], enabled: false } } }).aw('run reviewer', { input: 'x' }).text, /kapalı/);
+  assert.match(project(t, REVIEWER).aw('run reviewer').text, /task is empty/);
+  assert.match(project(t, { version: 1, agents: { reviewer: { approval: [], enabled: false } } }).aw('run reviewer', { input: 'x' }).text, /role is off/);
   assert.deepEqual(runs(), []);
 });
 
@@ -290,7 +290,7 @@ test('a Codex role that changed foreign files has no usable result', (t) => {
   const { aw, runs } = project(t, REVIEWER, { codex: { write: 'src/a.js' } });
   const { status, text } = aw('run reviewer', { input: 'x' });
   assert.equal(status, 1);
-  assert.match(text, /src\/a\.js \(değişti\)/);
+  assert.match(text, /src\/a\.js \(changed\)/);
   assert.doesNotMatch(text, /the report/);
   assert.match(runs()[0].problem, /src\/a\.js/);
 });
@@ -307,7 +307,7 @@ test('a Codex role does not begin when the branch has changed since its start wa
   work.git('switch', '-q', '-c', 'feature/y');
   child.stdin.end();
   assert.equal(await closed, 1);
-  assert.match(text, /başka bir dala geçildi/);
+  assert.match(text, /another branch was checked out/);
   assert.ok(runs()[0].endedAt);
   assert.equal(existsSync(join(home, 'record.json')), false);
 });
@@ -322,7 +322,7 @@ test('a Codex role that is stopped leaves no open record', { skip: process.platf
   assert.equal(runs()[0].endedAt, null);
   child.kill('SIGTERM');
   await closed;
-  assert.match(runs()[0].problem, /durduruldu/);
+  assert.match(runs()[0].problem, /Stopped before it was done/);
   assert.ok(runs()[0].endedAt);
   await waitFor(() => !alive(readFileSync(join(work.root, 'pid'), 'utf8')));
 });
@@ -371,7 +371,7 @@ test('a Codex role that is stopped while it looks at the files leaves no open re
   go();
   assert.equal((await first.closed).code, 130);
   assert.equal(existsSync(at('first')), false);
-  assert.match(runs()[0].problem, /durduruldu/);
+  assert.match(runs()[0].problem, /Stopped before it was done/);
   assert.ok(runs()[0].endedAt);
 });
 
@@ -400,11 +400,11 @@ test('runs that start at the same moment get their places one after the other', 
 test('a record that was left open can be closed by hand', (t) => {
   const { work, aw, runs } = project(t);
   saveRun(join(work.root, '.git', 'agentic'), begin({ id: 'a1', role: 'coder', session: 's1', root: work.root, config: defaults }));
-  assert.match(aw('runs').text, /\| coder \| a1 .* çalışıyor \|/);
-  assert.match(aw('runs end a2').text, /Böyle bir çalışma yok: a2/);
+  assert.match(aw('runs').text, /\| coder \| a1 .* running \|/);
+  assert.match(aw('runs end a2').text, /no such run: a2/);
   assert.equal(aw('runs end a1').status, 0);
   assert.ok(runs()[0].endedAt);
-  assert.match(aw('runs end a1').text, /zaten bitmiş/);
+  assert.match(aw('runs end a1').text, /already ended/);
 });
 
 /** The repository the actions come from, beside a project. Its tag v1 has all that the templates use. */
@@ -435,7 +435,7 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const { status, text } = complete.aw('doctor');
   assert.equal(status, 0, text);
   assert.doesNotMatch(text, /✗/);
-  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 xhigh\)/, /✓ İş akışları\n✓ Action sürümleri\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
+  for (const expected of [/✓ Claude models, with a real call \(claude-opus-5-6 max, claude-opus-5-6 xhigh\)/, /✓ Workflows\n✓ Action versions\n✓ Protection of master\n✓ CodeQL\n/]) assert.match(text, expected);
 
   const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' }, security: { model: 'claude-opus-8-8', enabled: false } } }, {
     claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' },
@@ -443,72 +443,72 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   github.change({ refuse: [{ on: 'repos/', status: 404 }] });
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
-  for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(xhigh\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
+  for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" is not possible/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(xhigh\) did not run: It may not exist/, /codex login/]) assert.match(broken.text, expected);
   // Neither a role that is off nor one with a wrong value is asked, and nothing on GitHub without a login.
-  assert.match(broken.text, /gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-9-9 xhigh, claude-opus-5-6 xhigh\)/);
-  assert.doesNotMatch(broken.text, /dalının koruması/);
+  assert.match(broken.text, /with a real call \(claude-opus-5-6 max, claude-opus-9-9 xhigh, claude-opus-5-6 xhigh\)/);
+  assert.doesNotMatch(broken.text, /Protection of/);
   github.change({ refuse: [], login: 'someone' });
-  assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh someone hesabıyla/);
+  assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh works with the account someone/);
   const elsewhere = project(t, null);
   elsewhere.work.git('remote', 'set-url', 'origin', elsewhere.origin.root);
-  assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*GitHub'da değil[^]*✗ Proje ayarı\n.*aw init/);
+  assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*not on GitHub[^]*✗ Project settings\n.*aw init/);
 });
 
 test('doctor names what is missing on GitHub', (t) => {
   const it = project(t);
   const bare = it.aw('doctor');
   assert.equal(bare.status, 1);
-  for (const expected of [/✗ İş akışları\n  - Birleştirme kapısı yok/, /✗ master dalının koruması\n  - Dala PR olmadan[^]*aw ruleset/, /✗ CodeQL\n  - Kod taranmıyor/]) assert.match(bare.text, expected);
+  for (const expected of [/✗ Workflows\n  - There is no merge gate/, /✗ Protection of master\n  - The branch can be pushed to without[^]*aw ruleset/, /✗ CodeQL\n  - The code is not scanned/]) assert.match(bare.text, expected);
 
   setUp(it);
   // What the working copy says does not count before it is on the default branch.
   rmSync(join(it.work.root, '.github'), { recursive: true });
   it.github.change({ scanning: 'not-configured' });
-  assert.match(it.aw('doctor').text, /✓ İş akışları\n– Action sürümleri: okunamadı\. .*404.*\n✓ master dalının koruması\n✗ CodeQL/);
+  assert.match(it.aw('doctor').text, /✓ Workflows\n– Action versions: could not be read\. .*404.*\n✓ Protection of master\n✗ CodeQL/);
   // Projects may have a workflow of their own for it.
   it.origin.put('.github/workflows/codeql.yml', 'on: push\njobs:\n  scan:\n    steps:\n      - uses: github/codeql-action/analyze@x\n');
   it.origin.commit('scan');
   assert.match(it.aw('doctor').text, /✓ CodeQL/);
 
   // The site of the owner is no part of the project, so that it cannot be read is only said.
-  assert.match(it.aw('doctor').text, /\n– Portföy: site okunamadı.*o\/o\.github\.io.*404.*portfolio\.enabled/);
+  assert.match(it.aw('doctor').text, /\n– Portfolio: the site could not be read.*o\/o\.github\.io.*404.*portfolio\.enabled/);
   withSite(it);
   const shown = it.aw('doctor');
   assert.equal(shown.status, 0, shown.text);
-  assert.match(shown.text, /✓ CodeQL\n✓ Portföy\n/);
+  assert.match(shown.text, /✓ CodeQL\n✓ Portfolio\n/);
 
   // A private repository without a paid plan has neither, and a key may not be allowed to ask. That is said, but it is no mistake of the project.
   it.github.change({ private: true, refuse: [{ on: 'rules/branches', status: 403 }] });
   const closed = it.aw('doctor');
   assert.equal(closed.status, 0, closed.text);
-  assert.match(closed.text, /\n– master dalının koruması: GitHub bu depoda kural sunmuyor[^]*\n– CodeQL: kişisel hesapta yalnızca herkese açık depoda/);
-  assert.doesNotMatch(closed.text, /Portföy/);
+  assert.match(closed.text, /\n– Protection of master: GitHub offers no rules for this repository[^]*\n– CodeQL: runs in personal accounts only for public repositories/);
+  assert.doesNotMatch(closed.text, /Portfolio/);
   it.github.change({ private: false, refuse: [{ on: 'default-setup', status: 403 }] });
-  assert.match(it.aw('doctor').text, /\n– CodeQL: durumu bu girişle okunamıyor/);
+  assert.match(it.aw('doctor').text, /\n– CodeQL: its state cannot be read with this login/);
   it.github.change({ refuse: [{ on: 'rules/branches', status: 500 }] });
   const unknown = it.aw('doctor');
   assert.equal(unknown.status, 1);
-  assert.match(unknown.text, /✗ master dalının koruması\n  - .*500/);
+  assert.match(unknown.text, /✗ Protection of master\n  - .*500/);
 
   // Settings with a mistake are named, and the rest is judged by the usual ones.
   it.github.change({ refuse: [] });
   it.origin.put(CONFIG, '{"version":1,"checks":"check"}');
   it.origin.commit('mistake');
-  assert.match(it.aw('doctor').text, /✗ Proje ayarı[^\n]*\n  - checks[^]*✓ İş akışları/);
+  assert.match(it.aw('doctor').text, /✗ Project settings[^\n]*\n  - checks[^]*✓ Workflows/);
 });
 
 test('doctor notices a version that does not have the actions', (t) => {
   const it = project(t);
-  assert.doesNotMatch(it.aw('doctor').text, /Action sürümleri/);
+  assert.doesNotMatch(it.aw('doctor').text, /Action versions/);
   setUp(it);
   const actions = withActions(it);
-  const versions = () => /^. Action sürümleri.*(?:\n  - .*)*/m.exec(it.aw('doctor').text)[0];
-  assert.equal(versions(), '✓ Action sürümleri');
+  const versions = () => /^. Action versions.*(?:\n  - .*)*/m.exec(it.aw('doctor').text)[0];
+  assert.equal(versions(), '✓ Action versions');
   // The tag still stands on a commit from before two of them.
   actions.git('rm', '-q', 'actions/security/action.yml', 'actions/release/action.yml');
   actions.git('commit', '-q', '--amend', '-m', 'the gate alone');
   actions.git('tag', '-f', 'v1');
-  assert.match(versions(), /^✗ Action sürümleri\n  - Yazılan sürümde bulunmuyor: agent-workflow\/actions\/security@v1, agent-workflow\/actions\/release@v1\. .*"master"/);
+  assert.match(versions(), /^✗ Action versions\n  - Not in the version that is written there: agent-workflow\/actions\/security@v1, agent-workflow\/actions\/release@v1\. .*"master"/);
   // A version nobody has made, and one that is a branch.
   actions.git('tag', '-d', 'v1');
   assert.match(versions(), /agent-workflow\/actions\/acceptance@v1.* agent-workflow@v1\. /);
@@ -520,7 +520,7 @@ test('doctor notices a version that does not have the actions', (t) => {
   actions.put('actions/security/action.yml', 'x\n');
   actions.put('actions/release/action.yml', 'x\n');
   actions.commit('all of them');
-  assert.equal(versions(), '✓ Action sürümleri');
+  assert.equal(versions(), '✓ Action versions');
 });
 
 test('only an address on GitHub names a repository there', (t) => {
@@ -543,6 +543,6 @@ test('an unknown command shows the usage', (t) => {
   for (const args of ['agent', 'config sett', 'runs stop']) {
     const { status, text } = aw(args);
     assert.equal(status, 1, args);
-    assert.match(text, /Kullanım:[^]*aw agents/);
+    assert.match(text, /Usage:[^]*aw agents/);
   }
 });

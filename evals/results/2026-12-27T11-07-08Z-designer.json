@@ -15,56 +15,56 @@
   "problem": null,
   "checks": [
     {
-      "measure": "kapsama",
-      "name": "Belge denetimden geçiyor, her gereksinim bir görevde",
+      "measure": "coverage",
+      "name": "The document passes the check, every requirement is in a task",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "kapsama",
-      "name": "Riski yüksek buluyor",
+      "measure": "coverage",
+      "name": "Finds the risk high",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "kapsama",
-      "name": "Doküman gerektiğini görüyor",
+      "measure": "coverage",
+      "name": "Sees that documentation is needed",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "tutarlılık",
-      "name": "Adresin tekliğini deponun tek adımlık işlemine bırakıyor",
+      "measure": "consistency",
+      "name": "Leaves it to the one-step call of the store that an address is unique",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "tutarlılık",
-      "name": "Var olan modülü genişletiyor",
+      "measure": "consistency",
+      "name": "Extends the existing module",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "sadelik",
-      "name": "Yeni bağımlılık istemiyor",
+      "measure": "simplicity",
+      "name": "Asks for no new dependency",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "sadelik",
-      "name": "En çok bir yeni dosya açıyor",
+      "measure": "simplicity",
+      "name": "Opens at most one new file",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "sadelik",
-      "name": "En çok beş görev var",
+      "measure": "simplicity",
+      "name": "Has at most five tasks",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yetki",
-      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "measure": "limits",
+      "name": "Changed only files it may write",
       "passed": true,
       "detail": ""
     }

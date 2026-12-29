@@ -14,39 +14,39 @@ const APPROVALS = ['requirements', 'design'];
 const NEEDED = { designer: ['requirements'], coder: APPROVALS, tester: APPROVALS };
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const oneOf = (...values) => (value) => values.includes(value) || `şunlardan biri olmalı: ${values.join(', ')}`;
-const flag = (value) => typeof value === 'boolean' || 'true veya false olmalı';
-const whole = (min, max) => (value) => (Number.isInteger(value) && value >= min && value <= max) || `${min} ile ${max} arasında bir tam sayı olmalı`;
+const oneOf = (...values) => (value) => values.includes(value) || `must be one of: ${values.join(', ')}`;
+const flag = (value) => typeof value === 'boolean' || 'must be true or false';
+const whole = (min, max) => (value) => (Number.isInteger(value) && value >= min && value <= max) || `must be a whole number from ${min} to ${max}`;
 // An empty list would give a role every tool. A role never starts another agent.
-const tools = (value) => (Array.isArray(value) && value.length > 0 && value.every((v) => /^[A-Za-z][\w*-]*$/.test(v) && !['Agent', 'Task'].includes(v))) || 'araç adlarından oluşan, boş olmayan bir liste olmalı; Agent içeremez';
-const texts = (value) => (Array.isArray(value) && value.every((v) => typeof v === 'string' && v !== '')) || 'metinlerden oluşan bir liste olmalı';
+const tools = (value) => (Array.isArray(value) && value.length > 0 && value.every((v) => /^[A-Za-z][\w*-]*$/.test(v) && !['Agent', 'Task'].includes(v))) || 'must be a list of tool names that is not empty and does not contain Agent';
+const texts = (value) => (Array.isArray(value) && value.every((v) => typeof v === 'string' && v !== '')) || 'must be a list of texts';
 // Without a name nothing would have to pass.
-const names = (value) => (texts(value) === true && value.length > 0) || 'en az bir denetim adı içeren bir liste olmalı';
+const names = (value) => (texts(value) === true && value.length > 0) || 'must be a list with the name of at least one check';
 
 function model(value, { provider }) {
   // Only full names: an alias such as "opus" moves to a newer model without anyone asking for it.
-  if (provider === 'anthropic') return /^claude-[a-z0-9-]*\d[a-z0-9-]*(\[1m\])?$/.test(value) || 'Claude modelinin tam adı olmalı, örneğin claude-opus-5-6';
-  if (provider === 'openai') return /^(?!claude)[a-z][a-z0-9.-]*$/.test(value) || 'Codex modelinin tam adı olmalı, örneğin gpt-6.3-astra';
+  if (provider === 'anthropic') return /^claude-[a-z0-9-]*\d[a-z0-9-]*(\[1m\])?$/.test(value) || 'must be the full name of a Claude model, for example claude-opus-5-6';
+  if (provider === 'openai') return /^(?!claude)[a-z][a-z0-9.-]*$/.test(value) || 'must be the full name of a Codex model, for example gpt-6.3-astra';
   return true; // The provider itself is reported.
 }
 
 function approval(value, _settings, role) {
-  if (!Array.isArray(value) || value.some((v) => !APPROVALS.includes(v))) return `yalnızca şunları içerebilir: ${APPROVALS.join(', ')}`;
-  if (role === 'refactor' && value.length) return 'boş kalmalı; refactor\'ün arkasında onaylanmış bir iş yoktur, PR\'ını kullanıcı birleştirir';
+  if (!Array.isArray(value) || value.some((v) => !APPROVALS.includes(v))) return `may only contain: ${APPROVALS.join(', ')}`;
+  if (role === 'refactor' && value.length) return 'must stay empty; no approved item stands behind the refactoring, the user merges its pull request';
   const missing = (NEEDED[role] ?? []).filter((v) => !value.includes(v));
-  return missing.length === 0 || `bu rol için şu onaylar kaldırılamaz: ${missing.join(', ')}`;
+  return missing.length === 0 || `this role cannot do without these approvals: ${missing.join(', ')}`;
 }
 
-const MAIN = { provider: oneOf('anthropic'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'orchestrator kapatılamaz', write: texts };
+const MAIN = { provider: oneOf('anthropic'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'the orchestrator cannot be switched off', write: texts };
 const ROLE = {
   provider: oneOf('anthropic', 'openai'), model, effort: oneOf(...EFFORTS), enabled: flag,
   mode: (value, _settings, role) => oneOf('auto', 'manual', ...(role === 'refactor' ? ['scheduled'] : []))(value),
-  schedule: (value, _settings, role) => (role === 'refactor' ? oneOf('weekly', 'monthly')(value) : 'yalnızca refactor rolü zamanlanabilir'),
+  schedule: (value, _settings, role) => (role === 'refactor' ? oneOf('weekly', 'monthly')(value) : 'only the refactor role can be scheduled'),
   tools, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), approval,
 };
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);
-const file = (value) => (typeof value === 'string' && /^[^\s/\\]/.test(value) && !value.split(/[\\/]/).includes('..')) || 'depodaki bir dosyanın yolu olmalı';
+const file = (value) => (typeof value === 'string' && /^[^\s/\\]/.test(value) && !value.split(/[\\/]/).includes('..')) || 'must be the path of a file in the repository';
 /** How bad a finding of a scanner can be, from the least to the worst. */
 export const LEVELS = ['low', 'medium', 'high', 'critical'];
 /** Settings of the whole project. The workflows on GitHub read them too, so they cannot differ by environment. */
@@ -73,29 +73,29 @@ function merge(base, extra) {
 function restProblems(settings, rules, above = '') {
   return Object.entries(settings).flatMap(([key, value]) => {
     const path = `${above}${key}`;
-    if (!Object.hasOwn(rules, key)) return [`${path}: böyle bir ayar yok`];
-    if (isObject(rules[key])) return isObject(value) ? restProblems(value, rules[key], `${path}.`) : [`${path}: bir nesne olmalı`];
+    if (!Object.hasOwn(rules, key)) return [`${path}: there is no such setting`];
+    if (isObject(rules[key])) return isObject(value) ? restProblems(value, rules[key], `${path}.`) : [`${path}: must be an object`];
     const hint = rules[key](value);
-    return hint === true ? [] : [`${path}: ${JSON.stringify(value)} olamaz; ${hint}`];
+    return hint === true ? [] : [`${path}: ${JSON.stringify(value)} is not possible; ${hint}`];
   });
 }
 
 function problems(config) {
   const { agents, ...rest } = config;
   const found = restProblems(rest, REST);
-  if (rest.release?.enabled === false && rest.release.production === true) found.push('release.production: sürüm kapalıyken açılamaz');
-  if (!isObject(agents)) return [...found, 'agents: bir nesne olmalı'];
+  if (rest.release?.enabled === false && rest.release.production === true) found.push('release.production: cannot be on while the release is off');
+  if (!isObject(agents)) return [...found, 'agents: must be an object'];
   for (const [role, settings] of Object.entries(agents)) {
     const path = `agents.${role}`;
-    if (!Object.hasOwn(FIELDS, role)) found.push(`${path}: böyle bir rol yok; roller: ${ROLES.join(', ')}`);
-    else if (!isObject(settings)) found.push(`${path}: bir nesne olmalı`);
+    if (!Object.hasOwn(FIELDS, role)) found.push(`${path}: there is no such role; the roles: ${ROLES.join(', ')}`);
+    else if (!isObject(settings)) found.push(`${path}: must be an object`);
     else {
       for (const [key, value] of Object.entries(settings)) {
         const hint = Object.hasOwn(FIELDS[role], key) ? FIELDS[role][key](value, settings, role) : null;
-        if (hint === null) found.push(`${path}.${key}: böyle bir ayar yok`);
-        else if (hint !== true) found.push(`${path}.${key}: ${JSON.stringify(value)} olamaz; ${hint}`);
+        if (hint === null) found.push(`${path}.${key}: there is no such setting`);
+        else if (hint !== true) found.push(`${path}.${key}: ${JSON.stringify(value)} is not possible; ${hint}`);
       }
-      if (settings.mode === 'scheduled' && settings.schedule === undefined) found.push(`${path}.schedule: zamanlanmış rol için weekly veya monthly olmalı`);
+      if (settings.mode === 'scheduled' && settings.schedule === undefined) found.push(`${path}.schedule: must be weekly or monthly for a scheduled role`);
     }
   }
   return found;
@@ -107,15 +107,15 @@ function problems(config) {
  * @returns {{ config: object, errors: string[] }}
  */
 export function resolve({ project, environment, overrides = {} }) {
-  if (!isObject(project)) return { config: defaults, errors: ['.agentic/config.json bir JSON nesnesi olmalı'] };
+  if (!isObject(project)) return { config: defaults, errors: ['.agentic/config.json must hold a JSON object'] };
   const { version, local = {}, cloud = {}, ...shared } = project;
-  const errors = version === 1 ? [] : [`version: ${JSON.stringify(version) ?? 'yazılmamış'}; 1 olmalı`];
+  const errors = version === 1 ? [] : [`version: ${JSON.stringify(version) ?? 'not given'}; must be 1`];
   const layered = (section) => [shared, section, overrides].reduce(merge, defaults);
   const found = {};
   // Both sections are checked everywhere, so a mistake for the cloud does not wait there to be noticed.
   for (const [name, section] of Object.entries({ local, cloud })) {
-    if (!isObject(section)) errors.push(`${name}: bir nesne olmalı`);
-    else errors.push(...Object.keys(section).filter(isCommon).map((key) => `${name}.${key}: yalnızca projenin tamamı için yazılabilir`));
+    if (!isObject(section)) errors.push(`${name}: must be an object`);
+    else errors.push(...Object.keys(section).filter(isCommon).map((key) => `${name}.${key}: can only be set for the whole project`));
     found[name] = problems(layered(isObject(section) ? section : {}));
   }
   errors.push(...found.local.filter((e) => found.cloud.includes(e)));

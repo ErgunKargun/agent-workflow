@@ -4,7 +4,7 @@ import { approvals, approve, EMPTY, fingerprint, ownPull, parse, render, version
 
 const RECORD = {
   state: { ...EMPTY, type: 'fix', branch: 'fix/REQ-12-x', blocked: 'a --> b <i>' },
-  request: 'E-posta değişsin.', requirements: '## Gereksinimler\n\n- REQ-12-1 Ölçü "tek".', design: '---\nsize: normal\n---\n\n```html\n<!-- a comment -->\n```', summary: null,
+  request: 'The e-mail can change.', requirements: '## Requirements\n\n- REQ-12-1 The size "one".', design: '---\nsize: normal\n---\n\n```html\n<!-- a comment -->\n```', summary: null,
 };
 const approved = (record, ...documents) => approve(record, documents, '2026-12-27T10:15:00Z');
 
@@ -12,7 +12,7 @@ test('a record survives being written and read', () => {
   assert.deepEqual(parse(render(RECORD)), RECORD);
   const fresh = { state: EMPTY, request: 'x', requirements: null, design: null, summary: null };
   assert.deepEqual(parse(render(fresh)), fresh);
-  assert.deepEqual(parse(render({ ...RECORD, summary: 'Bitti.' })), { ...RECORD, summary: 'Bitti.' });
+  assert.deepEqual(parse(render({ ...RECORD, summary: 'Done.' })), { ...RECORD, summary: 'Done.' });
   // The state stays out of sight on github.com, whatever it holds.
   assert.match(render(RECORD), /^<!-- agent-workflow:state [^>]* -->\n/);
 });
@@ -20,7 +20,7 @@ test('a record survives being written and read', () => {
 test('an edit on github.com with other line endings keeps the approval', () => {
   const record = approved(RECORD, 'requirements', 'design');
   assert.deepEqual(approvals(record), { requirements: true, design: true });
-  const edited = render(record).replaceAll('\n', '\r\n').replace('## Gereksinimler', '## Gereksinimler  ');
+  const edited = render(record).replaceAll('\n', '\r\n').replace('## Requirements', '## Requirements  ');
   assert.deepEqual(approvals(parse(edited)), { requirements: true, design: true });
   assert.equal(fingerprint('\uFEFFa \r\nb\r\n\r\n'), fingerprint('a\nb'));
 });
@@ -39,7 +39,7 @@ test('any other change of the text ends it', () => {
   const record = approved(RECORD, 'requirements');
   assert.deepEqual(approvals(RECORD), { requirements: false, design: false });
   assert.deepEqual(approvals(record), { requirements: true, design: false });
-  for (const text of ['## Gereksinimler\n\n- REQ-12-1 Ölçü "çift".', '## Gereksinimler\n- REQ-12-1 Ölçü "tek".', null]) assert.equal(approvals({ ...record, requirements: text }).requirements, false);
+  for (const text of ['## Requirements\n\n- REQ-12-1 The size "two".', '## Requirements\n- REQ-12-1 The size "one".', null]) assert.equal(approvals({ ...record, requirements: text }).requirements, false);
 });
 
 test('a changed requirement also ends the approval of the design', () => {
@@ -62,7 +62,7 @@ test('anything unknown or damaged is no record', () => {
 
 test('a document with our own marks is refused', () => {
   for (const mark of ['<!-- agent-workflow:design -->', '  <!-- /agent-workflow:requirements -->', '<!-- agent-workflow:state {} -->']) assert.throws(() => render({ ...RECORD, requirements: `a\n${mark}\nb` }), /agent-workflow/);
-  assert.throws(() => render({ ...RECORD, design: 'x'.repeat(66_000) }), /böl/);
+  assert.throws(() => render({ ...RECORD, design: 'x'.repeat(66_000) }), /Split the item/);
 });
 
 test('the pull request of an item is one that came after it got its branch', () => {

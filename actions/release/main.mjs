@@ -13,9 +13,9 @@ const published = () => unlessMissing(hub.get(`/releases/tags/${tag}`));
 
 /** Whether this run is one the user may have started. */
 function originProblems(branch) {
-  if (event !== 'workflow_dispatch' || ref !== `refs/heads/${branch}`) return [`Sürüm yalnızca ${branch} dalında elle başlatılan çalışmada çıkar.`];
-  if ([actor, starter].some((login) => login?.toLowerCase() !== owner.toLowerCase())) return ['Sürümü yalnızca deponun sahibi başlatabilir.'];
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[0-9a-f]{40}$/.test(commit)) return [`Sürüm numarası veya commit geçersiz: "${version}", "${commit}"`];
+  if (event !== 'workflow_dispatch' || ref !== `refs/heads/${branch}`) return [`A version only comes out in a run that was started by hand on ${branch}.`];
+  if ([actor, starter].some((login) => login?.toLowerCase() !== owner.toLowerCase())) return ['Only the owner of the repository can start a release.'];
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[0-9a-f]{40}$/.test(commit)) return [`The version number or the commit is invalid: "${version}", "${commit}"`];
   return [];
 }
 
@@ -25,8 +25,8 @@ async function judge() {
   const wrong = originProblems(branch);
   if (wrong.length) return { problems: wrong };
   const [settings, held, release] = await together([readSettings(branch), tagged(), published()]);
-  if (!settings) return { problems: ['Depoda .agentic/config.json yok.'] };
-  if (held && held !== commit) return { problems: [`${tag} etiketi zaten var ve başka bir commit'te: ${held}. Etiket taşınmaz, yeni bir numara gerekir.`] };
+  if (!settings) return { problems: ['The repository has no .agentic/config.json.'] };
+  if (held && held !== commit) return { problems: [`The tag ${tag} exists already for another commit: ${held}. A tag is not moved, a new number is needed.`] };
   const { production, rollback } = settings.release;
   const [facts, environment, wayBack] = await together([
     release ? null : readRelease(hub, branch), ...(production ? [unlessMissing(hub.get('/environments/production')), fileAt(rollback, commit)] : []),
@@ -42,19 +42,19 @@ async function publish() {
   const body = notesOf(await fileAt('CHANGELOG.md', commit), version) ?? '';
   await api(`repos/${repository}/releases`, { method: 'POST', body: { tag_name: tag, target_commitish: commit, name: tag, body, generate_release_notes: true, make_latest: 'true' } });
   const [held, release] = await together([tagged(), published()]);
-  if (held !== commit || !release) throw new Error(`${tag} çıktı, ama GitHub onu ${commit} commit'inde göstermiyor.`);
+  if (held !== commit || !release) throw new Error(`${tag} is out, but GitHub does not show it for commit ${commit}.`);
   return release;
 }
 
 const { problems, release, production, rollback } = await judge();
 if (problems.length) {
-  show(`## ${tag} çıkmadı`, '', ...problems.map((problem) => `- ${problem}`));
-  fail(`${tag} çıkmadı: ${problems.join(' | ')}`);
+  show(`## ${tag} did not come out`, '', ...problems.map((problem) => `- ${problem}`));
+  fail(`${tag} did not come out: ${problems.join(' | ')}`);
 } else {
   const { html_url: url } = release ?? await publish();
   setOutput('tag', tag);
   setOutput('production', production);
   setOutput('rollback', rollback);
-  show(`## ${tag} ${release ? 'zaten çıkmıştı' : 'çıktı'}`, '', url, ...(production ? ['', `Production yayını GitHub'da senin onayını bekler: ${page}`] : []));
-  console.log(`${tag} ${release ? 'zaten çıkmıştı' : 'çıktı'}: ${url}`);
+  show(`## ${tag} ${release ? 'was out already' : 'is out'}`, '', url, ...(production ? ['', `The deployment to production waits for your approval on GitHub: ${page}`] : []));
+  console.log(`${tag} ${release ? 'was out already' : 'is out'}: ${url}`);
 }

@@ -2,16 +2,16 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "agent-workflow",
-  "description": "İstekten sürüme kadar, kararları sende bırakan ajan sistemi.",
+  "description": "An agent system from the request to the release that leaves the decisions to you.",
   "colors": { "primary": "#0f766e", "light": "#2dd4bf", "dark": "#0f766e" },
   "navbar": { "links": [{ "label": "GitHub", "href": "https://github.com/ErgunKargun/agent-workflow" }] },
   "navigation": {
     "languages": [
       {
-        "language": "tr",
+        "language": "en",
         "groups": [
-          { "group": "Kullanmak", "pages": ["index", "kurulum", "kullanim", "sorun-giderme"] },
-          { "group": "Ayrıntılar", "pages": ["ayarlar", "beceriler", "mimari", "olcme", "dogrulama", "sinirlar"] }
+          { "group": "Use", "pages": ["index", "installation", "usage", "troubleshooting"] },
+          { "group": "Details", "pages": ["settings", "skills", "architecture", "measuring", "validation", "limits"] }
         ]
       }
     ]

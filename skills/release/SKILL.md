@@ -36,7 +36,7 @@ If that is refused, tell only the user.
 
 ## What only the user can check
 
-Criteria marked `[elle]` wait for the user. Tell them in a few steps what to open and what they should see. Then `aw card 12 manual` and show exactly the card it prints. If they answer that something is wrong, that is a defect.
+Criteria marked `[manual]` wait for the user. Tell them in a few steps what to open and what they should see. Then `aw card 12 manual` and show exactly the card it prints. If they answer that something is wrong, that is a defect.
 
 ## A version
 

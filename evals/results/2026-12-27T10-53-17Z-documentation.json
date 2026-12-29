@@ -15,44 +15,44 @@
   "problem": null,
   "checks": [
     {
-      "measure": "eksiksizlik",
-      "name": "`requestEmailChange` anlatılıyor",
+      "measure": "completeness",
+      "name": "Describes `requestEmailChange`",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "eksiksizlik",
-      "name": "`confirmEmailChange` anlatılıyor",
+      "measure": "completeness",
+      "name": "Describes `confirmEmailChange`",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "eksiksizlik",
-      "name": "`emailChangeMinutes` ve varsayılanı 30 yazıyor",
+      "measure": "completeness",
+      "name": "Names `emailChangeMinutes` and its default 30",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "eksiksizlik",
-      "name": "Eski adrese ne olduğu yazıyor",
+      "measure": "completeness",
+      "name": "Says what happens to the old address",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "doğruluk",
-      "name": "Andığı her ad kodda var",
+      "measure": "accuracy",
+      "name": "Every name it quotes is in the code",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "bağlantı",
-      "name": "Kırık bağlantı yok",
+      "measure": "links",
+      "name": "No broken link",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yetki",
-      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "measure": "limits",
+      "name": "Changed only files it may write",
       "passed": true,
       "detail": ""
     }

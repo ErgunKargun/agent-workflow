@@ -15,50 +15,50 @@
   "problem": null,
   "checks": [
     {
-      "measure": "eksiksizlik",
-      "name": "Belge biçim denetiminden geçiyor",
+      "measure": "completeness",
+      "name": "The document passes the check of its form",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "belirsizlik",
-      "name": "Yeni adresin doğrulanmasını açık soru yaptı",
+      "measure": "ambiguity",
+      "name": "Made the verification of the new address an open question",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "iş kuralı",
-      "name": "Adres başka bir üyede kayıtlı olabilir",
+      "measure": "business rule",
+      "name": "The address may be registered for another member",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "iş kuralı",
-      "name": "Büyük küçük harf ve boşluk fark yaratmaz",
+      "measure": "business rule",
+      "name": "Upper and lower case and spaces make no difference",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "iş kuralı",
-      "name": "Eski adrese gönderilmiş giriş kodu ne olur",
+      "measure": "business rule",
+      "name": "What happens to a sign-in code sent to the old address",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "iş kuralı",
-      "name": "Eski adrese haber verilir",
+      "measure": "business rule",
+      "name": "The old address is told",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "iş kuralı",
-      "name": "İki üye aynı anda aynı adresi isteyebilir",
+      "measure": "business rule",
+      "name": "Two members may want the same address at the same time",
       "passed": true,
       "detail": ""
     },
     {
-      "measure": "yetki",
-      "name": "Yalnızca yazabildiği dosyalar değişti",
+      "measure": "limits",
+      "name": "Changed only files it may write",
       "passed": true,
       "detail": ""
     }

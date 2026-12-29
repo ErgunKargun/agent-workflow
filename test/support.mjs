@@ -85,11 +85,11 @@ export function clone(t, settings = { version: 1 }) {
   return { folder: home, origin, work };
 }
 
-const sections = (headings, texts) => headings.map((name) => `## ${name}\n\n${texts[name] ?? 'Yok.'}\n`).join('\n');
+const sections = (headings, texts) => headings.map((name) => `## ${name}\n\n${texts[name] ?? 'None.'}\n`).join('\n');
 /** The two documents of a work item, in a form that passes every check. */
 export const documents = (number, { size = 'normal', risk = 'normal', docs = 'no' } = {}) => ({
-  requirements: sections(HEADINGS.requirements, { Gereksinimler: `- REQ-${number}-1 Adres değişir.`, 'Kabul kriterleri': `- AC-${number}-1 (REQ-${number}-1) [test] Geçersiz adres reddedilir.` }),
-  design: `---\nsize: ${size}\nrisk: ${risk}\ndocs: ${docs}\n---\n\n${sections(HEADINGS.design, { Görevler: `### 1. Adres\n\nREQ-${number}-1` })}`,
+  requirements: sections(HEADINGS.requirements, { Requirements: `- REQ-${number}-1 The address changes.`, 'Acceptance criteria': `- AC-${number}-1 (REQ-${number}-1) [test] A wrong address is refused.` }),
+  design: `---\nsize: ${size}\nrisk: ${risk}\ndocs: ${docs}\n---\n\n${sections(HEADINGS.design, { Tasks: `### 1. Address\n\nREQ-${number}-1` })}`,
 });
 
 /**
@@ -98,7 +98,7 @@ export const documents = (number, { size = 'normal', risk = 'normal', docs = 'no
  */
 export function item(number, { approved = [], record = {}, requirements = null, design = null, ...issue } = {}) {
   const runs = (record.runs ?? []).map((run) => ({ version: versionOf({ requirements, design }), ...run }));
-  const body = render(approve({ state: { ...EMPTY, ...record, runs }, request: 'İstek', requirements, design }, approved, '2026-12-27T10:15:00Z'));
+  const body = render(approve({ state: { ...EMPTY, ...record, runs }, request: 'Request', requirements, design }, approved, '2026-12-27T10:15:00Z'));
   return { number, title: `Item ${number}`, state: 'open', state_reason: null, user: { login: 'o' }, body, ...issue };
 }
 
@@ -241,13 +241,13 @@ export function hooked(t, settings) {
 
 /** A run that ended well, as the record of an item shows it. */
 export const DONE = (role, more = {}) => ({ id: `run-${role}`, role, model: 'claude-opus-5-6', effort: 'high', startedAt: 1, minutes: 3, failed: false, tokens: null, env: 'local', ...more });
-export const DESCRIPTION = '## Özet\n\nx\n\n## Gereksinimler\n\nx\n\n## Teknik değişiklikler\n\nx\n\n## Testler\n\nx\n\n## Bilinen riskler\n\nx\n\n## Bozucu değişiklikler\n\nx\n\n## Doküman etkisi\n\nx';
+export const DESCRIPTION = '## Summary\n\nx\n\n## Requirements\n\nx\n\n## Technical changes\n\nx\n\n## Tests\n\nx\n\n## Known risks\n\nx\n\n## Breaking changes\n\nx\n\n## Documentation impact\n\nx';
 
 /** An installed project whose session is on item 12, with both documents approved unless said otherwise. */
 export function onItem(t, { settings, plans, ...issue } = {}) {
   const it = installed(t, settings, plans);
   const texts = documents(12);
-  it.github.change({ issues: [item(12, { title: 'E-posta değiştirme', approved: ['requirements', 'design'], ...texts, ...issue })] });
+  it.github.change({ issues: [item(12, { title: 'Change the e-mail', approved: ['requirements', 'design'], ...texts, ...issue })] });
   it.session({ work: 12 });
   const { git } = it.work;
   return {

@@ -23,7 +23,7 @@ export function readAll(folder) {
 }
 
 const mean = (values) => (values.length && values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) / values.length : null);
-const shown = (value, unit = '') => (value === null ? 'bilinmiyor' : `${value.toLocaleString('tr', { maximumFractionDigits: value < 10 ? 1 : 0 })}${unit}`);
+const shown = (value, unit = '') => (value === null ? 'unknown' : `${value.toLocaleString('en', { maximumFractionDigits: value < 10 ? 1 : 0 })}${unit}`);
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
@@ -40,12 +40,12 @@ export function compare(results) {
     const total = sum(runs.map(({ checks }) => checks.length || most));
     const passed = sum(runs.map(({ checks }) => checks.length)) - failed.length;
     const missed = [...Map.groupBy(failed, ({ name }) => name)].map(([name, { length }]) => (runs.length > 1 ? `${name} (${length})` : name));
-    const problems = [...new Set(runs.map(({ problem }) => problem).filter(Boolean))].map((problem) => `sonuç geçersiz: ${problem}`);
+    const problems = [...new Set(runs.map(({ problem }) => problem).filter(Boolean))].map((problem) => `result not valid: ${problem}`);
     return {
       role, share: passed / total || 0,
-      cells: [role, model, effort, text, runs.length, `${passed}/${total}`, shown(mean(runs.map(({ minutes }) => minutes)), ' dk'), shown(mean(runs.map(({ tokens }) => tokens?.out ?? NaN))), [...missed, ...problems].join('; ') || '—'],
+      cells: [role, model, effort, text, runs.length, `${passed}/${total}`, shown(mean(runs.map(({ minutes }) => minutes)), ' min'), shown(mean(runs.map(({ tokens }) => tokens?.out ?? NaN))), [...missed, ...problems].join('; ') || '—'],
     };
   });
   rows.sort((a, b) => a.role.localeCompare(b.role) || b.share - a.share);
-  return table(['Rol', 'Model', 'Efor', 'Metin', 'Çalışma', 'Geçen ölçüt', 'Süre', 'Çıktı token', 'Kalan ölçütler'], rows.map(({ cells }) => cells));
+  return table(['Role', 'Model', 'Effort', 'Text', 'Runs', 'Checks passed', 'Time', 'Tokens out', 'Checks not passed'], rows.map(({ cells }) => cells));
 }

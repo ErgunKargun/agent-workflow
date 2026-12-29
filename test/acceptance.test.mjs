@@ -29,10 +29,10 @@ test('writes which test proves which criterion', async (t) => {
   assert.equal(code, 0, output);
   assert.deepEqual(verification, {
     version: 1, repository: 'me/app', commit: SHA, pull: 7, workItem: 12, run: 'https://github.com/me/app/actions/runs/99', result: 'passed', problems: [],
-    criteria: [{ id: 'AC-12-1', requirements: ['REQ-12-1'], marks: ['test'], text: 'Geçersiz adres reddedilir.', result: 'passed', tests: [{ name: 'AC-12-1 rejects a wrong address', result: 'passed' }] }],
+    criteria: [{ id: 'AC-12-1', requirements: ['REQ-12-1'], marks: ['test'], text: 'A wrong address is refused.', result: 'passed', tests: [{ name: 'AC-12-1 rejects a wrong address', result: 'passed' }] }],
     checks: { check: 'success', security: 'failure' },
   });
-  assert.match(summary, /Kabul kriterleri: geçti[^]*#12[^]*\| AC-12-1 Geçersiz adres reddedilir\. \| geçti \| `AC-12-1 rejects a wrong address` \|/);
+  assert.match(summary, /Acceptance criteria: passed[^]*#12[^]*\| AC-12-1 A wrong address is refused\. \| passed \| `AC-12-1 rejects a wrong address` \|/);
 });
 
 test('fails the job as long as a criterion is open', async (t) => {
@@ -44,13 +44,13 @@ test('fails the job as long as a criterion is open', async (t) => {
     assert.match(output, /^::error::/m);
   };
   await Promise.all([
-    fails({ reports: { 'junit/a.xml': report(['AC-12-1 a', '<failure/>']) } }, /AC-12-1 .*\| geçmedi \|/),
-    fails({ reports: { 'junit/a.xml': report(['AC-12-10 a']) } }, /AC-12-1 .*\| testi yok \|/),
-    fails({ reports: { 'junit/a.xml': report(['AC-12-1 a', '<skipped/>']) } }, /AC-12-1 .*\| atlandı \|/),
+    fails({ reports: { 'junit/a.xml': report(['AC-12-1 a', '<failure/>']) } }, /AC-12-1 .*\| failed \|/),
+    fails({ reports: { 'junit/a.xml': report(['AC-12-10 a']) } }, /AC-12-1 .*\| no test \|/),
+    fails({ reports: { 'junit/a.xml': report(['AC-12-1 a', '<skipped/>']) } }, /AC-12-1 .*\| skipped \|/),
     // The same test on two systems counts twice.
-    fails({ reports: { 'junit-linux/a.xml': PASSED, 'junit-windows/a.xml': report(['AC-12-1 a', '<failure/>']) } }, /geçmedi/),
-    fails({ reports: {} }, /Test raporu yok/),
-    fails({ reports: { 'junit/a.xml': PASSED, 'junit/b.xml': PASSED.slice(0, 40) } }, /b\.xml okunamadı/),
+    fails({ reports: { 'junit-linux/a.xml': PASSED, 'junit-windows/a.xml': report(['AC-12-1 a', '<failure/>']) } }, /failed/),
+    fails({ reports: {} }, /no test report/),
+    fails({ reports: { 'junit/a.xml': PASSED, 'junit/b.xml': PASSED.slice(0, 40) } }, /b\.xml could not be read/),
   ]);
 });
 
@@ -59,14 +59,14 @@ test('without a work item there is nothing to compare', async (t) => {
     const { code, verification, summary } = await run(t, { body, reports: {} });
     assert.equal(code, 0);
     assert.deepEqual([verification.result, verification.workItem, verification.criteria], ['not-applicable', null, []]);
-    assert.match(summary, /uygulanmaz/);
+    assert.match(summary, /not applicable/);
   }
 });
 
 test('a work item that does not cover this pull request proves nothing', async (t) => {
   for (const [issue, expected] of [
-    [null, /#12 bir iş kaydı değil/], [{ user: { login: 'stranger' } }, /#12 bir iş kaydı değil/], [{ body: '<!-- agent-workflow:state {} -->' }, /#12 kaydı okunamıyor/], [{ state: 'closed' }, /#12 kapalı/],
-    [{ record: { branch: 'feature/y' } }, /#12 başka bir dalda/], [{ approved: ['requirements'] }, /#12 için iki belgenin de geçerli onayı yok/],
+    [null, /#12 is not a work item/], [{ user: { login: 'stranger' } }, /#12 is not a work item/], [{ body: '<!-- agent-workflow:state {} -->' }, /#12 has a record that cannot be read/], [{ state: 'closed' }, /#12 is closed/],
+    [{ record: { branch: 'feature/y' } }, /#12 is on another branch/], [{ approved: ['requirements'] }, /#12 has no valid approval of both documents/],
   ]) {
     const { code, verification } = await run(t, { issue });
     assert.equal(code, 1);

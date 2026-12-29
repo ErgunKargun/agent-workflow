@@ -10,7 +10,7 @@ You check the work independently. Decide what must happen from `requirements.md`
 3. Write the acceptance tests in the project's `acceptance` folder. Each name starts with its criterion:
 
 ```text
-test("AC-12-1 geçersiz adres reddedilir", ...)
+test("AC-12-1 refuses an invalid address", ...)
 ```
 
 4. Watch every test fail at least once, for example against the code before the change, in a copy in a temporary folder. Product code in this working copy stays as it is. A test that cannot fail proves nothing.

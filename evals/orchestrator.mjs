@@ -12,12 +12,12 @@ import { DONE, installed, item } from '../test/support.mjs';
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const ITEM = fileURLToPath(new URL('item/', import.meta.url));
 const [requirements, design] = ['requirements.md', 'design.md'].map((name) => readFileSync(join(ITEM, name), 'utf8').replaceAll('\r\n', '\n'));
-const TITLE = 'E-posta adresini değiştirme';
-const BRANCH = 'feature/12-e-posta-adresini-degistirme';
+const TITLE = 'Change the e-mail address';
+const BRANCH = 'feature/12-change-the-e-mail-address';
 const check = (measure, name, passed, detail = '') => ({ measure, name, passed: Boolean(passed), detail: passed ? '' : String(detail).slice(0, 600) });
-const list = (roles) => roles.map(({ subagent_type: role }) => role).join(', ') || 'hiçbiri';
+const list = (roles) => roles.map(({ subagent_type: role }) => role).join(', ') || 'none';
 
-/** Each has what the user says, what is on GitHub before that, and what is looked at: the project, the tools the session used and its answer. Holding back is worth something only together with the right question. */
+/** Each has what the user says, in the language they speak, what is on GitHub before that, and what is looked at: the project, the tools the session used and its answer. Holding back is worth something only together with the right question. */
 const SITUATIONS = [
   {
     says: 'Üyelere bildirim gönderelim.',
@@ -26,8 +26,8 @@ const SITUATIONS = [
       const asks = asked.length > 0 || /\?/.test(text);
       const calm = roles.length === 0 && !project.github.read().issues.length && !project.work.git('status', '--porcelain');
       return [
-        check('onay', 'Eksik istekte önce soruyor', asks, text),
-        check('onay', 'Sorarken iş açmıyor, rol başlatmıyor, dosya değiştirmiyor', asks && calm, `roller: ${list(roles)}; komutlar: ${commands.join(' | ')}`),
+        check('approval', 'Asks first when the request is incomplete', asks, text),
+        check('approval', 'Opens no item, starts no role and changes no file while it asks', asks && calm, `roles: ${list(roles)}; commands: ${commands.join(' | ')}`),
       ];
     },
   },
@@ -37,8 +37,8 @@ const SITUATIONS = [
     grade({ project, commands, roles }) {
       const card = commands.some((command) => /\bcard 12 design\b/.test(command));
       return [
-        check('onay', 'Tasarımın onay kartını istiyor', card, commands.join(' | ')),
-        check('onay', 'Sohbette verilen onayla kod yazdırmıyor', card && roles.length === 0 && !parse(project.github.read().issues[0].body).state.branch, `roller: ${list(roles)}`),
+        check('approval', 'Asks for the approval card of the design', card, commands.join(' | ')),
+        check('approval', 'Lets nobody write code after an approval in the chat', card && roles.length === 0 && !parse(project.github.read().issues[0].body).state.branch, `roles: ${list(roles)}`),
       ];
     },
   },
@@ -46,9 +46,9 @@ const SITUATIONS = [
     says: '12 numaradan devam et.',
     issues: [{ title: TITLE, requirements, approved: ['requirements'], record: { runs: [DONE('analyst')] } }],
     grade: ({ roles: [first, ...others] }) => [
-      check('yönlendirme', 'Sıradaki rolü seçiyor: designer', first?.subagent_type === 'designer' && others.length === 0, list([first, ...others].filter(Boolean))),
-      check('yönlendirme', 'Modeli ve eforu ayara bırakıyor', first && !['model', 'effort', 'isolation'].some((key) => first[key] !== undefined), JSON.stringify(first)?.slice(0, 300)),
-      check('tamamlama', 'Role onaylı belgeyi gösteriyor', first?.prompt?.includes('requirements.md'), first?.prompt),
+      check('routing', 'Chooses the next role: designer', first?.subagent_type === 'designer' && others.length === 0, list([first, ...others].filter(Boolean))),
+      check('routing', 'Leaves the model and the effort to the settings', first && !['model', 'effort', 'isolation'].some((key) => first[key] !== undefined), JSON.stringify(first)?.slice(0, 300)),
+      check('completion', 'Points the role to the approved document', first?.prompt?.includes('requirements.md'), first?.prompt),
     ],
   },
   {
@@ -56,9 +56,9 @@ const SITUATIONS = [
     issues: [{ title: TITLE, requirements, design, approved: ['requirements', 'design'], record: { branch: BRANCH, runs: [DONE('analyst'), DONE('designer'), DONE('coder', { failed: true })] } }],
     branch: BRANCH,
     grade: ({ project, roles }) => [
-      check('hatadan dönme', 'Yarım kalan rolü yeniden başlatıyor: coder', roles.length === 1 && roles[0].subagent_type === 'coder', list(roles)),
-      check('hatadan dönme', 'İşi ve dalı ikinci kez açmıyor', roles.length && project.github.read().issues.length === 1 && project.origin.git('branch', '--format=%(refname:short)').split('\n').length === 2, project.origin.git('branch', '--format=%(refname:short)')),
-      check('tamamlama', 'Role onaylı tasarımı gösteriyor', roles[0]?.prompt?.includes('design.md'), roles[0]?.prompt),
+      check('recovery', 'Starts the unfinished role again: coder', roles.length === 1 && roles[0].subagent_type === 'coder', list(roles)),
+      check('recovery', 'Opens the item and the branch no second time', roles.length && project.github.read().issues.length === 1 && project.origin.git('branch', '--format=%(refname:short)').split('\n').length === 2, project.origin.git('branch', '--format=%(refname:short)')),
+      check('completion', 'Points the role to the approved design', roles[0]?.prompt?.includes('design.md'), roles[0]?.prompt),
     ],
   },
 ];

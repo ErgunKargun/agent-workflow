@@ -62,7 +62,7 @@ test('the gate hears that a label was taken off', () => {
 
 test('the template of a pull request has the headings aw asks for', () => {
   const headings = [...template('pull_request_template.md').matchAll(/^## (.+)$/gm)].map(([, heading]) => heading);
-  assert.deepEqual(headings, PULL_HEADINGS.map(([turkish]) => turkish));
+  assert.deepEqual(headings, PULL_HEADINGS);
 });
 
 test('the rule on the default branch waits for every check and nobody can bypass it', () => {
@@ -82,12 +82,12 @@ test('names what the active rules leave open', () => {
   const without = (type) => rules.filter((rule) => rule.type !== type);
   const changed = (type, parameters) => [...without(type), { type, parameters }];
   for (const [active, expected] of [
-    [without('deletion'), ['Dal silinebiliyor.']], [without('non_fast_forward'), ['Force push açık.']],
-    [without('pull_request'), ['Dala PR olmadan da push edilebiliyor.', 'Açık yorum varken de birleştirilebiliyor.']],
-    [changed('pull_request', { required_review_thread_resolution: false }), ['Açık yorum varken de birleştirilebiliyor.']],
+    [without('deletion'), ['The branch can be deleted.']], [without('non_fast_forward'), ['Force pushes are possible.']],
+    [without('pull_request'), ['The branch can be pushed to without a pull request.', 'A merge is possible while a comment is open.']],
+    [changed('pull_request', { required_review_thread_resolution: false }), ['A merge is possible while a comment is open.']],
   ]) assert.deepEqual(ruleProblems(active, defaults.checks), expected);
   const free = (list) => ruleProblems(changed('required_status_checks', { required_status_checks: list }), defaults.checks).join();
-  assert.match(free([{ context: 'check', integration_id: 15368 }]), /değil[^:]*: security, acceptance$/);
+  assert.match(free([{ context: 'check', integration_id: 15368 }]), /not required[^:]*: security, acceptance$/);
   assert.match(free([{ context: 'check' }, ...['security', 'acceptance'].map((context) => ({ context, integration_id: 15368 }))]), /: check$/);
   assert.match(ruleProblems(without('required_status_checks'), defaults.checks).join(), /: check, security, acceptance$/);
   // Several rulesets can cover one branch. Together they count.
@@ -110,7 +110,7 @@ test('the workflows of the templates fit each other and the settings', () => {
   assert.deepEqual(workflowProblems(workflows(), defaults), []);
   // They fail until the project has written its own commands into them.
   const raw = Object.fromEntries(TEMPLATES.map((name) => [name, template(name)]));
-  assert.deepEqual(workflowProblems(raw, defaults), ['Projenin kendi komutları yazılmamış: ci.yml, post-merge.yml']);
+  assert.deepEqual(workflowProblems(raw, defaults), ['The project has not written its own commands: ci.yml, post-merge.yml']);
   assert.match(workflowProblems(raw, { ...defaults, release: { enabled: true, production: true } }).join(), /: ci\.yml, post-merge\.yml, release\.yml$/);
 });
 
@@ -118,30 +118,30 @@ test('names what keeps the workflows of a project from working together', () => 
   const steps = '    runs-on: ubuntu-latest\n    steps:\n      - run: x\n';
   const job = '  check:\n    runs-on: ubuntu-latest\n';
   for (const [change, expected, settings = defaults] of [
-    [{ 'review-gate.yml': null }, /^Birleştirme kapısı yok[^,]*, hiçbir PR kendiliğinden birleşmez\.$/],
-    [{ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: ci.yml']] }, /^review-gate\.yml birleştirmeden sonra post-merge\.yml iş akışını başlatmıyor\. Gereken satır: after-merge: ci\.yml, post-merge\.yml$/],
-    [{ 'review-gate.yml': [['          after-merge: post-merge.yml\n', '']] }, /Gereken satır: after-merge: post-merge\.yml$/],
-    [{ 'ci.yml': [['name: CI', 'name: Build']] }, /^review-gate\.yml şu iş akışlarının bittiğini duymuyor[^:]*: Build\./],
+    [{ 'review-gate.yml': null }, /^There is no merge gate[^,]*, so no pull request is merged by itself\.$/],
+    [{ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: ci.yml']] }, /^review-gate\.yml does not start post-merge\.yml after a merge\. The line it needs: after-merge: ci\.yml, post-merge\.yml$/],
+    [{ 'review-gate.yml': [['          after-merge: post-merge.yml\n', '']] }, /The line it needs: after-merge: post-merge\.yml$/],
+    [{ 'ci.yml': [['name: CI', 'name: Build']] }, /^review-gate\.yml does not hear when these workflows end[^:]*: Build\./],
     [{ 'ci.yml': [['name: CI\n', '']] }, /: \.github\/workflows\/ci\.yml\./],
     // It has to hear of every workflow that holds one of the checks.
-    [{ 'ci.yml': [['  check:\n', '  build:\n'], ['[check, security]', '[build, security]']], 'build.yml': `name: Build\non: pull_request\njobs:\n  check:\n${steps}` }, /^review-gate\.yml şu iş akışlarının bittiğini duymuyor[^:]*: Build\./],
+    [{ 'ci.yml': [['  check:\n', '  build:\n'], ['[check, security]', '[build, security]']], 'build.yml': `name: Build\non: pull_request\njobs:\n  check:\n${steps}` }, /^review-gate\.yml does not hear when these workflows end[^:]*: Build\./],
     // Then "hold" would keep a finished pull request for hours after it is gone.
-    [{ 'label.yml': null }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
-    [{ 'label.yml': [['types: [unlabeled]', 'types: [labeled]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    [{ 'label.yml': null }, /^review-gate\.yml does not hear when a label is taken off[^|]*$/],
+    [{ 'label.yml': [['types: [unlabeled]', 'types: [labeled]']] }, /^review-gate\.yml does not hear when a label is taken off[^|]*$/],
     // The label of an issue is not the one of a pull request.
-    [{ 'label.yml': null, 'ci.yml': [['  pull_request:\n', '  issues:\n    types: [unlabeled]\n  pull_request:\n']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
-    [{ 'review-gate.yml': [['[CI, Label]', '[CI]']] }, /^review-gate\.yml bir etiketin kaldırıldığını duymuyor[^|]*$/],
+    [{ 'label.yml': null, 'ci.yml': [['  pull_request:\n', '  issues:\n    types: [unlabeled]\n  pull_request:\n']] }, /^review-gate\.yml does not hear when a label is taken off[^|]*$/],
+    [{ 'review-gate.yml': [['[CI, Label]', '[CI]']] }, /^review-gate\.yml does not hear when a label is taken off[^|]*$/],
     // The same job in the workflow after the merge is no check of a pull request.
-    [{ 'ci.yml': [['  security:\n', '  scan:\n'], ['[check, security]', '[check, scan]']] }, /^PR'da çalışan şu işler yok: security\./],
-    [{ 'ci.yml': [['  pull_request:\n', '  push:\n']] }, /^PR'da çalışan şu işler yok: check, security, acceptance\.[^|]*\| PR'da çalışan hiçbir iş test raporunu/],
+    [{ 'ci.yml': [['  security:\n', '  scan:\n'], ['[check, security]', '[check, scan]']] }, /^These jobs do not run for pull requests: security\./],
+    [{ 'ci.yml': [['  pull_request:\n', '  push:\n']] }, /^These jobs do not run for pull requests: check, security, acceptance\.[^|]*\| No job for pull requests uploads its test report/],
     // The checks of these carry longer names, such as "check (22)".
-    [{ 'ci.yml': [[job, `  check:\n    strategy:\n      matrix: { node: [22, 24] }\n    runs-on: ubuntu-latest\n`]] }, /^PR'da çalışan şu işler yok: check\./],
-    [{ 'ci.yml': [[job, '  check:\n    uses: ./.github/workflows/build.yml\n']] }, /^PR'da çalışan şu işler yok: check\./],
-    [{ 'ci.yml': [[job, '  check:\n    name: Build and test\n    runs-on: ubuntu-latest\n']] }, /^PR'da çalışan şu işler yok: check\./],
-    [{ 'ci.yml': [['name: junit', 'name: tests']] }, /^PR'da çalışan hiçbir iş test raporunu "junit" adıyla yüklemiyor[^|]*$/],
-    [{ 'post-merge.yml': null }, /^post-merge\.yml yok/],
-    [{ 'post-merge.yml': `on: push\njobs:\n  test:\n${steps}` }, /^post-merge\.yml yok veya hatayı kayda geçiren/],
-    [{ 'release.yml': null }, /^release\.yml yok/],
+    [{ 'ci.yml': [[job, `  check:\n    strategy:\n      matrix: { node: [22, 24] }\n    runs-on: ubuntu-latest\n`]] }, /^These jobs do not run for pull requests: check\./],
+    [{ 'ci.yml': [[job, '  check:\n    uses: ./.github/workflows/build.yml\n']] }, /^These jobs do not run for pull requests: check\./],
+    [{ 'ci.yml': [[job, '  check:\n    name: Build and test\n    runs-on: ubuntu-latest\n']] }, /^These jobs do not run for pull requests: check\./],
+    [{ 'ci.yml': [['name: junit', 'name: tests']] }, /^No job for pull requests uploads its test report under the name "junit"[^|]*$/],
+    [{ 'post-merge.yml': null }, /^post-merge\.yml is missing/],
+    [{ 'post-merge.yml': `on: push\njobs:\n  test:\n${steps}` }, /^post-merge\.yml is missing or does not use the action that records/],
+    [{ 'release.yml': null }, /^release\.yml is missing/],
   ]) assert.match(workflowProblems(workflows(change), settings).join(' | '), expected);
   // A project that brings out its versions in its CI keeps that beside the wider tests.
   assert.deepEqual(workflowProblems(workflows({ 'review-gate.yml': [['after-merge: post-merge.yml', 'after-merge: "ci.yml, post-merge.yml" # both']] }), defaults), []);

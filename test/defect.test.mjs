@@ -18,22 +18,22 @@ test('a failed test is named with its headings and its criterion', () => {
 });
 
 test('a job that failed without a test is a failure too', () => {
-  assert.deepEqual(names({ jobs: { test: 'failure', security: 'success' } }), ['İş: test']);
-  assert.deepEqual(names({ jobs: { test: 'cancelled', security: 'failure' }, tests: [ran('a', 'failed')] }), ['a', 'İş: security']);
-  assert.deepEqual(names({ jobs: { test: 'skipped' } }), ['İş: test']);
-  assert.deepEqual(names({ problems: [{ file: 'a.xml', text: 'a.xml okunamadı: x' }] }), ['a.xml okunamadı: x']);
+  assert.deepEqual(names({ jobs: { test: 'failure', security: 'success' } }), ['Job: test']);
+  assert.deepEqual(names({ jobs: { test: 'cancelled', security: 'failure' }, tests: [ran('a', 'failed')] }), ['a', 'Job: security']);
+  assert.deepEqual(names({ jobs: { test: 'skipped' } }), ['Job: test']);
+  assert.deepEqual(names({ problems: [{ file: 'a.xml', text: 'a.xml could not be read: x' }] }), ['a.xml could not be read: x']);
   assert.deepEqual(names({ tests: [ran('a')] }), []);
 });
 
 test('a criterion for after the merge needs its test there', () => {
-  const criteria = [{ id: 'AC-12-1', marks: ['test'] }, { id: 'AC-12-2', marks: ['post-merge'] }, { id: 'AC-12-3', marks: ['elle'] }];
-  assert.deepEqual(failuresOf({ jobs: {}, reported: [], tests: [], problems: [], criteria }), [{ name: 'AC-12-2 için geçen test yok', criterion: 'AC-12-2', item: 12 }]);
-  assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail', 'skipped')] }), ['AC-12-2 için geçen test yok']);
+  const criteria = [{ id: 'AC-12-1', marks: ['test'] }, { id: 'AC-12-2', marks: ['post-merge'] }, { id: 'AC-12-3', marks: ['manual'] }];
+  assert.deepEqual(failuresOf({ jobs: {}, reported: [], tests: [], problems: [], criteria }), [{ name: 'No passed test for AC-12-2', criterion: 'AC-12-2', item: 12 }]);
+  assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail', 'skipped')] }), ['No passed test for AC-12-2']);
   assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail')] }), []);
   assert.deepEqual(names({ criteria, tests: [ran('AC-12-2 mail', 'failed')] }), ['AC-12-2 mail']);
   // Tests that did not come to their end leave out more than this one, for the same reason.
-  assert.deepEqual(names({ criteria, jobs: { test: 'failure' }, problems: [{ file: null, text: 'Test raporu yok.' }] }), ['İş: test']);
-  assert.deepEqual(names({ criteria, jobs: { test: 'success', security: 'failure' } }), ['İş: security', 'AC-12-2 için geçen test yok']);
+  assert.deepEqual(names({ criteria, jobs: { test: 'failure' }, problems: [{ file: null, text: 'There is no test report.' }] }), ['Job: test']);
+  assert.deepEqual(names({ criteria, jobs: { test: 'success', security: 'failure' } }), ['Job: security', 'No passed test for AC-12-2']);
 });
 
 const failures = [{ name: 'email › a <b> --> `c` | d', criterion: 'AC-12-1' }, { name: 'x', criterion: null }];
@@ -41,7 +41,7 @@ const about = { item: 12, pull: 13, commit: 'abcdef1234', run: 'https://github.c
 
 test('a failure that is on record is not reported again', () => {
   const { title, body } = report(failures, about);
-  assert.match(title, /^Birleştirme sonrası hata: email › a .* ve 1 hata daha$/);
+  assert.match(title, /^Failure after the merge: email › a .* and 1 more$/);
   assert.equal(linkOf(body), 12);
   assert.match(body, /#13[^]*abcdef1234[^]*runs\/9/);
   const known = [{ number: 5, body: body.replaceAll('\n', '\r\n') }];
@@ -66,24 +66,24 @@ test('a run proves only what it has seen in order', () => {
   assert.deepEqual(proven({ tests: [ran('ok', 'passed', 'a.spec.js', 'email'), ran('later', 'skipped'), ran('bad', 'failed')] }), ['a.spec.js › email › ok']);
   // On another system the same test was left out or has failed.
   for (const result of ['skipped', 'failed']) for (const tests of [[ran('a'), ran('a', result)], [ran('a', result), ran('a')]]) assert.deepEqual(proven({ tests }), []);
-  assert.deepEqual(proven({ jobs: { test: 'success', security: 'failure', docs: 'skipped' } }), ['İş: test']);
+  assert.deepEqual(proven({ jobs: { test: 'success', security: 'failure', docs: 'skipped' } }), ['Job: test']);
   const criteria = [{ id: 'AC-12-1', marks: ['post-merge'] }, { id: 'AC-12-2', marks: ['post-merge'] }, { id: 'AC-12-3', marks: ['test'] }];
-  assert.deepEqual(proven({ criteria, tests: [ran('AC-12-1 mail'), ran('AC-12-2 mail', 'skipped'), ran('AC-12-3 x')] }), ['AC-12-1 mail', 'AC-12-3 x', 'AC-12-1 için geçen test yok']);
+  assert.deepEqual(proven({ criteria, tests: [ran('AC-12-1 mail'), ran('AC-12-2 mail', 'skipped'), ran('AC-12-3 x')] }), ['AC-12-1 mail', 'AC-12-3 x', 'No passed test for AC-12-1']);
 
   // The words about a broken report change, the report stays the same one.
-  const [broken] = failuresOf({ ...run, reported: [], problems: [{ file: 'a.xml', text: 'a.xml okunamadı: x' }] });
-  const [none] = failuresOf({ ...run, reported: [], problems: [{ file: null, text: 'Test raporu yok.' }] });
+  const [broken] = failuresOf({ ...run, reported: [], problems: [{ file: 'a.xml', text: 'a.xml could not be read: x' }] });
+  const [none] = failuresOf({ ...run, reported: [], problems: [{ file: null, text: 'There is no test report.' }] });
   const [unread] = failuresOf({ ...run, reported: [], problems: [], unreadable: [12] });
   const issues = [broken, none, unread].map((failure, number) => ({ number, body: report([failure], about).body }));
-  assert.deepEqual(compare([{ ...broken, name: 'a.xml okunamadı: y' }], issues, new Set()).known, [0]);
+  assert.deepEqual(compare([{ ...broken, name: 'a.xml could not be read: y' }], issues, new Set()).known, [0]);
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['b.xml'] })), { fresh: [], known: [], gone: [1], unproven: [0, 2] });
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['a.xml'], readable: [12] })).gone, [0, 1, 2]);
 });
 
 test('the record names what was expected', () => {
-  const criteria = [{ id: 'AC-12-1', requirements: ['REQ-12-1', 'REQ-12-2'], marks: ['test'], text: 'Adres reddedilir.' }];
+  const criteria = [{ id: 'AC-12-1', requirements: ['REQ-12-1', 'REQ-12-2'], marks: ['test'], text: 'The address is refused.' }];
   const { body } = report(failures, { ...about, criteria });
-  assert.match(body, /^- `email › a <b> --> 'c' \| d` \(AC-12-1, REQ-12-1, REQ-12-2: Adres reddedilir\.\)$/m);
+  assert.match(body, /^- `email › a <b> --> 'c' \| d` \(AC-12-1, REQ-12-1, REQ-12-2: The address is refused\.\)$/m);
   assert.match(body, /^- `x`$/m);
   assert.match(report(failures, about).body, /\| d` \(AC-12-1\)$/m);
 });
@@ -93,7 +93,7 @@ test('thousands of failures fit into one record', () => {
   const { title, body } = report(many, about);
   assert.ok(title.length <= 256, String(title.length));
   assert.ok(body.length < 65_000, String(body.length));
-  assert.match(body, /^- ve 2950 hata daha$/m);
+  assert.match(body, /^- and 2950 more$/m);
   const all = new Set(many.map(({ name }) => name));
   assert.deepEqual(compare(many, [{ number: 5, body }], all), { fresh: [], known: [5], gone: [], unproven: [] });
   // The record does not hold all of them, so nobody can say that all are gone.
@@ -132,7 +132,7 @@ const FAILING = { needs: { test: { result: 'failure' }, security: { result: 'suc
 test('the action opens one record for what failed and fails itself', async (t) => {
   const good = await run(t);
   assert.deepEqual([good.code, good.writes], [0, []], good.output);
-  assert.match(good.summary, /geçti/);
+  assert.match(good.summary, /passed/);
   const bad = await run(t, { ...FAILING, labels: [] });
   assert.equal(bad.code, 1);
   assert.deepEqual(bad.requests, ['POST /labels', 'POST /issues'], bad.output);
@@ -140,9 +140,9 @@ test('the action opens one record for what failed and fails itself', async (t) =
   assert.deepEqual(labels, ['defect']);
   assert.match(title, /AC-12-1 rejects/);
   assert.equal(linkOf(body), 12);
-  assert.match(body, /PR: #13[^]*AC-12-1, REQ-12-1: Geçersiz adres reddedilir/);
+  assert.match(body, /PR: #13[^]*AC-12-1, REQ-12-1: A wrong address is refused/);
   assert.match(bad.summary, /AC-12-1 rejects[^]*#20/);
-  assert.match(bad.output, /::error::1 hata, kaydı #20: AC-12-1 rejects/);
+  assert.match(bad.output, /::error::1 failures, record #20: AC-12-1 rejects/);
   assert.doesNotMatch(body + bad.summary + bad.output, /secret token/);
 
   // The next run finds the record and adds to it.
@@ -161,9 +161,9 @@ test('a record is closed when its failure is gone', async (t) => {
   const good = await run(t, { defects, tests });
   assert.equal(good.code, 0);
   assert.deepEqual(good.requests, ['POST /issues/20/comments', 'PATCH /issues/20']);
-  assert.match(good.writes[0][2].body, /abcdef1.*yok: .*runs\/9/);
+  assert.match(good.writes[0][2].body, /not in commit abcdef1.*runs\/9/);
   assert.deepEqual(good.writes[1][2], { state: 'closed', state_reason: 'completed' });
-  assert.match(good.summary, /kapatıldı: #20/);
+  assert.match(good.summary, /nothing of it is left: #20/);
   // Another job may fail meanwhile.
   assert.deepEqual((await run(t, { defects, tests, needs: { test: { result: 'success' }, security: { result: 'failure' } } })).requests, ['POST /issues', 'POST /issues/20/comments', 'PATCH /issues/20']);
   // Tests that did not end, or whose report is lost, prove nothing.
@@ -179,8 +179,8 @@ test('a record stays open when its test was skipped, renamed or taken out', asyn
   for (const tests of ['<testcase name="AC-12-1 rejects"><skipped/></testcase>', '<testcase name="AC-12-1 refuses"/>', '<testcase name="a"/>']) {
     const { requests, writes, summary } = await run(t, { defects, tests });
     assert.deepEqual(requests, ['POST /issues/20/comments'], tests);
-    assert.match(writes[0][2].body, /abcdef1.*görülmedi[^]*kaydı sen kapat/);
-    assert.match(summary, /açık kaldı: #20/);
+    assert.match(writes[0][2].body, /abcdef1[^]*neither did its correction[^]*Close it yourself/);
+    assert.match(summary, /Still open.*: #20/);
     assert.deepEqual((await run(t, { defects, tests, newest: OLD })).requests, []);
   }
 });
@@ -188,7 +188,7 @@ test('a record stays open when its test was skipped, renamed or taken out', asyn
 test('a criterion stays due while its correction is under way', async (t) => {
   const correcting = { works: [work(14, '[post-merge]', { record: { branch: 'fix/20', fixes: { number: 20, label: 'defect', since: 1, pull: 15 } } })] };
   const { body } = (await run(t, correcting)).writes[0][2];
-  assert.match(body, /AC-14-1 için geçen test yok/);
+  assert.match(body, /No passed test for AC-14-1/);
   const defects = [{ number: 20, body, user: BOT }];
   assert.deepEqual((await run(t, { ...correcting, defects })).requests, ['POST /issues/20/comments']);
   assert.deepEqual((await run(t, { ...correcting, defects, tests: '<testcase name="AC-14-1 mail"/>' })).requests, ['POST /issues/20/comments', 'PATCH /issues/20']);
@@ -213,13 +213,13 @@ test('what no test can show is closed by the pull request that puts it right', a
 test('the action refuses a job it knows nothing about', async (t) => {
   const { code, output } = await run(t, { reported: 'tests' });
   assert.notEqual(code, 0);
-  assert.match(output, /"reported" içindeki iş "needs" içinde yok: tests/);
+  assert.match(output, /A job in "reported" is not in "needs": tests/);
 });
 
 test('the action looks for the criteria of every item that was merged', async (t) => {
   const missing = await run(t, { works: [work(12, '[post-merge]')] });
   assert.equal(missing.code, 1);
-  assert.match(missing.writes.at(-1)[2].body, /AC-12-1 için geçen test yok/);
+  assert.match(missing.writes.at(-1)[2].body, /No passed test for AC-12-1/);
   assert.equal((await run(t, { works: [work(12, '[post-merge]')], tests: '<testcase name="AC-12-1 mail"/>' })).code, 0);
 
   // The run for the merge before this one may have been lost. What it lacks is not the fault of the newer merge.
@@ -236,7 +236,7 @@ test('the action says when the criteria cannot be known', async (t) => {
   const { code, writes } = await run(t, { works: [damaged] });
   assert.equal(code, 1);
   const { body } = writes.at(-1)[2];
-  assert.match(body, /^Work item: #12$[^]*#12 kaydı okunamadı/m);
+  assert.match(body, /^Work item: #12$[^]*record of #12 could not be read/m);
   // The merge of another item does not put it right.
   const defects = [{ number: 20, body, user: BOT }];
   assert.deepEqual((await run(t, { works: [damaged, work(14)], defects, pulls: [merged(15, SHA, 'feature/14')] })).requests, ['POST /issues/20/comments']);
@@ -248,7 +248,7 @@ test('the action works for a commit without a work item', async (t) => {
     assert.equal((await run(t, options)).code, 0);
     const { writes: [[, , { body }]] } = await run(t, { ...options, needs: { test: { result: 'success' }, security: { result: 'failure' } } });
     assert.equal(linkOf(body), null);
-    assert.match(body, /İş: security/);
+    assert.match(body, /Job: security/);
   }
 });
 
@@ -256,5 +256,5 @@ test('the action fails when the record cannot be written', async (t) => {
   assert.notEqual((await run(t, { ...FAILING, refuse: [{ on: 'POST /issues', status: 403 }] })).code, 0);
   const { code, output } = await run(t, { ...FAILING, keepsLabels: false });
   assert.notEqual(code, 0);
-  assert.match(output, /#20 açıldı, ama "defect" etiketi konamadı/);
+  assert.match(output, /#20 was opened, but not its label "defect"/);
 });

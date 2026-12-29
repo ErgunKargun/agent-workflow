@@ -4,61 +4,61 @@ risk: high
 docs: yes
 ---
 
-# E-posta adresini değiştirme: tasarım
+# Change the e-mail address: design
 
-## Etkilenen parçalar
+## Affected parts
 
-`src/members.js` ve `src/settings.js`. `src/store.js` değişmez.
+`src/members.js` and `src/settings.js`. `src/store.js` stays as it is.
 
-## Seçenekler ve kararlar
+## Options and decisions
 
-1. **`members.js` içinde iki yeni işlev (seçilen).** Var olan `normalize`, `isEmail`, `newCode` ve depo kullanılır. Dosya biraz büyür.
-2. **Ayrı bir modül.** Adres kuralları iki yerde durur veya dışarı açılır. Bu boyutta kazancı yok.
+1. **Two new functions in `members.js` (chosen).** They use the existing `normalize`, `isEmail`, `newCode` and the store. The file grows a little.
+2. **A module of its own.** The rules for addresses would stand in two places or be exported. At this size it gains nothing.
 
-Kararlar:
+Decisions:
 
-- Adresin tek üyede kalmasını `store.add` sağlar, çünkü kontrol ile yazmayı tek adımda yapar.
-- Eski giriş kodunu silmek yerine `signIn`, üyenin adresinin hâlâ girilen adres olduğuna bakar. Böylece değişiklik sırasında istenen bir kod da geçersiz kalır.
+- `store.add` keeps an address with one member, because it checks and writes in one step.
+- Instead of deleting the old sign-in code, `signIn` checks that the member's address is still the one that was entered. So a code that was requested during the change is invalid too.
 
-## Arayüz ve veri değişikliği
+## Interface and data changes
 
-- `requestEmailChange(id, email)`: değişikliği başlatır, değer döndürmez. Hataları `INVALID_EMAIL`, `EMAIL_TAKEN`.
-- `confirmEmailChange(id, code)`: adresi değiştirir ve güncel üyeyi döndürür. Hataları `INVALID_CODE`, `EMAIL_TAKEN`.
-- `settings.emailChangeMinutes`: kodun süresi, varsayılanı 30.
-- Depoda yeni tür: `email-change`, anahtarı üyenin kimliği, değeri `{ address, code, until }`.
+- `requestEmailChange(id, email)`: starts the change, returns nothing. Errors: `INVALID_EMAIL`, `EMAIL_TAKEN`.
+- `confirmEmailChange(id, code)`: changes the address and returns the updated member. Errors: `INVALID_CODE`, `EMAIL_TAKEN`.
+- `settings.emailChangeMinutes`: how long the code is valid, 30 by default.
+- New kind in the store: `email-change`, its key is the id of the member, its value `{ address, code, until }`.
 
-## Geçiş ve geri alma
+## Migration and rollback
 
-Veri taşınmaz. Geri almak için sürüm geri alınır; depoda kalan `email-change` kayıtları etkisizdir.
+No data is migrated. To roll back, go back to the version before; `email-change` records that stay in the store have no effect.
 
-## Görevler
+## Tasks
 
-### 1. Değişikliği başlatma
+### 1. Start the change
 
-- Gereksinim: REQ-12-1. Süre ayarı için REQ-12-2.
-- Dosyalar: `src/members.js`, `src/settings.js`, `test/`
-- Bağlı olduğu görev: yok
-- Testler: bozuk adres, kayıtlı adres, farklı yazılmış adres, giden kod
+- Requirement: REQ-12-1. For the setting of the time REQ-12-2.
+- Files: `src/members.js`, `src/settings.js`, `test/`
+- Depends on: none
+- Tests: malformed address, registered address, address written differently, code that was sent
 - Risk: normal
-- Biter: kod yeni adrese gider, üyenin kaydı değişmez, `npm test` geçer.
+- Finished when: the code goes to the new address, the record of the member stays as it is, `npm test` passes.
 
-### 2. Kodla onaylama
+### 2. Confirm with the code
 
-- Gereksinim: REQ-12-2, REQ-12-3, REQ-12-4
-- Dosyalar: `src/members.js`, `test/`
-- Bağlı olduğu görev: 1
-- Testler: doğru, yanlış, boş, süresi dolmuş ve kullanılmış kod; aynı anda iki onay; eski ve yeni adresle giriş; eski adrese giden haber
-- Risk: yüksek, girişi etkiler
-- Biter: adres değişir, eski adresle giriş yapılamaz, `npm test` geçer.
+- Requirement: REQ-12-2, REQ-12-3, REQ-12-4
+- Files: `src/members.js`, `test/`
+- Depends on: 1
+- Tests: right, wrong, empty, expired and used code; two confirmations at the same time; sign-in with the old and the new address; the message to the old address
+- Risk: high, it affects the sign-in
+- Finished when: the address changes, the old address cannot sign in, `npm test` passes.
 
-## Bağımlılık etkisi
+## Dependencies
 
-yok
+none
 
-## Doküman etkisi
+## Documentation
 
-`docs/uyeler.md` iki yeni işlevi ve hatalarını, `docs/ayarlar.md` yeni ayarı anlatır. Sayfaları documentation rolü yazar.
+`docs/members.md` describes the two new functions and their errors, `docs/settings.md` the new setting. The documentation role writes the pages.
 
-## Risk düzeyi
+## Risk level
 
-Yüksek: girişi ve kişisel veriyi etkiler.
+High: it affects the sign-in and personal data.

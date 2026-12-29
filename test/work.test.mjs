@@ -25,23 +25,23 @@ test('only an issue of the owner is a record', async (t) => {
   assert.deepEqual((await listWork(p)).map(({ number, record: r }) => [number, r !== null]), [[1, true], [4, false]]);
   assert.equal((await readWork(p, 1)).title, 'Item 1');
   assert.equal((await readWork(p, 4)).record, null);
-  for (const number of [2, 3, 5]) await failsWith(readWork(p, number), /iş kaydı değil/);
-  await failsWith(readWork(p, 99), /#99 bulunamadı/);
-  await failsWith(changeWork(p, 4, (r) => r), /okunamıyor/);
+  for (const number of [2, 3, 5]) await failsWith(readWork(p, number), /is not a work item/);
+  await failsWith(readWork(p, 99), /#99 was not found/);
+  await failsWith(changeWork(p, 4, (r) => r), /cannot be read/);
   assert.deepEqual(github.read().writes, []);
 });
 
 test('a second try finds the item it made', async (t) => {
   const { github, project: p } = project(t);
-  const wanted = { type: 'fix', title: 'E-posta değişsin', request: 'Kullanıcı istiyor.' };
+  const wanted = { type: 'fix', title: 'The e-mail can change', request: 'The user wants it.' };
   const first = await createWork(p, wanted);
-  assert.deepEqual([first.number, first.found, first.record.state.type, first.record.request], [1, false, 'fix', 'Kullanıcı istiyor.']);
-  const second = await createWork(p, { ...wanted, title: '  e-posta  DEĞİŞSİN ' });
+  assert.deepEqual([first.number, first.found, first.record.state.type, first.record.request], [1, false, 'fix', 'The user wants it.']);
+  const second = await createWork(p, { ...wanted, title: '  the E-MAIL  can CHANGE ' });
   assert.deepEqual([second.number, second.found], [1, true]);
   assert.equal(github.read().issues.length, 1);
   // An issue of another account would never count, so it is not opened at all.
   github.change({ login: 'someone' });
-  await failsWith(createWork(p, { ...wanted, title: 'other' }), /açılmadı: gh someone hesabıyla.*sahibi o /);
+  await failsWith(createWork(p, { ...wanted, title: 'other' }), /not opened: gh works with the account someone.*owner of the repository, o,/);
   assert.equal(github.read().issues.length, 1);
 });
 
@@ -74,7 +74,7 @@ test('a copy waits for the claim of another one, but not for one that was left b
   const claim = (seconds) => ({ id: 5, issue: '1', content: 'eyes', user: { login: 'o' }, created_at: new Date(Date.now() - seconds * 1000).toISOString() });
   // Its last try begins late and still gets the time it needs.
   github.change({ issues: [item(1)], reactions: [claim(5)], slow: 3_000 });
-  await failsWith(changes({ ...p, within: 5_000 }, 1, { blocked: 'Dur.' }), /#1 .*başka bir kopya.*yeniden dene/);
+  await failsWith(changes({ ...p, within: 5_000 }, 1, { blocked: 'Dur.' }), /another copy.*#1 .*Try again/i);
   assert.deepEqual([github.read().writes, github.read().reactions.length], [[], 1]);
   // Reading, and a role that has nothing new to tell, need no claim.
   github.change({ slow: 0 });
@@ -89,17 +89,17 @@ test('a change that fails gives its claim back, one without an answer keeps it',
   const { github, project: p } = project(t);
   github.change({ issues: [item(1)], refuse: [{ on: 'PATCH', status: 502, times: 1 }] });
   await failsWith(changes(p, 1, { blocked: 'Dur.' }), /HTTP 502/);
-  await failsWith(changeWork(p, 1, () => { throw new Error('geçersiz'); }), /geçersiz/);
+  await failsWith(changeWork(p, 1, () => { throw new Error('invalid'); }), /invalid/);
   assert.deepEqual(github.read().reactions, []);
   // The write may still arrive.
-  await failsWith(changeWork(p, 1, () => { throw Object.assign(new Error('cevap gelmedi'), { timedOut: true }); }), /cevap gelmedi/);
+  await failsWith(changeWork(p, 1, () => { throw Object.assign(new Error('no answer'), { timedOut: true }); }), /no answer/);
   assert.equal(github.read().reactions.length, 1);
 });
 
 test('only the account of the owner changes a record', async (t) => {
   const { github, project: p } = project(t);
   github.change({ issues: [item(1)], login: 'someone' });
-  await failsWith(changes(p, 1, { blocked: 'Dur.' }), /gh someone hesabıyla.*sahibi o /);
+  await failsWith(changes(p, 1, { blocked: 'Dur.' }), /gh works with the account someone.*owner of the repository, o,/);
   assert.deepEqual([github.read().writes, github.read().reactions], [[], []]);
 });
 
@@ -182,7 +182,7 @@ test('the facts say what the gate asks of the work item', async (t) => {
   const texts = documents(1, { docs: 'yes' });
   const debt = { number: 5, state: 'open', user: { login: 'o' }, title: 'x', labels: [{ name: 'docs-debt' }], body: 'Work item: #1\r\n' };
   const works = [item(1, { ...texts, approved: ['requirements', 'design'], record: { branch: 'feature/x' } }), item(2)];
-  const pull = { number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master', body: 'Work item: #1\n\nÖzet' };
+  const pull = { number: 8, state: 'open', draft: false, title: 't', head: 'feature/x', base: 'master', body: 'Work item: #1\n\nSummary' };
   origin.git('switch', '-q', '-c', 'feature/x');
   origin.put('.agentic/work/1/design.md', texts.design);
   origin.commit('design');

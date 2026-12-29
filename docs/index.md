@@ -1,46 +1,50 @@
 ---
-title: Başlangıç
-description: İstekten sürüme kadar, kararları sende bırakan ajan sistemi.
+title: Start
+description: An agent system from the request to the release that leaves the decisions to you.
 ---
 
-agent-workflow, bir projede konuştuğun Claude Code oturumunu **orchestrator** yapar. Orchestrator isteğini netleştirir, gereksinimi ve tasarımı sana onaylatır, sonra işi rollere dağıtır. Kod pull request (PR) olarak gelir, Codex inceler, koşullar tamamsa GitHub Actions birleştirir.
+agent-workflow turns the Claude Code session you talk to in a project into the **orchestrator**. The orchestrator clears up your request, gets the requirements and the design approved by you and then hands the work to the roles. The code comes as a pull request (PR), Codex reviews it, and GitHub Actions merges it when every condition is met.
 
-Ayrı sunucu, panel veya ücretli API gerekmez. Claude ve ChatGPT aboneliklerin kullanılır, işin durumu GitHub'da durur.
+It needs no server, no dashboard and no paid API. It uses your Claude and ChatGPT subscriptions, and the state of the work is kept on GitHub.
 
-## İki boyda kurulur
+## Two sizes
 
-- **Yalnızca birleştirme kapısı.** Claude yazar, Codex inceler, kapı birleştirir. Projeye bir iş akışı ve inceleme kuralları eklenir.
-- **Rollerle.** Buna onay kartları, on rol, kabul testleri, güvenlik taraması, doküman, sürüm ve portföy eklenir.
+- **Only the merge gate.** Claude writes, Codex reviews, the gate merges. The project gets one workflow and rules for reviews.
+- **With the roles.** This adds approval cards, ten roles, acceptance tests, a security scan, documentation, releases and a portfolio.
 
-Sistem yalnızca kurduğun projede çalışır. Eklenti açık olsa da diğer projelerinde bir şey değişmez.
+The system works only in projects in which you installed it. In your other projects nothing changes, even while the plugin is on.
 
-## Bir iş nasıl ilerler
+## How a work item goes
 
-1. İsteğini yazarsın. Orchestrator depoyu okur, eksikleri tek seferde sorar ve işi GitHub Issue olarak açar.
-2. Gereksinimler yazılır ve **onay kartı** gelir. Onaylarsan tasarım yazılır, onun da kartı gelir.
-3. Güncel varsayılan daldan iş dalı açılır. Coder ve tester çalışır, taslak PR açılır, gereken roller bitince incelemeye gider.
-4. Codex inceler, denetimler çalışır, koşullar tamamsa kapı birleştirir.
-5. Geniş testler varsayılan dalda çalışır. Bir hata çıkarsa kaydı açılır ve düzelene kadar sürüm çıkmaz.
-6. Sürüm kartla çıkar ve portföy sitende gösterilir. Orchestrator ne yapıldığını özetler ve Issue'yu kapatır.
+1. You write what you want, in your language. The orchestrator reads the repository, asks once for everything that is missing and opens the item as a GitHub issue.
+2. The requirements are written and an **approval card** comes. When you approve them, the design is written, and its card comes too.
+3. The branch of the item starts from the latest default branch. The coder and the tester work, a draft PR is opened, and it goes to review when the needed roles are done.
+4. Codex reviews, the checks run, and the gate merges when every condition is met.
+5. The broad tests run on the default branch. A failure gets a record, and nothing is released until it is corrected.
+6. The release starts from a card, and it is shown on your portfolio site. The orchestrator sums up what was done and closes the issue.
 
-## Neye sen karar verirsin
+## What you decide
 
-| Karar | Nasıl |
+| Decision | How |
 |---|---|
-| Gereksinimler ve tasarım | Onay kartındaki "Onayla". Sohbete yazmak onay sayılmaz. Metin sonradan değişirse onay düşer |
-| Kuralları belirleyen dosyalar | O PR'ı kapı değil, sen birleştirirsin |
-| Sürüm | Kart. Numarayı sen seçersin |
-| Production yayını | GitHub'daki çalışma sayfasında, ayrıca |
-| Portföy sitesi | Oradaki PR'ı sen birleştirirsin |
-| Refactor | Rol, sen açana kadar kapalıdır. PR'ını sen birleştirirsin |
-| Rollerin modeli ve eforu | Ayar. Sistem senin yerine başka model seçmez |
+| Requirements and design | The answer "Onayla" (approve) on the card. A message in the chat is no approval. If the text changes later, the approval ends |
+| Files that set the rules | You merge that PR, not the gate |
+| Release | A card. You choose the number |
+| Production | Separately, on the page of the run on GitHub |
+| Portfolio site | You merge the PR there |
+| Refactoring | The role is off until you switch it on. You merge its PR |
+| Model and effort of the roles | A setting. The system never chooses another model for you |
 
-## Buradan sonra
+## Languages
 
-- [Kurulum](kurulum.md): bilgisayarda, bulutta ve GitHub'da yapılacaklar
-- [Kullanım](kullanim.md): ne söyleyebilirsin, hangi komut ne yapar
-- [Sorun giderme](sorun-giderme.md): bir şey durduğunda ne yapılır
-- [Ayarlar](ayarlar.md), [beceriler](beceriler.md) ve [mimari](mimari.md)
-- [Rolleri ölçmek](olcme.md): iki model veya eforu aynı işte karşılaştırmak
-- [Doğrulama raporu](dogrulama.md): ne denendi, ne eksik
-- [Sınırlar](sinirlar.md): neyin yapılamadığı ve ileride neyin değişebileceği
+You can write to the orchestrator in any language; it answers in Turkish. Documents, issues, pull requests and the output of the commands are in English. The approval cards and the permission questions are in Turkish; their texts are in [spoken.mjs](https://github.com/ErgunKargun/agent-workflow/blob/master/scripts/spoken.mjs).
+
+## Where to go from here
+
+- [Installation](installation.md): what to do on the computer, in the cloud and on GitHub
+- [Usage](usage.md): what you can say and what each command does
+- [Troubleshooting](troubleshooting.md): what to do when something stops
+- [Settings](settings.md), [skills](skills.md) and [architecture](architecture.md)
+- [Measuring the roles](measuring.md): compare two models or efforts on the same work
+- [Validation report](validation.md): what was tried and what is missing
+- [Limits](limits.md): what it cannot do and what may change later
