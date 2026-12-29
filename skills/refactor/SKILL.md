@@ -20,6 +20,7 @@ The refactor role makes code simpler and changes nothing it does. It is off unti
 - "Aktif et" alone sets no schedule. Say that the role now works when it is asked to, and that it could also run weekly or monthly.
 - The change counts in this session only. A scheduled run reads the settings on the default branch. So after a change that touches a schedule run `aw config publish` as well and tell the user that it counts once they have merged that pull request.
 - For a schedule, make the scheduled task below.
+- By default the role runs with Codex, and in a scheduled run nobody is there to log in to it. So before you set up a schedule ask the user whether the role may run with Claude instead, and with which model. For example: `aw config set agents.refactor.provider anthropic agents.refactor.model claude-opus-5-6`. Never change it without their answer.
 - When the user stops it or wants it only on request, pause that task at once and do not wait for the merge. It keeps its history. Delete it only when they say so.
 
 ## The scheduled task

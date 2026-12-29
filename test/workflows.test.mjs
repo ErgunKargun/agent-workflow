@@ -33,6 +33,16 @@ test('the gate of this repository is a fixed commit and waits for its CI', () =>
   assert.doesNotMatch(gate, /^ {2}(pull_request\w*|push):/m);
 });
 
+test('the CI of this repository leaves no test file out', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const [, parts] = /^ {8}part: \[(.+)\]$/m.exec(ci);
+  const [, total] = /--test-shard=\$\{\{ matrix\.part \}\}\/(\d+) .*"test\/\*\.test\.mjs"$/m.exec(ci);
+  assert.deepEqual(parts.split(', ').map(Number), Array.from({ length: Number(total) }, (_, i) => i + 1));
+  // The other systems stay ready and run only when a person asks for them.
+  assert.match(ci, /^ {6}other-systems:\n {8}description: .+\n {8}type: boolean\n {8}default: false$/m);
+  assert.match(ci, /^ {8}os: \$\{\{ fromJSON\(inputs\.other-systems && '\["ubuntu-latest", "windows-latest", "macos-latest"\]' \|\| '\["ubuntu-latest"\]'\) \}\}$/m);
+});
+
 test('the gate hears that a label was taken off', () => {
   // Without "hold" it has to go on at once. GitHub starts the hourly run hours late, or never.
   // GitHub blocks pull_request_target in public repositories, so a workflow without any rights passes it on.

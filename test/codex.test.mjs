@@ -44,7 +44,7 @@ test('does not start without the subscription, the model or the effort', async (
     [{ login: 'Logged in using an API key - sk-1' }, {}, /ücretli/],
     [{ models: 'no json' }, {}, /model listesi okunamadı/],
     [{}, { model: 'gpt-9' }, /gpt-9 modeli yok\. Olanlar: gpt-6\.3-astra$/],
-    [{}, { effort: 'xhigh' }, /xhigh eforu yok\. Olanlar: low, high, max/],
+    [{}, { effort: 'none' }, /none eforu yok\. Olanlar: low, medium, high, xhigh, max/],
   ]) {
     const home = fake(t, (f) => ({ ...plan, record: join(f, 'record.json') }));
     assert.match((await ask(change)).problem, expected);

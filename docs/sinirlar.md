@@ -8,7 +8,7 @@ description: Neyin henüz kanıtlanmadığı, neyin yapılamadığı ve ileride 
 Kurallar testlerle, rollerin ve kartların akışı gerçek Claude Code oturumlarıyla denendi; ayrıntısı [doğrulama raporunda](dogrulama.md). Şunlar gerçek hesap veya proje istediği için henüz kanıtlanmadı:
 
 - Bir işin gerçek bir projede istekten sürüme kadar yürümesi. Testler GitHub'ın yerine geçen bir programla çalışır.
-- Codex rollerinin (reviewer, documentation) gerçek bir ChatGPT hesabıyla çalışması.
+- Codex rollerinin (reviewer, documentation, refactor) gerçek bir ChatGPT hesabıyla çalışması.
 - Onay kartının masaüstü uygulamasında ve bulut arayüzünde gösterilmesi.
 - Production yayını.
 - Portföy PR'ının gerçek sitede açılması.

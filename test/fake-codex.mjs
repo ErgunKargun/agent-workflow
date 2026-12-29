@@ -11,7 +11,7 @@ if (args[0] === 'login') {
 }
 if (args[0] === 'debug') {
   console.log(plan.models ?? JSON.stringify({ models: [
-    { slug: 'gpt-6.3-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'max' }] },
+    { slug: 'gpt-6.3-astra', visibility: 'list', supported_reasoning_levels: ['low', 'medium', 'high', 'xhigh', 'max'].map((effort) => ({ effort })) },
     { slug: 'hidden-model', visibility: 'hide', supported_reasoning_levels: [] },
   ] }));
   process.exit(0);

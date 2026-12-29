@@ -182,7 +182,7 @@ test('an agent cannot publish the site or use the account', (t) => {
 
 test('the documentation role leaves the commit to the check', (t) => {
   const { uses } = hooked(t, { version: 1, agents: { documentation: { provider: 'anthropic', model: 'claude-opus-5-6' } } });
-  const shell = (command) => uses('documentation', 'Bash', { command }, { effort: { level: 'high' } });
+  const shell = (command) => uses('documentation', 'Bash', { command });
   for (const command of ['git add docs && git commit -m docs', 'git push -u origin feature/x']) assert.match(shell(command)?.permissionDecisionReason ?? command, /iş akışı denetler ve commit eder/);
   assert.equal(shell('git status && git diff'), undefined);
 });

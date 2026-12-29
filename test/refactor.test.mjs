@@ -6,16 +6,17 @@ import { defaults } from '../scripts/config.mjs';
 import { afterWaiting } from '../scripts/extras.mjs';
 import { linkOf } from '../scripts/record.mjs';
 import { begin, saveRun } from '../scripts/runs.mjs';
-import { contextOf, DESCRIPTION, land, MAIN, onItem } from './support.mjs';
+import { acting, contextOf, DESCRIPTION, land, MAIN, onItem } from './support.mjs';
 
-const settings = (refactor) => ({ version: 1, agents: { refactor } });
+/** Most of what is tested here is the same for both programs. The hooks see only what Claude runs. */
+const settings = (refactor) => ({ version: 1, agents: { refactor: { provider: 'anthropic', model: 'claude-opus-5-6', ...refactor } } });
 const ON = settings({ enabled: true });
 const WEEKLY = settings({ enabled: true, mode: 'scheduled', schedule: 'weekly' });
-const ROLE = { agent_type: 'refactor', model: 'claude-opus-5-6', effort: { level: 'high' } };
+const ROLE = acting('refactor');
 
 /** A project whose refactor role is on. The session starts on item 12. */
-function project(t, rules = ON) {
-  const it = onItem(t, { settings: rules });
+function project(t, rules = ON, plans) {
+  const it = onItem(t, { settings: rules, plans });
   it.hook('SessionStart', { source: 'startup' });
   const start = (type, session) => it.hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: type, prompt: 'x' } }, { session })?.hookSpecificOutput;
   /** The role starts on the branch that is checked out, commits these files there and ends. */
@@ -130,6 +131,23 @@ test('the role works only on that branch', (t) => {
   ok('resume 12');
   assert.deepEqual([session().refactor, session().work], [undefined, 12]);
   assert.match(start('refactor').permissionDecisionReason, /yalnızca kendi dalında/);
+});
+
+test('by default Codex does it, and the workflow commits what it wrote', (t) => {
+  const events = [{ type: 'item.completed', item: { id: '1', type: 'agent_message', text: 'Simpler.\n\nCommit: refactor: one way to read a' } }, { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 3 } }];
+  const { ok, fails, start, work, session, runs, pulls } = project(t, { version: 1, agents: { refactor: { enabled: true } } }, { codex: { write: 'src/a.js', events, record: '../record.json' } });
+  const input = { input: 'Look at src/a.js.' };
+  fails('run refactor', /yalnızca kendi dalında çalışır\. Önce: aw refactor start/, input);
+  ok('refactor start');
+  assert.match(start('refactor').permissionDecisionReason, /aw run refactor/);
+  assert.match(ok('run refactor', input), /Commit edildi: src\/a\.js/);
+  const { args } = JSON.parse(readFileSync(join(work.root, '../record.json'), 'utf8'));
+  const { model, effort } = defaults.agents.refactor;
+  assert.deepEqual(['--model', '--effort', '--sandbox'].map((name) => args[args.indexOf(name) + 1]), [model, effort, 'workspace-write']);
+  assert.equal(work.git('log', '-1', '--format=%s'), 'refactor: one way to read a');
+  assert.deepEqual([runs()[0].refactor, runs()[0].work, runs()[0].problem], [session().refactor, null, null]);
+  ok('refactor pr Daha sade a', { input: DESCRIPTION });
+  assert.deepEqual([pulls().length, pulls()[0].draft], [1, false]);
 });
 
 test('its pull request names no work item, so the merge is up to the user', (t) => {

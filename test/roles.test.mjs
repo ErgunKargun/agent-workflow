@@ -99,7 +99,7 @@ test('the runs of the roles show in the work item', (t) => {
   work.put('../transcript.jsonl', `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
   hook('SubagentStop', role('coder', { agent_transcript_path: join(work.root, '../transcript.jsonl') }));
   const [run] = recorded().state.runs;
-  assert.deepEqual([run.model, run.effort, run.minutes, run.failed, run.tokens, run.env], ['claude-opus-5-6', 'high', 1, false, { in: 24, cached: 200, out: 12 }, 'local']);
+  assert.deepEqual([run.model, run.effort, run.minutes, run.failed, run.tokens, run.env], ['claude-opus-5-6', defaults.agents.coder.effort, 1, false, { in: 24, cached: 200, out: 12 }, 'local']);
   // Its record can also be closed by hand, when its session died.
   hook('SubagentStart', role('tester'));
   assert.equal(recorded().state.runs.at(-1).minutes, null);

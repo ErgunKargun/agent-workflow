@@ -34,7 +34,7 @@ Durum tarihi: 28 Aralık 2026. Sistem `line` ve `line-server` projelerine kuruld
 
 ## Diğer denetimler
 
-- **Testler:** GitHub'da Linux, Windows ve macOS'ta hepsi geçiyor. macOS testi bazen GitHub'da boş makine bulunamadığı için başlamaz; o zaman yeniden başlatılır.
+- **Testler:** GitHub'da her PR'da Linux'ta çalışır. Windows ve macOS testleri 29 Aralık'ta kapatıldı, çünkü CI'ı uzatıyorlardı ve GitHub'da çoğu zaman boş macOS makinesi yoktu; ikisinde de en son 28 Aralık'ta hepsi geçti. Açmak için: Actions > CI > Run workflow, "Also test on Windows and macOS".
 - **`hold` etiketi:** bu deponun gerçek bir PR'ından kaldırıldı; kapı yarım dakika içinde kendiliğinden baktı.
 - **Testlerin testi:** kuralları taşıyan dosyalarda her koşul tek tek bozuldu; hiçbir testin fark etmediği yerlere test eklendi.
 - **Roller:** yedi rol aynı küçük işte ölçüldü. Orchestrator, analyst, designer ve coder varsayılan ayarlarıyla bütün ölçütlerden geçti. Tester'ın ölçüsü sonradan düzeltildi, yeniden ölçülmesi gerekiyor. Reviewer ve documentation Codex yerine küçük bir Claude modeliyle denendi. Sonuçlar [Rolleri ölçmek](olcme.md) sayfasında.

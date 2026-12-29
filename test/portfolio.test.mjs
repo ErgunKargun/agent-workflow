@@ -4,9 +4,9 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { readPortfolio } from '../scripts/portfolio.mjs';
 import { commitCopy, mentions } from '../scripts/site.mjs';
-import { folder, HOOK, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
+import { acting, folder, HOOK, land, MAIN, onItem, release, tested, withSite, workcopy } from './support.mjs';
 
-const CODER = { agent_id: 'c1', agent_type: 'coder', model: 'claude-opus-5-6', effort: { level: 'high' } };
+const CODER = { agent_id: 'c1', ...acting('coder') };
 const SITE = 'o/o.github.io';
 
 /** Item 12 merged, tested and released as v1.0.0, beside the site of the owner. */

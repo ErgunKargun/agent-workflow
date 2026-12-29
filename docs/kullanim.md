@@ -112,7 +112,7 @@ Sürüm bunu beklemez. Güncelleme yarıda kalırsa sürüm geçerli kalır ve p
 Refactor, kodun ne yaptığını değiştirmeden onu sadeleştirmektir. Bu rol kapalı gelir ve sen açmadan hiçbir şey başlatmaz. Açıkken iki yoldan çalışır:
 
 - **Sen isteyince.** "Refactor agent'ı aktif et" rolü açar. İstediğinde tek bir konuyu ele alır.
-- **Haftalık veya aylık.** claude.ai'de bir zamanlanmış görev kurulur. Görev bulutta çalışır, bilgisayarının açık olması gerekmez ve aboneliğinin kotasını kullanır. [Görevin sayfasında](https://claude.ai/code/routines) modeli ve eforu bir kez sen seçersin, eksikse depoyu da eklersin. Model veya efor ayardakinden farklıysa rol başlamaz. Ayar da varsayılan dalda olmalı, bu yüzden "bu ayar kalıcı olsun" PR'ını birleştirmen gerekir.
+- **Haftalık veya aylık.** claude.ai'de bir zamanlanmış görev kurulur. Görev bulutta çalışır, bilgisayarının açık olması gerekmez ve aboneliğinin kotasını kullanır. [Görevin sayfasında](https://claude.ai/code/routines) modeli ve eforu bir kez sen seçersin, eksikse depoyu da eklersin. Model veya efor ayardakinden farklıysa rol başlamaz. Ayar da varsayılan dalda olmalı, bu yüzden "bu ayar kalıcı olsun" PR'ını birleştirmen gerekir. Rol varsayılan olarak Codex ile çalışır, ama zamanlanmış bulut oturumunda Codex'e giriş yapacak kimse yoktur. Zamanlama kurarken orchestrator bu yüzden rolün Claude ile çalışmasını isteyip istemediğini sorar.
 
 Her refactor kendi dalında ve kendi PR'ında durur, bir özellik işiyle karışmaz. Testler, Codex incelemesi ve denetimler aynen uygulanır. Arkasında onayladığın bir iş olmadığı için PR'ı kapı değil, sen birleştirirsin. O PR açıkken yenisi başlamaz. PR'ı açılmadan yarıda kalan refactor da sonraki seferde aynı dalda sürer.
 

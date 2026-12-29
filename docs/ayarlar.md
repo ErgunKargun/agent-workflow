@@ -8,7 +8,7 @@ Projenin ayarı `.agentic/config.json` dosyasındadır. Yalnızca varsayılandan
 ```json
 {
   "version": 1,
-  "agents": { "coder": { "effort": "xhigh" } },
+  "agents": { "coder": { "effort": "max" } },
   "release": { "enabled": false },
   "cloud": { "agents": { "documentation": { "provider": "anthropic", "model": "claude-opus-5-6" } } }
 }
@@ -40,13 +40,13 @@ Varsayılanlar:
 | orchestrator | Claude | claude-opus-5-6 | max | açık |
 | analyst | Claude | claude-opus-5-6 | max | açık |
 | designer | Claude | claude-opus-5-6 | max | açık |
-| coder | Claude | claude-opus-5-6 | high | açık |
+| coder | Claude | claude-opus-5-6 | xhigh | açık |
 | reviewer | Codex | gpt-6.3-astra | max | açık |
 | tester | Claude | claude-opus-5-6 | max | açık |
 | security | Claude | claude-opus-5-6 | max | açık |
-| documentation | Codex | gpt-6.3-astra | high | açık |
-| devops | Claude | claude-opus-5-6 | high | açık |
-| refactor | Claude | claude-opus-5-6 | high | kapalı |
+| documentation | Codex | gpt-6.3-astra | xhigh | açık |
+| devops | Claude | claude-opus-5-6 | xhigh | açık |
+| refactor | Codex | gpt-6.3-astra | xhigh | kapalı |
 
 Rollerin yazabildiği yerler, süreleri ve araçları depodaki [defaults.json](https://github.com/ErgunKargun/agent-workflow/blob/master/defaults.json) dosyasındadır. Bir rolün ayarı `agents.<rol>` altına yazılır:
 
@@ -67,14 +67,14 @@ Rollerin yazabildiği yerler, süreleri ve araçları depodaki [defaults.json](h
 
 Orchestrator'ın yalnızca `provider`, `model`, `effort`, `enabled` ve `write` alanları vardır; `provider` hep `anthropic`'tir. Modelini ve eforunu sen değiştirirsin: `/model` ve `/effort`. Ayar, beklenen değeri söyler; farklıysa rol başlamaz.
 
-Codex'i kurmak istemiyorsan reviewer ve documentation rollerini Claude'a geçir. İnceleme o zaman kodu yazan modelle aynı aileden gelir:
+Codex'i kurmak istemiyorsan reviewer ve documentation rollerini, açacaksan refactor'ü de Claude'a geçir. İnceleme o zaman kodu yazan modelle aynı aileden gelir:
 
 ```json
 {
   "version": 1,
   "agents": {
     "reviewer": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max" },
-    "documentation": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "high" }
+    "documentation": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "xhigh" }
   }
 }
 ```

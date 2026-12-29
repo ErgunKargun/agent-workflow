@@ -31,7 +31,7 @@ Beceri, bir role belli bir işi nasıl yapacağını anlatan metindir. Sistem ü
 
 ## Kim ne zaman kullanır
 
-Her beceri belli rollere ve bir koşula bağlıdır, örneğin "kullanıcının göreceği bir arayüz yapılırken". Rol, koşul yoksa beceriyi yüklemez. Kapalı olan veya başka bir role ait beceriyi yüklemek isterse kanca durdurur. Codex rolleri (reviewer, documentation) beceri kullanmaz.
+Her beceri belli rollere ve bir koşula bağlıdır, örneğin "kullanıcının göreceği bir arayüz yapılırken". Rol, koşul yoksa beceriyi yüklemez. Kapalı olan veya başka bir role ait beceriyi yüklemek isterse kanca durdurur. Codex ile çalışan roller (reviewer, documentation, refactor) beceri kullanmaz.
 
 Beceri yalnızca öğüttür. Çelişki olursa sıra şudur:
 

@@ -12,13 +12,13 @@ test('the defaults hold the ten roles with the models and efforts the owner aske
     ['orchestrator', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['analyst', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['designer', 'anthropic', 'claude-opus-5-6', 'max', true],
-    ['coder', 'anthropic', 'claude-opus-5-6', 'high', true],
+    ['coder', 'anthropic', 'claude-opus-5-6', 'xhigh', true],
     ['reviewer', 'openai', 'gpt-6.3-astra', 'max', true],
     ['tester', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['security', 'anthropic', 'claude-opus-5-6', 'max', true],
-    ['documentation', 'openai', 'gpt-6.3-astra', 'high', true],
-    ['devops', 'anthropic', 'claude-opus-5-6', 'high', true],
-    ['refactor', 'anthropic', 'claude-opus-5-6', 'high', false],
+    ['documentation', 'openai', 'gpt-6.3-astra', 'xhigh', true],
+    ['devops', 'anthropic', 'claude-opus-5-6', 'xhigh', true],
+    ['refactor', 'openai', 'gpt-6.3-astra', 'xhigh', false],
   ]);
 });
 

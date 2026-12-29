@@ -79,8 +79,8 @@ test('a file that was tampered with is written again and named', (t) => {
 
 test('the overview shows who runs each role and in which state', () => {
   const text = overview(configured('agents.analyst.mode', 'manual'));
-  assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| high \| açık \|/);
-  assert.match(text, /\| documentation \| Codex \| gpt-6\.3-astra \| high \| açık \|/);
+  assert.match(text, /\| coder \| Claude \| claude-opus-5-6 \| xhigh \| açık \|/);
+  assert.match(text, /\| documentation \| Codex \| gpt-6\.3-astra \| xhigh \| açık \|/);
   assert.match(text, /\| analyst .* yalnızca istenince \|/);
   assert.match(text, /\| refactor .* kapalı \|/);
 });

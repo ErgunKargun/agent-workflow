@@ -99,9 +99,9 @@ test('prints the rules for the default branch with the checks of the project', (
 });
 
 test('shows the roles and the settings with their mistakes', (t) => {
-  const { aw } = project(t, { version: 1, agents: { coder: { effort: 'xhigh' } } });
-  assert.match(aw('agents').text, /\| coder \| Claude \| claude-opus-5-6 \| xhigh \| açık \|[^]*\| refactor .* kapalı \|/);
-  assert.match(aw('config').text, /Kaynak: origin\/master \([0-9a-f]{7}\)[^]*"effort": "xhigh"/);
+  const { aw } = project(t, { version: 1, agents: { coder: { effort: 'low' } } });
+  assert.match(aw('agents').text, /\| coder \| Claude \| claude-opus-5-6 \| low \| açık \|[^]*\| refactor .* kapalı \|/);
+  assert.match(aw('config').text, /Kaynak: origin\/master \([0-9a-f]{7}\)[^]*"effort": "low"/);
   const broken = project(t, { version: 1, agents: { coder: { effort: 'maximum' } } });
   assert.match(broken.aw('agents').text, /hiçbir rol başlamaz[^]*"maximum" olamaz/);
   assert.match(project(t, null).aw('agents').text, /kurulu değil.*aw init/);
@@ -115,7 +115,7 @@ test('set changes the settings of this session only and at once', (t) => {
   assert.doesNotMatch(text, /\/effort/);
   assert.deepEqual(overrides(), { agents: { coder: { effort: 'max', maxTurns: 40 } } });
   assert.equal(effort('coder'), 'max');
-  assert.match(aw('agents', { CLAUDE_CODE_SESSION_ID: 's2' }).text, /\| coder \| Claude \| claude-opus-5-6 \| high \|/);
+  assert.match(aw('agents', { CLAUDE_CODE_SESSION_ID: 's2' }).text, /\| coder \| Claude \| claude-opus-5-6 \| xhigh \|/);
   // In another worktree the role files still belong where the session was started.
   work.git('worktree', 'add', '-q', '-b', 'side', join(home, 'tree'));
   aw('config set agents.coder.effort low', { cwd: join(home, 'tree') });
@@ -144,7 +144,7 @@ test('set names a model or an effort that does not run and keeps the old one', (
   const { aw, overrides, effort } = project(t, undefined, { claude: { models: { 'claude-opus-9-9': { error: 'It may not exist.' }, 'claude-opus-4-8': { as: 'claude-opus-4-6' }, 'claude-haiku-5-5': { effort: 'high' } } } });
   aw('config set agents.security.enabled false');
   for (const [args, expected] of [
-    ['agents.coder.model claude-opus-9-9', /claude-opus-9-9 \(high\) çalışmadı: It may not exist\./],
+    ['agents.coder.model claude-opus-9-9', /claude-opus-9-9 \(xhigh\) çalışmadı: It may not exist\./],
     ['agents.coder.model claude-opus-4-8', /claude-opus-4-8 istendi, cevap veren model: claude-opus-4-6/],
     ['agents.coder.model claude-haiku-5-5 agents.coder.effort max', /max istendi, çalışan efor: high/],
     ['agents.reviewer.model gpt-9', /gpt-9 modeli yok/],
@@ -154,7 +154,7 @@ test('set names a model or an effort that does not run and keeps the old one', (
     assert.match(text, expected);
   }
   assert.deepEqual(overrides(), { agents: { security: { enabled: false } } });
-  assert.equal(effort('coder'), 'high');
+  assert.equal(effort('coder'), defaults.agents.coder.effort);
 });
 
 test('nothing is asked of Claude when the API would be billed for it', (t) => {
@@ -435,7 +435,7 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   const { status, text } = complete.aw('doctor');
   assert.equal(status, 0, text);
   assert.doesNotMatch(text, /✗/);
-  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 high\)/, /✓ İş akışları\n✓ Action sürümleri\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
+  for (const expected of [/✓ Claude modelleri, gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-5-6 xhigh\)/, /✓ İş akışları\n✓ Action sürümleri\n✓ master dalının koruması\n✓ CodeQL\n/]) assert.match(text, expected);
 
   const { aw, github } = project(t, { version: 1, agents: { coder: { model: 'claude-opus-9-9' }, tester: { effort: 'maximum' }, security: { model: 'claude-opus-8-8', enabled: false } } }, {
     claude: { version: '2.1.300', models: { 'claude-opus-9-9': { error: 'It may not exist.' } } }, codex: { login: 'Not logged in' },
@@ -443,9 +443,9 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   github.change({ refuse: [{ on: 'repos/', status: 404 }] });
   const broken = aw('doctor');
   assert.equal(broken.status, 1);
-  for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(high\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
+  for (const expected of [/✗ Claude Code 2\.1\.300\n.*2\.1\.345/, /✗ GitHub\n.*gh auth login/, /"maximum" olamaz/, /switchModelsOnFlag = false/, /claude-opus-9-9 \(xhigh\) çalışmadı: It may not exist/, /codex login/]) assert.match(broken.text, expected);
   // Neither a role that is off nor one with a wrong value is asked, and nothing on GitHub without a login.
-  assert.match(broken.text, /gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-9-9 high, claude-opus-5-6 high\)/);
+  assert.match(broken.text, /gerçek çağrıyla \(claude-opus-5-6 max, claude-opus-9-9 xhigh, claude-opus-5-6 xhigh\)/);
   assert.doesNotMatch(broken.text, /dalının koruması/);
   github.change({ refuse: [], login: 'someone' });
   assert.match(aw('doctor').text, /✗ GitHub \(o\/r\)\n.*gh someone hesabıyla/);
