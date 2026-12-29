@@ -5,7 +5,6 @@
   "license": "MIT",
   "scripts": {
     "evals": "node evals/run.mjs",
-    "test": "node --test --test-concurrency=4 \"test/*.test.mjs\"",
-    "report": "node -e \"fs.mkdirSync('reports', { recursive: true })\" && node --test --test-concurrency=4 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit.xml \"test/*.test.mjs\""
+    "test": "node --test --test-concurrency=4 \"test/*.test.mjs\""
   }
 }
