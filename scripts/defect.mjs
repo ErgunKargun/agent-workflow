@@ -13,6 +13,9 @@ const nameOf = ({ name, suites }) => [...new Set([...suites.filter((suite) => su
 /** What a failure is remembered by when it is not a test. The words about it may change with the next version, the key may not: an issue that is open would never be closed. */
 const KEYS = { job: (name) => `job:${name}`, criterion: (id) => `criterion:${id}`, record: (number) => `record:${number}`, report: (file) => `report:${file ?? 'none'}` };
 
+/** The keys of the versions up to December 2026, which were the words shown. A project can still have such an issue open. */
+const EARLIER = { job: (name) => `İş: ${name}`, criterion: (id) => `${id} için geçen test yok`, record: (number) => `#${number} kaydı okunamadı, kriterleri bilinmiyor`, report: (file) => `Rapor: ${file === 'none' ? 'yok' : file}` };
+
 /** Whether the tests came to their end. If not, what is missing in the reports says nothing. */
 export const ended = ({ jobs, reported }) => reported.every((job) => jobs[job] === 'success');
 
@@ -57,6 +60,12 @@ export function provenBy({ jobs, tests, files, criteria, readable }) {
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 const keyOf = ({ name, key = name }) => hash(key);
 
+/** Every form in which a record can hold a key. */
+function formsOf(key) {
+  const [, kind, about] = /^(job|criterion|record|report):(.*)$/s.exec(key) ?? [];
+  return [key, ...(kind ? [EARLIER[kind](about)] : [])].map(hash);
+}
+
 /** The failures an issue is about, or null when it does not say. */
 function keptIn(body) {
   try {
@@ -76,8 +85,8 @@ function keptIn(body) {
  */
 export function compare(failures, issues, proven) {
   const records = issues.map(({ number, body }) => ({ number, kept: keptIn(body) })).filter(({ kept }) => kept);
-  const holds = ({ kept }, failure) => kept.more || kept.failures.has(keyOf(failure));
-  const good = new Set([...proven].map(hash));
+  const holds = ({ kept }, failure) => kept.more || formsOf(failure.key ?? failure.name).some((form) => kept.failures.has(form));
+  const good = new Set([...proven].flatMap(formsOf));
   const stateOf = (record) => (failures.some((failure) => holds(record, failure)) ? 'known' : !record.kept.more && [...record.kept.failures].every((key) => good.has(key)) ? 'gone' : 'unproven');
   const [known, gone, unproven] = ['known', 'gone', 'unproven'].map((state) => records.filter((record) => stateOf(record) === state).map(({ number }) => number));
   return { fresh: failures.filter((failure) => !records.some((record) => holds(record, failure))), known, gone, unproven };

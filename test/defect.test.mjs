@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -83,6 +84,25 @@ test('a run proves only what it has seen in order', () => {
   }
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['b.xml'] })), { fresh: [], known: [], gone: [1], unproven: [0, 2] });
   assert.deepEqual(compare([], issues, provenBy({ ...run, files: ['a.xml'], readable: [12] })).gone, [0, 1, 2]);
+});
+
+test('a record that an earlier version wrote is still recognised', () => {
+  const run = { jobs: {}, reported: [], tests: [], problems: [], files: [], criteria: [], readable: [] };
+  const criteria = [{ id: 'AC-12-1', marks: ['post-merge'], requirements: ['REQ-12-1'], text: 'x' }];
+  for (const [earlier, failing, passing] of [
+    ['İş: integration', { jobs: { integration: 'failure' } }, { jobs: { integration: 'success' } }],
+    ['AC-12-1 için geçen test yok', { criteria }, { criteria, tests: [ran('AC-12-1 x')] }],
+    ['#12 kaydı okunamadı, kriterleri bilinmiyor', { unreadable: [12] }, { readable: [12] }],
+    ['Rapor: a.xml', { problems: [{ file: 'a.xml', text: 'x' }] }, { files: ['a.xml'] }],
+    ['Rapor: yok', { problems: [{ file: null, text: 'x' }] }, { files: ['b.xml'] }],
+  ]) {
+    const kept = createHash('sha256').update(earlier).digest('hex').slice(0, 16);
+    const records = [{ number: 5, body: `<!-- agent-workflow-defect:v1 {"failures":["${kept}"]} -->` }];
+    // It is neither reported a second time nor left open when it is gone.
+    assert.deepEqual(compare(failuresOf({ ...run, ...failing }), records, new Set()), { fresh: [], known: [5], gone: [], unproven: [] }, earlier);
+    assert.deepEqual(compare([], records, provenBy({ ...run, ...passing })).gone, [5], earlier);
+    assert.deepEqual(compare([], records, provenBy(run)).unproven, [5], earlier);
+  }
 });
 
 test('the record names what was expected', () => {
