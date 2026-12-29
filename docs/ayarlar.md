@@ -40,13 +40,13 @@ Varsayılanlar:
 | orchestrator | Claude | claude-opus-5-6 | max | açık |
 | analyst | Claude | claude-opus-5-6 | max | açık |
 | designer | Claude | claude-opus-5-6 | max | açık |
-| coder | Claude | claude-opus-5-6 | high | açık |
+| coder | Claude | claude-opus-5-6 | xhigh | açık |
 | reviewer | Codex | gpt-6.3-astra | max | açık |
 | tester | Claude | claude-opus-5-6 | max | açık |
 | security | Claude | claude-opus-5-6 | max | açık |
-| documentation | Codex | gpt-6.3-astra | high | açık |
-| devops | Claude | claude-opus-5-6 | high | açık |
-| refactor | Claude | claude-opus-5-6 | high | kapalı |
+| documentation | Codex | gpt-6.3-astra | xhigh | açık |
+| devops | Claude | claude-opus-5-6 | xhigh | açık |
+| refactor | Claude | gpt-6.3-astra | xhigh | kapalı |
 
 Rollerin yazabildiği yerler, süreleri ve araçları depodaki [defaults.json](https://github.com/ErgunKargun/agent-workflow/blob/master/defaults.json) dosyasındadır. Bir rolün ayarı `agents.<rol>` altına yazılır:
 
