@@ -1,7 +1,7 @@
 /** What every command of `aw` needs. */
 import { readProject } from './project.mjs';
 
-export const session = process.env.CLAUDE_CODE_SESSION_ID;
+export const session = process.env.CLAUDE_CODE_SESSION_ID || process.env.AW_SESSION_ID;
 export const say = (...lines) => console.log(lines.flat().join('\n'));
 export const refuse = (text) => { throw new Error(text); };
 export const bullets = (lines) => lines.map((line) => `- ${line}`).join('\n');
