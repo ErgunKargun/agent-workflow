@@ -7,18 +7,22 @@ function verify(actual, expected) {
   }
 }
 
-export async function orchestrate(host, { task, workflow, project = workflow?.project, environment = workflow?.environment }) {
+export async function orchestrate(host, { task, workflow, project, environment = workflow?.environment }) {
   if (typeof task !== 'string' || !task.trim()) throw new Error('Missing task');
   const orchestrator = pair(await host.chooseCoordinator());
   const main = await host.connect(orchestrator);
   verify(main.identity, orchestrator);
   const { workers, roles } = await main.chooseWorkers();
   const session = { orchestrator, workers, roles, environment };
-  const coordinator = route('orchestrator', session, project);
+  function selected(role) {
+    const live = workflow?.settings();
+    return route(role, session, live ? live.project : project, live?.overrides);
+  }
+  const coordinator = selected('orchestrator');
   let busy = false;
   async function delegate(role, assignment) {
     if (busy || role === 'orchestrator') throw new Error('Only one worker at a time');
-    const request = { ...route(role, session, project), assignment };
+    const request = { ...selected(role), assignment };
     busy = true;
     try {
       // Must enforce the active work item, approvals, permitted paths and tool limits.

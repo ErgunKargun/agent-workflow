@@ -12,7 +12,7 @@ export function pair(value) {
   return { harness: harness.trim(), model: model.trim() };
 }
 
-export function route(role, session, project) {
+export function route(role, session, project, overrides = {}) {
   if (!ROLES.includes(role)) throw new Error('Unknown role');
   const { environment, roles = {} } = session;
   if (!['local', 'cloud'].includes(environment)) throw new Error('Choose local or cloud');
@@ -23,7 +23,7 @@ export function route(role, session, project) {
     if (!ROLES.includes(name) || name === 'orchestrator') throw new Error('Unknown worker role');
     pair(value);
   }
-  const { config, errors } = resolve({ project, environment });
+  const { config, errors } = resolve({ project, environment, overrides });
   if (errors.length) throw new Error(errors.join('\n'));
   const limits = config.agents[role];
   if (!limits.enabled) throw new Error('Disabled role');

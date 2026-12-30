@@ -1,5 +1,5 @@
 import { openWorkflow } from '../skills/orchestrate/workflow.mjs';
-import { installed } from './support.mjs';
+import { installed, documents } from './support.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,4 +81,42 @@ test('a portable session shares the workflow gate and rejects invented approvals
   await assert.rejects(flow.present([{ question: '#1', options: [{ label: 'Approve' }] }]));
   const result = aw('config set agents.coder.effort high', { ...flow.env, CLAUDE_CODE_SESSION_ID: '' });
   assert.equal(result.status, 0, result.text);
+});
+
+test('a real portable card accepts the answer map from the trusted UI', async t => {
+  const { work, aw, env } = installed(t);
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = { ...original, PATH: env.PATH, FAKE_GH: env.FAKE_GH };
+  const flow = openWorkflow(work.root, 'local', ([q]) => ({ [q.question]: 'Onayla' }));
+  const command = args => {
+    const result = aw(args, { ...flow.env, CLAUDE_CODE_SESSION_ID: '', input: 'Change the email address' });
+    assert.equal(result.status, 0, result.text);
+    return result.text;
+  };
+  command('new Change email');
+  work.put('.agentic/work/1/requirements.md', documents(1).requirements);
+  const { questions } = JSON.parse(/\{[^]*\}/.exec(command('card 1 requirements'))[0]);
+  await flow.present(questions);
+  assert.match(command('status 1'), /REQUIREMENTS_APPROVED/);
+});
+
+test('a session override applies to the worker even after coordinator startup', async t => {
+  const { work, aw } = installed(t);
+  const workflow = openWorkflow(work.root, 'local', () => assert.fail());
+  const main = {
+    identity: session.orchestrator,
+    chooseWorkers: () => session,
+    run({ delegate }) {
+      const result = aw('config set skills.impeccable false', { ...workflow.env, CLAUDE_CODE_SESSION_ID: '' });
+      assert.equal(result.status, 0, result.text);
+      return delegate('coder', 'UI');
+    },
+    authorize: () => true,
+    connect: identity => ({ identity, run: ({ skills }) => ({ identity, skills }) }),
+    record: () => true,
+  };
+  const host = { chooseCoordinator: () => main.identity, connect: () => main };
+  const report = await orchestrate(host, { task: 'UI', workflow: { ...workflow, gate: () => null } });
+  assert.ok(!report.skills.some(s => s.name === 'impeccable'));
 });

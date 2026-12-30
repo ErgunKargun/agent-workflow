@@ -17,7 +17,7 @@ export function openWorkflow(dir, environment, askUser) {
   const project = current();
   saveSession(project, { id, root: project.root, startedAt: Date.now(), overrides: {} });
   return {
-    env, project: project.project, environment,
+    env, environment, settings: current,
     async gate(role) {
       const live = current();
       return checkStart(await readStart(live, id, live, role));
@@ -27,8 +27,8 @@ export function openWorkflow(dir, environment, askUser) {
       const call = randomUUID();
       const card = await showCard(live, id, call, questions);
       if (!card?.questions) throw new Error(card?.refused ?? 'No active approval card');
-      const answer = await askUser(card.questions);
-      return takeAnswer(current(), id, call, answer);
+      const answers = await askUser(card.questions);
+      return takeAnswer(current(), id, call, { answers });
     },
   };
 }
