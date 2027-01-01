@@ -19,10 +19,13 @@ It has no network and cannot write to Git. Where a text says to commit, to push 
 `;
 export const commitMessage = (report) => [...report.matchAll(/^[*_`]*Commit:[*_` ]*(.*?)[*_`\s]*$/gm)].at(-1)?.[1].slice(0, 200) || null;
 
-/** What a role is told, whichever program runs it. */
-export function instructions(role, config) {
+/**
+ * What a role is told, whichever program runs it.
+ * @param harness the program of the main session. Its text is written for Claude Code; for another one a part follows that says what is different there
+ */
+export function instructions(role, config, harness = 'claude') {
   const { text } = source(role);
-  if (role === 'orchestrator') return text;
+  if (role === 'orchestrator') return harness === 'claude' ? text : `${text}\n${file(`sessions/${harness}`)}`;
   const { provider, tools, write } = config.agents[role];
   const paths = write.length
     ? `You may change files that match these rules. The last matching rule counts, "!" excludes, and a rule without a slash applies in every folder: ${write.map((p) => `\`${p}\``).join(', ')}. The changed files are checked when you finish.`
@@ -73,11 +76,12 @@ export function writeAgents(projectRoot, excludeFile, config) {
 /** When a role works, in words. */
 export const activity = ({ enabled, mode, schedule }) => (!enabled ? 'off' : mode === 'manual' ? 'only on request' : mode === 'scheduled' ? `scheduled (${schedule})` : 'on');
 
+const RUNS_WITH = { anthropic: 'Claude', openai: 'Codex', github: 'Copilot' };
 /** The roles as a table for the user and for the orchestrator. */
 export function overview({ agents }) {
   return ['| Role | Runs with | Model | Effort | State |', '|---|---|---|---|---|', ...ROLES.map((role) => {
     const settings = agents[role];
-    return `| ${role} | ${settings.provider === 'openai' ? 'Codex' : 'Claude'} | ${settings.model} | ${settings.effort} | ${activity(settings)} |`;
+    return `| ${role} | ${RUNS_WITH[settings.provider]} | ${settings.model} | ${settings.effort} | ${activity(settings)} |`;
   })].join('\n');
 }
 

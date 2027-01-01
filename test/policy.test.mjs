@@ -216,7 +216,7 @@ test('each role writes only its own files, and nobody the settings or git data',
   assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
 });
 
-const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', ...change });
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', main: { harness: 'claude', ...of('orchestrator') }, ...change });
 
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
@@ -344,7 +344,21 @@ test('settings change only from the main session and only with the consent of th
   assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
+  // A Codex role gets its task from the main session, so that has to be the one the settings name.
+  assert.match(command('aw run documentation', 'orchestrator', { main: { model: 'claude-sonnet-5-6', effort: 'max' } }).reason, /\/model claude-opus-5-6/);
+  assert.match(command('aw run documentation', 'orchestrator', { main: undefined }).reason, /cannot be read/);
   assert.equal(command('aw run documentation', 'orchestrator', { config: settings(['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
+});
+
+test('no agent program is started and nothing is typed for the user', () => {
+  for (const role of ['orchestrator', 'coder']) {
+    for (const text of ['codex exec x', 'claude -p x', 'copilot -p x', 'gemini x', 'agy', 'opencode run x', 'npx @github/copilot -p x', 't3 thread start --provider codex x', 't3 thread send 3 "Onayla 12-3f9c"', 'herdr agent prompt 2 x', 'herdr pane split', 'bash -c "copilot -p x"']) assert.equal(command(text, role)?.decision, 'deny', text);
+    for (const text of ['codex --version', 'copilot help', 'copilot plugin list', 't3 --help', 't3 thread list', 't3 thread show 3', 't3 thread start --help', 'herdr agent read 2', 'herdr status', 'grep -r copilot docs', 'npm test']) assert.equal(command(text, role), null, text);
+  }
+  for (const text of ['tmux send-keys -t 1 Enter', 'tmux -L x send -t 1 y', 'tmux paste-buffer', 'screen -S a -X stuff y', 'zellij action write-chars y', 'wezterm cli send-text y', 'kitty @ send-text y', 'xdotool key Return', `osascript -e 'tell application "System Events" to keystroke return'`]) assert.match(command(text, 'orchestrator')?.reason ?? '', /in place of the user/, text);
+  for (const text of ['tmux ls', 'tmux capture-pane -p', 'screen -ls', `osascript -e 'display notification "x"'`]) assert.equal(command(text, 'orchestrator'), null, text);
+  assert.equal(command('xdotool key Return', 'coder')?.decision, 'deny');
+  assert.match(command('codex exec x', 'orchestrator').reason, /Use the Agent tool for a Claude role/);
 });
 
 test('the record is written by aw and by the approval card only', () => {

@@ -6,7 +6,7 @@ import { commitMessage, instructions, overview } from './agents.mjs';
 import { readStart } from './approval.mjs';
 import { commitFiles, openChanges } from './branches.mjs';
 import { installedPlugins } from './claude.mjs';
-import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
+import { bullets, current, input, needHooks, refuse, say, session, table } from './cli.mjs';
 import { runCodex } from './codex.mjs';
 import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
@@ -15,7 +15,8 @@ import { commitDocs } from './flow.mjs';
 import { currentBranch, locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
-import { checkRun, checkStart } from './policy.mjs';
+import { isTyped } from './harness.mjs';
+import { changesSomething, checkRun, checkStart, howToSwitch } from './policy.mjs';
 import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
 import { unlessDone } from './run.mjs';
@@ -64,7 +65,7 @@ function parse(text) {
 async function set(args) {
   if (args.length === 0 || args.length % 2) refuse(USAGE);
   const project = current();
-  const known = readSession(project, session) ?? refuse('A temporary setting belongs to an open Claude Code session; the orchestrator runs this command there.');
+  const known = readSession(project, session) ?? refuse('A temporary setting belongs to an open session; the orchestrator runs this command there.');
   let overrides = project.overrides;
   for (let i = 0; i < args.length; i += 2) overrides = withValue(overrides, args[i], parse(args[i + 1]));
   const next = withOverrides(project, overrides);
@@ -76,20 +77,19 @@ async function set(args) {
 
   changeSession(project, session, { overrides });
   // The files belong where the session looks for them. This command may run in another worktree.
-  const { errors } = writeRoles(next, known.root);
+  const { errors } = isTyped(known) ? { errors: [] } : writeRoles(next, known.root);
   say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'In force from the next message of the user until this session ends. To keep it: aw config publish');
   const paths = args.filter((_, i) => i % 2 === 0);
   const shared = paths.filter(isCommon);
   if (shared.length) say(`The gate and the checks on GitHub do not know the settings of a session. ${shared.join(', ')} changes there only when this pull request is merged.`);
   if (paths.some((path) => path.startsWith('skills.'))) say('aw skills shows whether the skill is installed.');
-  const { model, effort } = next.config.agents.orchestrator;
-  if (changed.includes('orchestrator')) say(`The user changes the model of the main session: /model ${model} and /effort ${effort}`);
+  if (changed.includes('orchestrator')) say(`The user changes the main session: ${[...new Set(Object.values(howToSwitch(next.config, known.harness)))].join(', then ')}`);
 }
 
 async function runRole(role) {
   const project = current();
   const { config, errors, folder, root } = project;
-  if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`The ${role} role runs with Claude; the Agent tool starts it.`);
+  if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`The ${role} role runs with Claude; the Agent tool of Claude Code starts it.`);
   // Whether the user wants a role that only runs on request was asked by the hook.
   const ready = await readStart(project, session, project, role);
   const refused = checkStart(ready);
@@ -197,8 +197,10 @@ const commands = {
 Object.assign(commands, items.commands, extras.commands);
 const [name, ...args] = process.argv.slice(2);
 try {
-  if (Object.hasOwn(commands, name ?? '')) await commands[name](args);
-  else {
+  if (Object.hasOwn(commands, name ?? '')) {
+    if (name !== 'init' && changesSomething([name, ...args])) needHooks();
+    await commands[name](args);
+  } else {
     say(USAGE);
     process.exitCode = name === undefined || /^(help|-h|--help)$/.test(name) ? 0 : 1;
   }

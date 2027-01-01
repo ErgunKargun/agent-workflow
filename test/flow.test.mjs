@@ -393,6 +393,6 @@ test('a session works on one item at a time', (t) => {
   ok('block 12 Bekliyoruz');
   // The user in a terminal has no session at all.
   assert.equal(aw('block 12', { CLAUDE_CODE_SESSION_ID: '' }).status, 0);
-  fails('card 12 design', /in an open Claude Code session/, { CLAUDE_CODE_SESSION_ID: '' });
+  fails('card 12 design', /in an open session/, { CLAUDE_CODE_SESSION_ID: '' });
   fails('status x', /number of a work item is needed/);
 });

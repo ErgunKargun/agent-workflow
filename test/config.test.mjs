@@ -84,8 +84,15 @@ test('names every wrong field instead of guessing', () => {
   wrong({ agents: [] }, 'agents');
   wrong({ local: 'x' }, 'local');
   wrong({ agents: { orchestrator: { enabled: false } } }, 'agents.orchestrator.enabled');
-  wrong({ agents: { orchestrator: { provider: 'openai', model: 'gpt-6.3-astra' } } }, 'agents.orchestrator.provider');
+  wrong({ agents: { orchestrator: { provider: 'mistral' } } }, 'agents.orchestrator.provider');
+  // With "auto" GitHub Copilot would choose a model itself.
+  for (const model of ['auto', 'Gemini 4', 'gemini']) wrong({ agents: { orchestrator: { provider: 'github', model } } }, 'agents.orchestrator.model');
+  wrong({ agents: { coder: { provider: 'github', model: 'gemini-4-neon' } } }, 'agents.coder.provider');
   wrong({ agents: { orchestrator: { timeoutMinutes: 5 } } }, 'agents.orchestrator.timeoutMinutes');
+});
+
+test('the main session can run in every program that checks the rules', () => {
+  for (const [provider, model] of [['anthropic', 'claude-opus-5-6'], ['openai', 'gpt-6.3-astra'], ['github', 'gemini-4-neon'], ['github', 'claude-opus-5.5']]) assert.deepEqual(resolve({ project: { version: 1, agents: { orchestrator: { provider, model } } }, environment: 'local' }).errors, [], model);
 });
 
 test('a file that holds no object is an error, not an empty setting', () => {

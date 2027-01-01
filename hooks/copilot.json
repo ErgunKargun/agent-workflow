@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "timeoutSec": 40 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "timeoutSec": 30 }] }],
+    "PreToolUse": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot 50", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot 50", "timeoutSec": 60 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "timeoutSec": 60 }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "timeoutSec": 60 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "bash": "node \"$CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "powershell": "node \"$env:CLAUDE_PLUGIN_ROOT/scripts/hook.mjs\" copilot", "timeoutSec": 60 }] }]
+  }
+}

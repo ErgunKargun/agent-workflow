@@ -115,7 +115,7 @@ function read(text) {
     }
   }
 
-  function finish({ words: [first = '', ...rest], writes: written }) {
+  function finish({ words: [first = '', ...rest], writes: written, fed }) {
     // A command that comes out of a variable falls apart into words.
     const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
     const ways = readings([...start, ...rest.map(known)].filter((word, i) => word || i));
@@ -131,7 +131,7 @@ function read(text) {
       const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
       if (flag >= 0 && args[flag + 1] !== undefined) nested(args[flag + 1], elsewhere);
       else if (name === 'eval') nested(args.join(' '), elsewhere);
-      else { found.push({ argv, writes: [...files, ...changed(argv)], elsewhere }); return; }
+      else { found.push({ argv, writes: [...files, ...changed(argv)], elsewhere, ...(fed && { fed }) }); return; }
       if (files.length) found.push({ argv: [], writes: files, elsewhere });
     });
   }
@@ -207,7 +207,7 @@ function read(text) {
       else if (role === 'word') command.words.push(word);
       [word, role, literal] = [null, 'word', false];
     };
-    const endCommand = () => { endWord(); finish(command); command = { words: [], writes: [] }; };
+    const endCommand = (fed = false) => { endWord(); finish(command); command = { words: [], writes: [], fed }; };
     const add = (value) => { word = (word ?? '') + value; };
     while (at < text.length) {
       const c = text[at];
@@ -224,11 +224,13 @@ function read(text) {
         const [operator] = /^(<<<|<<-?|<&|<|>>|>&|>\||>)/.exec(text.slice(at, at + 3));
         at += operator.length;
         role = operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
+        if (role !== 'write') command.fed = true;
       } else if (c === '\n') { endCommand(); at++; hereDocuments(); }
       else if (';&|()'.includes(c)) {
         // Not "&&", "&>" or "|&", and not the "&" with which PowerShell starts a program.
         if (c === '&' && !'&>'.includes(text[at + 1] ?? ' ') && /[^\s;&|<>({][ \t]*$/.test(text.slice(0, at))) goesOn = true;
-        endCommand();
+        const pipe = c === '|' && text[at - 1] !== '|' && text[at + 1] !== '|';
+        endCommand(pipe || (c === '&' && text[at - 1] === '|'));
         at++;
       }
       else if (/\s/.test(c)) { endWord(); at++; }
@@ -252,10 +254,25 @@ function read(text) {
  * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
  * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
  * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
- * @returns {{ argv: string[], writes: string[], elsewhere: boolean }[] | null} null when the text cannot be read, for example an open quote.
- *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings
+ * @returns {{ argv: string[], writes: string[], elsewhere: boolean, fed?: true }[] | null} null when the text cannot be read, for example an open quote.
+ *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings; `fed` one that reads what a pipe or a file brings
  */
 export const commands = (text) => read(text)?.found ?? null;
+
+/** Programs that wait for commands when they are started without a script: how an argument looks that gives them one or asks for something else, and the options that only change how they start. */
+const SHELL = { given: /^(-[a-z]*c|-(command|file|encodedcommand)|--(version|help))$/i, valued: /^(--?(rcfile|init-file)|[-+][oO]|-executionpolicy)$/i };
+const LANGUAGE = { given: /^(-[a-z]{0,2}[cepvhVm]|--(eval|print|version|help|test|check|run)\b.*)$/, valued: /^-[rWX]$/ };
+const isShell = (name) => /^((ba|z|da|k|fi)?sh|pwsh|powershell|cmd)$/.test(name);
+
+/** Whether a text opens a shell or the like that waits for what is typed. No hook sees what is typed there later. */
+export const opensPrompt = (text) => (commands(text) ?? []).some(({ argv: [name, ...args], fed }) => {
+  if (name === 'tmux') return /^(|(new(-session)?|a|at|attach(-session)?)\b(?!.* -[a-zA-Z]*d).*)$/.test(args.join(' '));
+  if (name === 'screen') return !/(^| )-([dD]\w*|ls|list|wipe|X|v)\b/.test(args.join(' '));
+  if (!isShell(name) && !/^(node|deno|python[\d.]*|irb)$/.test(name)) return false;
+  const { given, valued } = isShell(name) ? SHELL : LANGUAGE;
+  if (args.some((arg) => /^(-i|--interactive|-noexit)$/i.test(arg))) return true;
+  return !fed && !args.some((arg, i) => given.test(arg) || (!/^[-+]/.test(arg) && !valued.test(args[i - 1] ?? '')));
+});
 
 /** Whether a program may go on after the command that started it. Claude Code knows nothing of such a program. In a text that cannot be read any sign of it counts. */
 export const leavesRunning = (text) => read(text)?.goesOn ?? PERHAPS.test(text);

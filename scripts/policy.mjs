@@ -2,7 +2,8 @@
 import { ROLES, sameModel, withValue } from './config.mjs';
 import { ONLY_THIS } from './git.mjs';
 import { allowed } from './globs.mjs';
-import { commands, leavesRunning, started } from './shell.mjs';
+import { HARNESSES, nameOf } from './harness.mjs';
+import { commands, leavesRunning, opensPrompt, started } from './shell.mjs';
 import { BLOCKED } from './skills.mjs';
 import { PERMISSION } from './spoken.mjs';
 
@@ -96,22 +97,40 @@ export function checkStart({ config, errors, role, runs, root, now, work }) {
   return settings.mode === 'manual' ? ask(PERMISSION.startRole(role)) : null;
 }
 
+/** How the user brings the main session to what the settings say. Only in Claude Code each of the two has a command of its own. */
+export function howToSwitch({ agents: { orchestrator: { provider, model, effort } } }, harness = 'claude') {
+  if (HARNESSES[harness].provider !== provider) return { program: `open the project in ${nameOf(provider)} with ${model} and the effort ${effort}` };
+  const both = `type /model and choose ${model} with the effort ${effort}`;
+  return harness === 'claude' ? { model: `type /model ${model}`, effort: `type /effort ${effort}` } : { model: both, effort: both };
+}
+
+/**
+ * Why the main session may not hand out work, or null. It has to run as the settings say, whichever program it runs in.
+ * @param main what it really runs with: its harness, model and effort
+ */
+export function checkMain(config, { harness = 'claude', model, effort } = {}) {
+  const wanted = config.agents.orchestrator;
+  const how = howToSwitch(config, harness);
+  if (how.program) return `This session runs in ${HARNESSES[harness].name}, but the settings want the main session in ${nameOf(wanted.provider)}. Ask the user: either they ${how.program}, or they choose this program for the session, and you run: aw config set agents.orchestrator.provider ${HARNESSES[harness].provider} agents.orchestrator.model <full model name> agents.orchestrator.effort <effort>`;
+  if (model === undefined) return `The model of the main session cannot be read. ${harness === 'claude' ? 'Claude Code has to be 2.1.345 or newer.' : `Ask the user to ${how.model}`}`;
+  if (!sameModel(model, wanted.model)) return `The main session runs with ${model}, the settings say ${wanted.model}. Ask the user to ${how.model}`;
+  return effort === wanted.effort ? null : `The effort of the main session is ${effort ?? 'not readable'}, the settings say ${wanted.effort}. Ask the user to ${how.effort}`;
+}
+
 /** Whether the main session may start this agent. The other parameters are those of checkStart. */
 export function checkSpawn({ call, caller, ...start }) {
   const { config, errors } = start;
   const role = call.subagent_type;
   if (caller.agent) return deny('A role cannot start another agent. Say in your report what you need.');
+  if ((caller.harness ?? 'claude') !== 'claude') return deny(`In ${HARNESSES[caller.harness].name} no agent of its own takes part, because neither its model nor its files would be checked. Start the role that fits with this command: aw run <role>`);
   if (HELPERS.has(role)) return null;
   const settings = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) ? config.agents[role] : null;
   if (!settings?.enabled) return checkStart({ ...start, role });
   if (settings.provider !== 'anthropic') return deny(`The ${role} role runs with Codex. Start it with this command: aw run ${role}`);
   const extra = ['model', 'effort', 'isolation'].find((key) => call[key] !== undefined);
   if (extra) return deny(`"${extra}" in the call would override the settings of the role. Leave it out and try again; the model and the effort come only from the settings.`);
-  const main = config.agents.orchestrator;
-  if (caller.model === undefined) return deny('The model of the main session cannot be read. Claude Code has to be 2.1.345 or newer.');
-  if (!sameModel(caller.model, main.model)) return deny(`The main session runs with ${caller.model}, the settings say ${main.model}. Ask the user to type: /model ${main.model}`);
-  if (caller.effort !== main.effort) return deny(`The effort of the main session is ${caller.effort ?? 'not readable'}, the settings say ${main.effort}. Ask the user to type: /effort ${main.effort}`);
-  return checkStart({ ...start, role });
+  const wrong = checkMain(config, caller);
+  return wrong ? deny(wrong) : checkStart({ ...start, role });
 }
 
 /** Why the work of a role cannot be used, or null. The model and the effort are the ones that really ran. */
@@ -369,8 +388,21 @@ export function mayWrite(text) {
   return !list || list.some(({ argv, writes: files }) => files.some((file) => !isDevice(file)) || (argv.length > 0 && ownScript(argv).script !== 'aw' && !SHOWS.test(argv[0])));
 }
 
-/** Commands that change something. Everybody may look. */
+/** Commands of `aw` that change something. Everybody may look. */
 const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'refactor', 'block', 'retry', 'done', 'cancel'];
+
+export const changesSomething = ([verb, action]) => CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && Boolean(action));
+
+/** Programs that are agents themselves. Roles start with their rules and their model only through the workflow. */
+const AGENTS = ['codex', 'claude', 'copilot', 'gemini', 'agy', 'opencode', 'cursor-agent', 'aider'];
+/** Programs in which agents run side by side, each with what may be looked at there. */
+const WORKSPACES = { t3: /^(thread (list|show)|status)\b/, herdr: /^((agent|pane|tab|workspace) (list|read|get|wait)|status)\b/ };
+const ABOUT = /^(--version|-v|version|--help|-h|help)?$/i;
+/** How a program types into a terminal or a window. With that it could answer for the user. */
+const TYPES = {
+  tmux: /\b(send-keys|send|paste-buffer|pasteb)\b/, screen: /(^| )-X( |$)/, zellij: /\baction (write|write-chars|paste)\b/, wezterm: /\bsend-text\b/, kitty: /\bsend-(text|key)\b/, kitten: /\bsend-(text|key)\b/,
+  xdotool: /./, ydotool: /./, wtype: /./, osascript: /keystroke|key code|do script|write text/i,
+};
 
 function problem(argv, context) {
   const [name = '', ...args] = argv;
@@ -388,13 +420,18 @@ function problem(argv, context) {
     const [area, verb] = leadingWords(args);
     return area === 'issue' && verb === 'close' ? ask(PERMISSION.closeIssue(`gh ${args.join(' ')}`)) : null;
   }
-  if (['codex', 'claude'].includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(args.join(' '))) return deny('Agent programs are not started directly. Use the Agent tool for a Claude role and aw run for a Codex role.');
+  const line = args.join(' ');
+  if (AGENTS.includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(line)) return deny(`Agent programs are not started directly. ${context.harness === 'claude' ? 'Use the Agent tool for a Claude role and aw run for a Codex role.' : 'Start a role with aw run <role>.'}`);
+  if (Object.hasOwn(WORKSPACES, name) && !ABOUT.test(line) && !/\s(--help|-h)$/.test(line) && !WORKSPACES[name].test(line)) return deny(`${name} ${args.slice(0, 2).join(' ')} would start an agent or write to one in place of the user. Roles are started by the workflow; anything else there the user does.`);
+  if (Object.hasOwn(TYPES, name) && TYPES[name].test(line)) return deny('Nothing types into a terminal or a window in place of the user.');
   if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Only the commands of Mintlify that check and preview are free. The user manages the account and the publishing.');
   const { script, own } = ownScript(argv);
   if (!script) return null;
-  if (script === 'hook') return deny('Only Claude Code runs the hook.');
+  if (script === 'hook') return deny('Only the program this session runs in starts the hook.');
   const [verb, action, ...more] = own;
-  if (context.role !== 'orchestrator') return CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && action) ? deny('Only the orchestrator runs this command.') : null;
+  if (context.role !== 'orchestrator') return changesSomething(own) ? deny('Only the orchestrator runs this command.') : null;
+  const wrong = verb === 'run' && context.config.agents ? checkMain(context.config, context.main) : null;
+  if (wrong) return deny(wrong);
   if (verb === 'cancel') return ask(PERMISSION.cancel(action));
   if (verb === 'retry') return ask(PERMISSION.retry(action, more[0]));
   if (verb === 'portfolio' && action === 'skip') return ask(PERMISSION.skipPortfolio());
@@ -405,7 +442,7 @@ function problem(argv, context) {
 }
 
 /** What has to be readable before it may run. */
-const GUARDED = new RegExp(`\\b(git|gh|codex|claude|mint(lify)?|aw(\\.mjs)?|${BLOCKED.join('|')})\\b`);
+const GUARDED = new RegExp(`\\b(git|gh|${[...AGENTS, ...Object.keys(WORKSPACES), ...Object.keys(TYPES)].join('|')}|mint(lify)?|aw(\\.mjs)?|${BLOCKED.join('|')})\\b`);
 
 /**
  * Whether a role may run this shell text. The main session has the role "orchestrator".
@@ -413,18 +450,22 @@ const GUARDED = new RegExp(`\\b(git|gh|codex|claude|mint(lify)?|aw(\\.mjs)?|${BL
  * @param plain whether Git's settings leave a push as it is, see pushSettings in git.mjs
  * @param short the short names for Git's commands
  * @param portfolio the copy of the portfolio the role works in, if it does
+ * @param main what the main session runs with, see checkMain
  */
-export function checkCommand({ config, role, text, branch, plain = false, short = {}, defaultBranch, portfolio }) {
+export function checkCommand({ config, role, text, branch, plain = false, short = {}, defaultBranch, portfolio, main }) {
+  const harness = main?.harness ?? 'claude';
   const list = commands(text);
   const named = GUARDED.test(text);
   // The files of a role are looked at when it ends, so nothing it started may go on.
   if (ROLES.includes(role) && role !== 'orchestrator' && leavesRunning(text)) return deny('This command leaves a program behind that goes on after it. Do not start it with & or the like but with the run_in_background option of the tool, and stop it with TaskStop before your report.');
+  // Codex types into a command that is open without asking its hooks.
+  if (harness === 'codex' && opensPrompt(text)) return deny('This opens a shell or the like that waits for commands, and what is typed there cannot be checked. Give the commands directly, for example with bash -c \'…\' or as a script.');
   if (!list) return named ? deny('The command could not be read. Check the quotes or write it in a simpler way.') : null;
   const found = [];
   // Such a variable can lead Git to another repository or to other settings.
   let here = /\bGIT_\w+/.test(text) ? { branch: null, plain: false } : { branch, plain };
   for (const { argv, elsewhere } of list) {
-    const result = problem(argv, { config, role, ...(elsewhere ? { branch: null, plain: false } : here), short, defaultBranch, portfolio, named });
+    const result = problem(argv, { config, role, ...(elsewhere ? { branch: null, plain: false } : here), short, defaultBranch, portfolio, named, main, harness });
     if (result?.reason) found.push(result);
     // From here on another repository, another branch or other settings may count.
     const git = (...verbs) => argv[0] === 'git' && argv.some((arg) => verbs.includes(arg));

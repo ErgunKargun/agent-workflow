@@ -11,7 +11,9 @@ Two commands first: `aw doctor` checks the installation, `aw status 12` checks a
 |---|---|
 | The effort of the main session is ..., the settings say ... | Type `/effort max`. This is needed once in every new session |
 | The main session runs with ..., the settings say ... | Type `/model claude-opus-5-6` |
-| The model of the main session cannot be read | Claude Code is too old: `claude update` |
+| The model of the main session cannot be read | Claude Code is too old: `claude update`. In Codex and GitHub Copilot choose the model once more with `/model` |
+| This session runs in ..., but the settings want the main session in ... | Open the project in that program, or say that this one is meant: `agents.orchestrator.provider`, `.model` and `.effort` |
+| The hooks of agent-workflow do not run in this session of ... | In Codex type `/hooks` and trust those of agent-workflow; this is needed again after an update. Then start a new session |
 | ... role needs a valid approval of the ... | The document has changed or was not approved. Ask for a new card |
 | ... in this copy is not the approved text | `aw resume 12` to get the approved text, a new card to get the change approved |
 | ... still seems to be at work | Wait until it has ended. If it stopped because the session was closed: `aw runs end <id>` |
@@ -62,6 +64,7 @@ reason = "There is no corrected version; we do not use this function"
 ## Commands
 
 - **A command was refused:** the same line gives the reason and the form that is allowed. A role corrects the command and tries again; you do not have to do anything.
+- **A sentence did not approve:** in Codex and GitHub Copilot the message has to be exactly the sentence of the last card. If the document changed in the meantime or the turn with the card had not ended yet, a new card comes.
 - **The branch could not be checked out, "untracked working tree files would be overwritten":** the branch has a file with the same name as one that Git ignores in this copy, for example `.env`. Git has no other copy of it, so your file was not touched. Move it somewhere else, then run the command again.
 - **Files changed that the role may not write:** a command or a role touched a file it may not write, or you changed the file at that moment. Nothing is undone by itself. Say so if the change is yours; otherwise let it be undone.
 

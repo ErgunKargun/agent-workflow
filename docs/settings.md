@@ -65,7 +65,7 @@ Where a role may write, how long it may take and which tools it has is in [defau
 | `maxTurns` | 1 to 500 | The most steps a Claude role can take. It has no effect on Codex roles |
 | `approval` | `requirements`, `design` | The approvals that have to be valid before the role starts. What designer, coder and tester need cannot be removed, and refactor cannot get any |
 
-The orchestrator has only the fields `provider`, `model`, `effort`, `enabled` and `write`, and its `provider` is always `anthropic`. You change its model and effort yourself: `/model` and `/effort`. The setting says which value is expected; no role starts if it is another one.
+The orchestrator has only the fields `provider`, `model`, `effort`, `enabled` and `write`. Its `provider` names the program in which you talk to it: `anthropic` for Claude Code, `openai` for Codex, `github` for GitHub Copilot. You change its model and effort yourself, with `/model` and in Claude Code also with `/effort`. The settings say what is expected; no role starts if the session runs in another program, with another model or with another effort.
 
 If you do not want to install Codex, move the roles reviewer and documentation to Claude, and refactor as well if you switch it on. The review then comes from the same family of models that wrote the code:
 

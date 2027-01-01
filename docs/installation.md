@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: What to do on the computer, in the cloud, on GitHub and in Codex.
+description: What to do on the computer, in the cloud, on GitHub, in Codex and in GitHub Copilot.
 ---
 
 ## What you need
@@ -28,6 +28,32 @@ claude plugin install agent-workflow@agent-workflow --scope user
 ```
 
 Cloud sessions do not see the plugins on your computer. If you want to work in the cloud as well, add the plugin to your account: on the page [claude.ai/customize/plugins](https://claude.ai/customize/plugins) enter `ErgunKargun/agent-workflow` as a marketplace, switch the plugin `agent-workflow` on and start a new session. A plugin of the account is there on the computer too; then you do not need the two commands above.
+
+### In Codex and GitHub Copilot
+
+The same plugin also works in the Codex CLI and in the GitHub Copilot CLI. Then the session you talk to, the orchestrator, runs there with the same rules. Once on your computer, for Codex:
+
+```bash
+codex plugin marketplace add ErgunKargun/agent-workflow
+```
+
+```bash
+codex plugin add agent-workflow@agent-workflow
+```
+
+Codex runs the hooks of a plugin only when you trust them: type `/hooks` in a session, look at those of agent-workflow and trust them. It asks again after an update. Until then no command of the workflow changes anything.
+
+For GitHub Copilot:
+
+```bash
+copilot plugin marketplace add ErgunKargun/agent-workflow
+```
+
+```bash
+copilot plugin install agent-workflow@agent-workflow
+```
+
+Say in the [settings](settings.md) which program the orchestrator runs in, with its model and effort. No role starts when the session runs in another one. In these two programs only the roles that run with Codex can be started so far; a Claude role needs a session in Claude Code.
 
 ## 2. Install it in the project
 

@@ -10,6 +10,7 @@ The rules were tried with tests, the way roles and cards work together with real
 - An item that goes from the request to the release in a real project. The tests work with a program that stands in for GitHub.
 - The Codex roles (reviewer, documentation, refactor) with a real ChatGPT account.
 - The approval card in the desktop app and in the cloud.
+- A session in Codex or GitHub Copilot with a real model and account. The programs, the hooks and the approval were real in the trial, the model and GitHub were stand-ins.
 - A deployment to production.
 - A portfolio PR on the real site.
 - A scheduled refactoring that starts by itself on claude.ai.
@@ -22,6 +23,8 @@ Until this is done, try the roles with a small item. The merge gate alone is in 
 
 - The agents work on GitHub in your name. The hooks stop a step that is skipped by mistake or because of a trick, but GitHub cannot tell an agent that evades them on purpose from you. The hard limit is what the key of the agent does not allow: approving production and the protection of the branch.
 - The hook reads a command, not what is inside the program it starts. That is why the files a role changed are checked once more at the end.
+- In Codex no hook sees what is typed into a command that is already open. So the hook lets no shell or interpreter open that waits for input, as far as the command shows it.
+- In Codex and GitHub Copilot the agents that belong to the program are switched off in a project with this system, because nobody could check their model and their files.
 - This check covers the folder of the project and other working copies inside it. It does not look outside that folder or into Git's own folder (`.git`). It does not catch a program that hides its traces on purpose; against that the permissions you give to commands and the checks on the PR protect you.
 - Of the files that Git ignores, only `.env*`, `CLAUDE.local.md`, `.mcp.json` and the places that a `!` rule of a role closes are checked. Packages and build output are not. To protect a file in a folder that is ignored as a whole, the rule has to name its path, for example `!secrets/key.json`.
 - Nobody outside can see the model and the effort of the automatic Codex review on GitHub. You can look in the settings of Codex.
@@ -75,6 +78,6 @@ Until this is done, try the roles with a small item. The merge gate alone is in 
 ## What may change later
 
 - **Agents that run through an API.** A new provider needs a file that does the same as `scripts/codex.mjs` and a new value for `provider`. The texts of the roles, the approvals and the gate stay the same. An API is billed separately, so that would be a decision of its own.
-- **Another environment for the orchestration.** The roles are plain text, the record of an item is on GitHub, and the stage is worked out from the state on GitHub. Only the part that starts and checks a role would move: `scripts/hook.mjs` and `scripts/aw.mjs`.
+- **Another environment for the orchestration.** The roles are plain text, the record of an item is on GitHub, and the stage is worked out from the state on GitHub. Another program needs hooks that can stop a tool, an entry in `scripts/harness.mjs` and a file in `hooks/`.
 - **Use by a team.** Today only items and approvals of the owner of the repository count. Before others can approve, it has to be designed who may approve what.
 - **The form of the record.** Every record of an item has a version number. If the form changes, an old record counts as unreadable and nothing starts; such a change should wait until the open items are finished.

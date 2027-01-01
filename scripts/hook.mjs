@@ -1,4 +1,4 @@
-/** Connects the decisions of policy.mjs with the events of Claude Code. One process runs for each event. */
+/** Connects the decisions of policy.mjs with the events of the program a session runs in. One process runs for each event; harness.mjs brings the events into one form. */
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -7,10 +7,11 @@ import { listRecords } from './after.mjs';
 import { instructions, overview } from './agents.mjs';
 import { ANSWERS, answers } from './answers.mjs';
 import { readStart } from './approval.mjs';
-import { showCard, takeAnswer } from './cards.mjs';
+import { isGranted, prepareCard, showCard, SHOW, takeAnswer, takePhrase, turnEnded } from './cards.mjs';
 import { defaults, ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
+import { fromHarness, HARNESSES, mainOf, toHarness } from './harness.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { changeSession, focusOf, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
 import { quit } from './run.mjs';
@@ -23,6 +24,9 @@ import { listWork, recordRun } from './work.mjs';
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
 const SHELL_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+/** The program that started this hook, and after how many seconds the hook gives up. Claude Code is not named, because its file is the older one. */
+const [harness, limit] = Object.hasOwn(HARNESSES, process.argv[2] ?? '') ? process.argv.slice(2) : ['claude', process.argv[2]];
+const inClaude = harness === 'claude';
 const isRole = (name) => name !== 'orchestrator' && ROLES.includes(name);
 
 const say = (event, text) => (text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : null);
@@ -115,7 +119,7 @@ async function onGitHub(project) {
 function briefing({ config, errors, overrides, source, environment }, { ended, hub, on: { work, portfolio, refactor } }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
-    instructions('orchestrator', config),
+    instructions('orchestrator', config, harness),
     '## This session\n',
     `- The command \`aw\`: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Settings: ${source}. Environment: ${environment === 'cloud' ? 'cloud' : 'computer'}.`,
@@ -130,6 +134,7 @@ function briefing({ config, errors, overrides, source, environment }, { ended, h
 
 /** What was allowed for good since the last look. A program can have done that as well as the user, so the user hears of it. */
 function allowances(project, id) {
+  if (!inClaude) return '';
   const [session, { allowed }] = [readSession(project, id), answers(project.root)];
   if (!session || JSON.stringify(session.allowed) === JSON.stringify(allowed)) return '';
   saveSession(project, { ...session, allowed });
@@ -137,17 +142,28 @@ function allowances(project, id) {
   return session.allowed && added.length ? `Permanent permissions were added to ${ANSWERS}: ${added.join(', ')}. If the user chose "don't ask again" at a question, this is expected. Tell them in one sentence; if they did not choose it, they should remove the permission themselves.` : '';
 }
 
-const home = (input) => ({ dir: process.env.CLAUDE_PROJECT_DIR ?? input.cwd, session: input.session_id });
+const home = (input) => ({ dir: input.home, session: input.session_id });
 /** The project of an event. A hook has a minute, so its requests to GitHub get only a part of that. */
 function open(input) {
   const project = openProject(home(input));
   return project && { ...project, within: 20_000 };
 }
 
-/** Reads the settings for a session and prepares the role files. */
+/** Lets the user decide about a command. Claude Code asks them itself; anywhere else they answer with a message, and the command runs when it comes again. */
+async function askAbout(project, input, { reason }, command) {
+  if (inClaude) return decide({ decision: 'ask', reason });
+  const id = input.session_id;
+  if (!readSession(project, id)) return deny('The workflow does not know this session yet, so it cannot ask the user. It gets to know it with the next message of the user.');
+  const wanted = { command, cwd: input.cwd };
+  if (isGranted(project, id, wanted)) return null;
+  const { text } = await prepareCard(project, id, 'command', { ...wanted, reason, uses: harness === 'codex' ? 2 : 1 });
+  return deny(`The user has to agree to this first. ${SHOW}\n\n${text}`);
+}
+
+/** Reads the settings for a session and prepares the role files, which only Claude Code reads. */
 function prepare(input, online = false) {
   const project = readProject({ ...home(input), online });
-  return project?.config ? { ...project, errors: [...project.errors, ...writeRoles(project).errors] } : project;
+  return project?.config && inClaude ? { ...project, errors: [...project.errors, ...writeRoles(project).errors] } : project;
 }
 
 /** Introduces the workflow to a session. */
@@ -163,7 +179,7 @@ async function introduce(event, input, online) {
   const known = readSession(project, input.session_id);
   const ended = known ? {} : lastOverrides(project);
   // A command of the session does not get to know this folder in another way.
-  saveSession(project, { ...(known ?? { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, allowed: answers(project.root).allowed }), scratchpad: input.scratchpad_dir });
+  saveSession(project, { ...(known ?? { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, ...(inClaude && { allowed: answers(project.root).allowed }) }), harness, scratchpad: input.scratchpad_dir });
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
   return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, input.session_id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
@@ -172,14 +188,15 @@ async function introduce(event, input, online) {
 const handlers = {
   SessionStart: (input) => introduce('SessionStart', input, ['startup', 'resume'].includes(input.source)),
 
-  UserPromptSubmit(input) {
+  async UserPromptSubmit(input) {
     const project = open(input);
     // The plugin may have been loaded after the session had started; then this is the first chance.
     if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
     prepare(input);
-    // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on.
-    const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent);
-    return say('UserPromptSubmit', [news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
+    const typed = inClaude ? null : await takePhrase(project, input.session_id, input.prompt ?? '');
+    // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on, and Codex reports any command only when it has ended.
+    const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent && harness !== 'codex');
+    return say('UserPromptSubmit', [typed, news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
 
   async PreToolUse(input) {
@@ -190,8 +207,11 @@ const handlers = {
     const role = agent ? input.agent_type : 'orchestrator';
     const place = workplace(project, input);
     const used = { model: input.model, effort: input.effort?.level };
+    /** Reading it can take a look into a long file, so only what hands out work asks for it. */
+    const main = () => ({ harness, ...mainOf(harness, input) });
 
     if (tool === 'Agent') {
+      if (!inClaude) return decide(checkSpawn({ call, caller: { agent: agent && role, harness } }));
       const start = await readStart(project, input.session_id, place, call.subagent_type);
       const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used } });
       if (decision?.decision === 'deny') return decide(decision);
@@ -244,19 +264,22 @@ const handlers = {
     }
 
     const mine = { ...project, config: settingsFor(config, { role, small: run?.small }) };
-    const files = FILE_TOOLS[tool] && call[FILE_TOOLS[tool]] ? [call[FILE_TOOLS[tool]]] : SHELL_TOOLS.includes(tool) ? writtenFiles(call.command ?? '') : [];
+    if (call.files === null) return deny('Which files this would change could not be read. Name each one, in a patch with a line such as *** Update File: <path>.');
+    const files = call.files ?? (FILE_TOOLS[tool] && call[FILE_TOOLS[tool]] ? [call[FILE_TOOLS[tool]]] : SHELL_TOOLS.includes(tool) ? writtenFiles(call.command ?? '') : []);
     for (const file of files) {
       const reason = checkFile(mine, input, role, file, run?.portfolio);
       if (reason) return deny(reason);
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
-    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch, portfolio: run?.portfolio });
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch, portfolio: run?.portfolio, main: inClaude || /\brun\b/.test(text) ? main() : { harness } });
     if (decision?.decision === 'deny') return decide(decision);
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);
     // The files of a role are looked at when it ends. Everybody else is looked at command by command.
+    const question = decision ? await askAbout(project, input, decision, text) : null;
+    if (question && !inClaude) return question;
     if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, agent, root: place.root, text });
-    if (decision) return decide(decision);
+    if (question) return question;
     return agent ? null : say('PreToolUse', news(project, input.session_id));
   },
 
@@ -321,6 +344,11 @@ const handlers = {
 
   /** The end of a turn of the main session. Only here Claude Code says which tasks still run. */
   Stop(input) {
+    if (!inClaude) {
+      const project = open(input);
+      if (project) turnEnded(project, input.session_id);
+      return null;
+    }
     const tasks = input.background_tasks;
     const project = Array.isArray(tasks) ? open(input) : null;
     if (!project) return null;
@@ -331,26 +359,29 @@ const handlers = {
 
 let text = '';
 for await (const chunk of process.stdin) text += chunk;
-const input = JSON.parse(text);
+let input = JSON.parse(text);
 let answer;
 let late = false;
-/** Claude Code lets a call through when its hook takes too long. So the hook gives up before that, after the seconds hooks.json gives it. */
+/** Claude Code and Copilot let a call through when its hook takes too long. So the hook gives up before that, after the seconds the file in hooks/ gives it. */
 const giveUp = (seconds) => new Promise((_, reject) => {
   setTimeout(() => { late = true; reject(new Error('The check did not finish in time. If GitHub is slow, try again a little later.')); }, seconds * 1000).unref();
 });
 try {
+  input = fromHarness(harness, input);
   const work = handlers[input.hook_event_name]?.(input);
-  answer = await (process.argv[2] ? Promise.race([work, giveUp(Number(process.argv[2]))]) : work);
+  answer = await (limit ? Promise.race([work, giveUp(Number(limit))]) : work);
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
   const risky = input.hook_event_name === 'PreToolUse' && (['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
   if (risky) answer = deny(`The hook of agent-workflow could not run, so this was stopped: ${error.message}`);
   else {
     console.error(`agent-workflow: ${error.stack}`);
-    process.exitCode = 1;
+    // Codex and Copilot would take it as a refusal.
+    process.exitCode = inClaude || input.hook_event_name !== 'PreToolUse' ? 1 : 0;
   }
 }
 // A request that is still on its way would keep this program running until its time is over.
 const end = () => late && quit(process.exitCode ?? 0);
-if (answer) process.stdout.write(JSON.stringify(answer), end);
+const told = toHarness(harness, answer);
+if (told) process.stdout.write(JSON.stringify(told), end);
 else end();
