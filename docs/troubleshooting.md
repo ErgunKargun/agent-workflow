@@ -90,6 +90,7 @@ reason = "There is no corrected version; we do not use this function"
 | ... was asked for ..., the effort that ran: ... | The model does not know this effort. Type `/model` in Copilot to see which ones it offers, then change `effort` in the settings |
 | The limit of ... AI credits was used up | The role stopped early. Give it a smaller task or raise `maxCredits` in its settings |
 | The request went to another provider than GitHub Copilot | Copilot is set to a provider of its own, which may cost extra. Remove it with `/model` |
+| It cannot be read whether GitHub Copilot or another provider ran the model | Copilot named neither its provider nor AI credits. This is so with a provider of your own, and when the file with the usage is missing. Remove the provider with `/model`, or update Copilot |
 
 ## GitHub
 

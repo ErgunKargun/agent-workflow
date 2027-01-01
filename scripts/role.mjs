@@ -104,7 +104,7 @@ export async function runRole(project, session, role, read) {
   const unseen = sandboxed || late ? null : run.problem ?? (run.checked ? null : UNCHECKED);
   // Both look for files the role may not write: the hook when it ended, this once nothing of it runs any more.
   let problem = [...new Set([answer.problem ?? unseen, inspect(project, run).problem].filter(Boolean))].join('\n') || null;
-  const commits = (sandboxed && settings.write.length > 0) || role === 'documentation';
+  const commits = settings.write.length > 0 && (sandboxed || role === 'documentation');
   const { files: committed, problems } = problem || run.portfolio || !commits ? { files: [], problems: [] } : await commit(project, run, answer.text).catch((error) => ({ files: [], problems: [error.message] }));
   if (problems.length) problem = `No ${role === 'documentation' ? 'page' : 'file'} was committed, this has to be corrected first:\n${bullets(problems)}`;
   done();
