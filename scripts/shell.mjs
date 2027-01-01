@@ -28,6 +28,19 @@ const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
 
+/** Names under which a program reads the terminal or a stream it was given. A dash is the standard input. */
+const STREAM = /^(-$|\/dev\/(stdin|tty|console|pts\/|fd\/)|\/proc\/[^/]+\/fd\/)/;
+
+/**
+ * Whether what a program reads there was written before and is not typed now.
+ * @param file the name of a file, or "&" and the number of a stream; "&-" closes the input, so nothing is typed
+ * @param fed whether that is so for the standard input
+ */
+function isWritten(file, fed) {
+  if (/^(&0|-|\/dev\/(stdin|fd\/0)|\/proc\/[^/]+\/fd\/0)$/.test(file)) return fed;
+  return file === '&-' || !(file.startsWith('&') || STREAM.test(file));
+}
+
 /** The program that a command starts. A shell names it as its script. */
 export const started = ([name, ...args]) => (SHELLS.has(name) || ['node', 'source', '.'].includes(name) ? program(args.find((arg) => !arg.startsWith('-')) ?? '') : name);
 
@@ -119,7 +132,8 @@ function read(text) {
     }
   }
 
-  function finish({ words: [first = '', ...rest], writes: written, fed }) {
+  function finish({ words: [first = '', ...rest], writes: written, piped = false, inputs }) {
+    const fed = inputs.reduce((now, file) => isWritten(known(file), now), piped);
     // A command that comes out of a variable falls apart into words.
     const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
     const ways = readings([...start, ...rest.map(known)].filter((word, i) => word || i));
@@ -204,18 +218,20 @@ function read(text) {
   }
 
   function list(end) {
-    let command = { words: [], writes: [] };
+    let command = { words: [], writes: [], inputs: [] };
     let word = null;
-    let role = 'word'; // What the next word is: an argument, a file that is written, one that is read, or a here-document's end.
+    let role = 'word'; // What the next word is: an argument, a file that is written, one that is read, both, or a here-document's end.
+    let input = null; // What stands before the name of a file that becomes the standard input: "&" when it is a stream, otherwise nothing.
     let literal = false;
     const endWord = () => {
       if (word === null) return;
-      if (role === 'write') { if (!/^&?\d*-?$/.test(word)) command.writes.push(word); }
+      if (input !== null) command.inputs.push(input + word);
+      if (role === 'write' || role === 'both') { if (!/^(&?\d*-?|>\(\))$/.test(word)) command.writes.push(word); }
       else if (role === 'here') waiting.push({ end: word, literal, command });
       else if (role === 'word') command.words.push(word);
-      [word, role, literal] = [null, 'word', false];
+      [word, role, input, literal] = [null, 'word', null, false];
     };
-    const endCommand = (fed = false) => { endWord(); finish(command); command = { words: [], writes: [], fed }; };
+    const endCommand = (piped) => { endWord(); finish(command); command = { words: [], writes: [], piped, inputs: [] }; [role, input] = ['word', null]; };
     const add = (value) => { word = (word ?? '') + value; };
     while (at < text.length) {
       const c = text[at];
@@ -226,13 +242,18 @@ function read(text) {
       else if (text.startsWith('$(', at) || c === '`') add(substitution());
       else if (text.startsWith('${', at)) { const close = text.indexOf('}', at); if (close < 0) fail(); add(text.slice(at, close + 1)); at = close + 1; }
       else if (c === '#' && word === null) { const stop = text.indexOf('\n', at); at = stop < 0 ? text.length : stop; }
+      else if ('<>'.includes(c) && text[at + 1] === '(') { substitution(); add(`${c}()`); }
       else if (c === '<' || c === '>') {
-        if (/^\d+$/.test(word ?? '')) word = null; // The number of a stream, as in "2>".
+        const stream = /^(\d+|\{\w+\})$/.test(word ?? '') ? word : ''; // As in "2>" or "{log}>".
+        if (stream) word = null;
         endWord();
-        const [operator] = /^(<<<|<<-?|<&|<|>>|>&|>\||>)/.exec(text.slice(at, at + 3));
+        const [operator] = /^(<<<|<<-?|<&|<>|<|>>|>&|>\||>)/.exec(text.slice(at, at + 3));
         at += operator.length;
-        role = operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
-        if (role !== 'write') command.fed = true;
+        role = operator === '<>' ? 'both' : operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
+        if (c === '<' && ['', '0'].includes(stream)) {
+          if (operator.startsWith('<<')) command.inputs.push('the text itself');
+          else input = operator === '<&' ? '&' : '';
+        }
       } else if (c === '\n') { endCommand(); at++; hereDocuments(); }
       else if (';&|()'.includes(c)) {
         // Not "&&", "&>" or "|&", and not the "&" with which PowerShell starts a program.
@@ -260,10 +281,10 @@ function read(text) {
 
 /**
  * The simple commands of a text, including those inside `bash -c`, `$(...)` and here-documents for a shell.
- * A substitution leaves "$()" in the word it was part of. A variable is replaced when this text sets it exactly once, to something plain.
+ * A substitution leaves "$()" in the word it was part of, or "<()" when it stands for a file. A variable is replaced when this text sets it exactly once, to something plain.
  * A command behind another program, as in `sudo -u me git push`, is listed as well. Where that program can be read in two ways, both are.
  * @returns {{ argv: string[], writes: string[], elsewhere: boolean, fed?: true }[] | null} null when the text cannot be read, for example an open quote.
- *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings; `fed` one that reads what a pipe or a file brings
+ *   `elsewhere` marks a command that another program starts, perhaps in another folder or with other settings; `fed` one whose standard input is a pipe or a file
  */
 export const commands = (text) => read(text)?.found ?? null;
 
@@ -291,27 +312,49 @@ const PROMPTS = [
   { name: /^(source|\.)$/, waits: /^$/, given: /^$/, takes: /^$/ },
 ];
 
-/** The standard input by another name. */
-const STDIN = /^(-|\/dev\/(stdin|tty|fd\/0)|\/proc\/self\/fd\/0)$/;
+/** Programs that pass on what they read, and how many words without a dash they take before the names of files. */
+const FILTERS = [[/^(tee|tr)$/, Infinity], [/^([gmn]?awk|sed|[ef]?grep)$/, 1], [/^(cat|tac|rev|nl|sort|uniq|head|tail|cut|fold|paste)$/, 0]];
 
-/** Whether a text opens a shell or the like that waits for what is typed. No hook sees what is typed there later. */
-export const opensPrompt = (text) => (commands(text) ?? []).some(({ argv: [name, ...args], fed }) => {
-  if (name === 'tmux') return /^(|(new(-session)?|a|at|attach(-session)?)\b(?!.* -[a-zA-Z]*d).*)$/.test(args.join(' '));
-  if (name === 'screen') return !/(^| )-([dD]\w*|ls|list|wipe|X|v)\b/.test(args.join(' '));
+/** Whether a command passes on its standard input. */
+function passesOn([name, ...args]) {
+  const [, own] = FILTERS.find(([names]) => names.test(name)) ?? [];
+  // A number belongs to an option, as in "head -n 5", unless it can be the script, as in "awk 1".
+  const files = args.filter((arg) => !/^-./.test(arg) && (own > 0 || !/^\d+$/.test(arg)));
+  return own !== undefined && (files.length <= own || files.some((file) => STREAM.test(file)));
+}
+
+/** Where a shell or an interpreter takes its commands from: "prompt" when it asks for them in any case, a file or the standard input "-", or null when the command line or a script says them. */
+function sourceOf([name, ...args]) {
+  const prompt = (opens) => (opens ? 'prompt' : null);
+  if (name === 'tmux') return prompt(/^(|(new(-session)?|a|at|attach(-session)?)\b(?!.* -[a-zA-Z]*d).*)$/.test(args.join(' ')));
+  if (name === 'screen') return prompt(!/(^| )-([dD]\w*|ls|list|wipe|X|v)\b/.test(args.join(' ')));
   const program = PROMPTS.find((one) => one.name.test(name));
-  if (!program) return false;
+  if (!program) return null;
   let hasCommand = false;
   for (const [i, arg] of args.entries()) {
     const pair = `${arg} ${args[i + 1] ?? ''} `;
-    if (program.waits.test(pair) || program.waits.test(arg)) return true;
-    if (STDIN.test(arg) || program.reads?.test(pair)) return !fed || arg === '/dev/tty';
+    if (program.waits.test(pair) || program.waits.test(arg)) return 'prompt';
+    if (program.reads?.test(pair)) return '-';
+    if (STREAM.test(arg) || arg === '<()') return arg;
     if (program.given.test(pair)) hasCommand = true;
     const isScript = !/^[-+]/.test(arg) && arg !== program.verb && !program.takes.test(`${args[i - 1] ?? ''} `);
     // What follows belongs to the command or the script.
-    if (isScript || (hasCommand && !program.goesOn)) return false;
+    if (isScript || (hasCommand && !program.goesOn)) return null;
   }
-  return !hasCommand && !fed;
-});
+  return hasCommand ? null : '-';
+}
+
+/** Whether a text opens a shell or the like that waits for what is typed, or passes that on to one. No hook sees what is typed there later. */
+export function opensPrompt(text) {
+  const all = commands(text) ?? [];
+  const typed = all.some(({ argv, fed }) => !fed && passesOn(argv));
+  return all.some(({ argv, fed }) => {
+    // The result of a substitution is run.
+    if (argv[0]?.includes('$()') && typed) return true;
+    const source = sourceOf(argv);
+    return source !== null && (source === 'prompt' || (source === '<()' ? typed : !isWritten(source, fed && !typed)));
+  });
+}
 
 /** Whether a program may go on after the command that started it. Claude Code knows nothing of such a program. In a text that cannot be read any sign of it counts. */
 export const leavesRunning = (text) => read(text)?.goesOn ?? PERHAPS.test(text);
