@@ -27,6 +27,8 @@ function model(value, { provider }) {
   // Only full names: an alias such as "opus" moves to a newer model without anyone asking for it.
   if (provider === 'anthropic') return /^claude-[a-z0-9-]*\d[a-z0-9-]*(\[1m\])?$/.test(value) || 'must be the full name of a Claude model, for example claude-opus-5-6';
   if (provider === 'openai') return /^(?!claude)[a-z][a-z0-9.-]*$/.test(value) || 'must be the full name of a Codex model, for example gpt-6.3-astra';
+  // Copilot offers the models of several makers. With "auto" it would choose one itself.
+  if (provider === 'github') return /^[a-z][a-z0-9.-]*\d[a-z0-9.-]*$/.test(value) || 'must be the full name of a model of GitHub Copilot, for example gemini-4-neon';
   return true; // The provider itself is reported.
 }
 
@@ -37,7 +39,7 @@ function approval(value, _settings, role) {
   return missing.length === 0 || `this role cannot do without these approvals: ${missing.join(', ')}`;
 }
 
-const MAIN = { provider: oneOf('anthropic'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'the orchestrator cannot be switched off', write: texts };
+const MAIN = { provider: oneOf('anthropic', 'openai', 'github'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'the orchestrator cannot be switched off', write: texts };
 const ROLE = {
   provider: oneOf('anthropic', 'openai'), model, effort: oneOf(...EFFORTS), enabled: flag,
   mode: (value, _settings, role) => oneOf('auto', 'manual', ...(role === 'refactor' ? ['scheduled'] : []))(value),

@@ -43,7 +43,14 @@ export const releaseQuestion = ({ version, items, production, url }) => ({
   options: options('Etiket ve GitHub sürümü oluşur. Geri alınmaz, düzeltme yeni bir sürümle gelir.', 'Şimdi değil', 'Hiçbir şey yayınlanmaz.'),
 });
 
-/** What Claude Code shows when it asks for a permission. */
+/** The card as a message, for a program in which nobody can click an answer. */
+export const typedCard = ({ header, question, options: [yes, no] }, phrase) => [
+  `**${header}** ${question}`, '', `Onaylamak için tam olarak şunu yaz: ${phrase}`, yes.description, '', `${no.label}: ${no.description}`,
+].join('\n');
+/** What the user is asked before a command that needs their yes, in the same form. `cwd` is given when it runs outside of the project's own folder. */
+export const permissionQuestion = (reason, command, cwd) => ({ header: 'İzin', question: `${reason}${cwd ? ` Klasör: ${cwd}` : ''}\n\n\`\`\`\n${command}\n\`\`\``, options: options('Komut bir kez çalışır.', 'İstemiyorsan', 'Başka bir şey yaz, komut çalışmaz.') });
+
+/** What the user is asked for a permission. */
 export const PERMISSION = {
   card: 'Onay kartı',
   startRole: (role) => `${role} yalnızca sen isteyince çalışan bir rol. Başlatılsın mı?`,

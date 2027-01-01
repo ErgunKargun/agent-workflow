@@ -123,7 +123,7 @@ test('set changes the settings of this session only and at once', (t) => {
   assert.equal(existsSync(join(home, 'tree', '.claude')), false);
   assert.match(aw('config set agents.orchestrator.effort high').text, /\/effort high/);
   assert.match(aw('config set security.blockAt medium').text, /gate and the checks on GitHub do not know the settings of a session\. security\.blockAt changes there/);
-  assert.match(aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: '' }).text, /belongs to an open Claude Code session/);
+  assert.match(aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: '' }).text, /belongs to an open session/);
 });
 
 test('set refuses a wrong value and writes nothing', (t) => {

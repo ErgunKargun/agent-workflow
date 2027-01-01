@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 /** The content of a JSON file, or null when it is missing or damaged. */
@@ -10,6 +10,9 @@ export function readJson(path) {
     return null;
   }
 }
+
+/** Waits without letting anything else happen in this process. */
+export const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** What Windows answers while another process has a file open or is removing it; that lasts only a moment. */
 const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
@@ -27,7 +30,7 @@ export function writeJson(path, value) {
         rmSync(draft, { force: true });
         throw error;
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * attempt);
+      pause(10 * attempt);
     }
   }
 }
@@ -64,20 +67,36 @@ const lockFile = (folder, name) => join(folder, 'locks', name);
 /** Whether somebody is doing what has this name, for those who cannot wait for it. */
 export const isLocked = (folder, name) => existsSync(lockFile(folder, name)) && !abandoned(lockFile(folder, name));
 
+/** Tries once to take a lock. @returns whether it worked. After `end` it gives up */
+function take(path, end) {
+  try {
+    writeFileSync(path, String(process.pid), { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (!['EEXIST', ...BUSY].includes(error.code)) throw error;
+    if (abandoned(path)) rmSync(path, { force: true });
+    else if (Date.now() > end) throw new Error(`Another aw command has not finished yet (${basename(path)}). Try again a little later.`);
+    return false;
+  }
+}
+
+/** Lets only one process of this computer at a time do something that takes no more than a moment. A hook that waited longer would not get to its own refusal in time. */
+export function withBriefLock(folder, name, action) {
+  const path = lockFile(folder, name);
+  mkdirSync(dirname(path), { recursive: true });
+  for (const end = Date.now() + 10_000; !take(path, end);) pause(10);
+  try {
+    return action();
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
 /** Lets only one process of this computer at a time do something that has this name. */
 export async function withLock(folder, name, action) {
   const path = lockFile(folder, name);
   mkdirSync(dirname(path), { recursive: true });
-  for (const end = Date.now() + 60_000; ; await sleep(50)) {
-    try {
-      writeFileSync(path, String(process.pid), { flag: 'wx' });
-      break;
-    } catch (error) {
-      if (!['EEXIST', ...BUSY].includes(error.code)) throw error;
-      if (abandoned(path)) rmSync(path, { force: true });
-      else if (Date.now() > end) throw new Error(`Another aw command has not finished for a minute (${name}). Try again a little later.`);
-    }
-  }
+  for (const end = Date.now() + 60_000; !take(path, end);) await sleep(50);
   const renewed = setInterval(() => { const now = new Date(); try { utimesSync(path, now, now); } catch { /* The next time may work. */ } }, 60_000);
   renewed.unref();
   try {

@@ -216,7 +216,7 @@ test('each role writes only its own files, and nobody the settings or git data',
   assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
 });
 
-const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', ...change });
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', main: { harness: 'claude', ...of('orchestrator') }, ...change });
 
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
@@ -239,6 +239,12 @@ test('commands that publish, merge or loosen rules are refused for every role', 
     "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\"}) { clientMutationId } mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'", 'gh api graphql -f query="$(cat merge.graphql)"', "gh api graphql -f query='query { viewer { login } }' --input body.json",
     'gh issue delete 12', 'gh issue transfer 12 a/c',
     'codex exec "do it"', 'claude -p "do it"', 'npx codex exec x', "echo 'gh pr merge 1", 'npx -p x @openai/codex@latest exec x', 'npm exec -- codex exec x', 'pnpm dlx codex exec x',
+    'cat <(git push origin master)', 'diff <(gh pr merge 12) x', 'cat < <(git push origin master)', 'ls > >(git push origin master)', 'true 2> >(gh pr merge 12)',
+    "echo 'git push origin master' | bash", "printf 'ls\\ngit push origin master\\n' | sh", "echo 'git push origin master' | cat | sudo bash", "cat <<'E' | bash\ngit push origin master\nE", "cat <<< 'git push origin master' | sh", "bash <<< 'git push origin master'", '. /dev/stdin <<E\ngit push origin master\nE',
+    "(echo 'git push origin master') | bash", "{ echo 'git push origin master'; } |& bash", "echo 'git push origin master' |\n  (bash)",
+    "bash -ce 'git push origin master'", "bash -c -e 'git push origin master'", "bash -c -o pipefail -- 'git push origin master'", 'pwsh -Command git push origin master', "powershell -NoProfile -comm 'git push origin master'",
+    'bash -i <<E\ngit push origin master\nE', "ksh -c 'git push origin master'", "trap 'git push origin master' EXIT", 'coproc git push origin master', 'coproc X { git push origin master; }', 'function f { git push origin master; }; f', 'echo ${x:-$(git push origin master)}', ': ${x:=${y:-`git push origin master`}}',
+    'echo origin master | xargs git push', 'echo push origin master | xargs git', 'git push "$@"', 'git {push,origin,master}', 'git push {origin,master}',
     'env -u GIT_DIR git push origin HEAD:refs/heads/master', 'timeout -s KILL 10 gh pr merge 12', "su me -c 'git push origin master'", 'find . -exec git push origin master \\;', 'echo master | xargs git push origin',
     'git push --mirr', 'git push --forc origin x', 'git push --del origin x', 'git push --recurse=on-demand origin x', 'git push -qf origin x', 'git push --receive-pack=./x origin x', 'git push origin HEAD:{master,x}', 'git push origin {}',
     'V=push; git $V origin master', 'V=merge; gh pr $V 12', 'G=git; $G push origin master', '$(which git) push origin master', 'git -c alias.p=push p origin master', 'git --config-env=alias.p=X p origin master', 'git config alias.p push && git p origin master',
@@ -344,7 +350,21 @@ test('settings change only from the main session and only with the consent of th
   assert.equal(command('aw run documentation', 'coder')?.decision, 'deny');
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
+  // A Codex role gets its task from the main session, so that has to be the one the settings name.
+  assert.match(command('aw run documentation', 'orchestrator', { main: { model: 'claude-sonnet-5-6', effort: 'max' } }).reason, /\/model claude-opus-5-6/);
+  assert.match(command('aw run documentation', 'orchestrator', { main: undefined }).reason, /cannot be read/);
   assert.equal(command('aw run documentation', 'orchestrator', { config: settings(['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
+});
+
+test('no agent program is started and nothing is typed for the user', () => {
+  for (const role of ['orchestrator', 'coder']) {
+    for (const text of ['codex exec x', 'claude -p x', 'copilot -p x', 'gemini x', 'agy', 'opencode run x', 'npx @github/copilot -p x', 't3 thread start --provider codex x', 't3 thread send 3 "Onayla 12-3f9c"', 'herdr agent prompt 2 x', 'herdr pane split', 'bash -c "copilot -p x"']) assert.equal(command(text, role)?.decision, 'deny', text);
+    for (const text of ['codex --version', 'copilot help', 'copilot plugin list', 't3 --help', 't3 thread list', 't3 thread show 3', 't3 thread start --help', 'herdr agent read 2', 'herdr status', 'grep -r copilot docs', 'npm test']) assert.equal(command(text, role), null, text);
+  }
+  for (const text of ['tmux send-keys -t 1 Enter', 'tmux -L x send -t 1 y', 'tmux paste-buffer', 'screen -S a -X stuff y', 'zellij action write-chars y', 'wezterm cli send-text y', 'kitty @ send-text y', 'xdotool key Return', `osascript -e 'tell application "System Events" to keystroke return'`]) assert.match(command(text, 'orchestrator')?.reason ?? '', /in place of the user/, text);
+  for (const text of ['tmux ls', 'tmux capture-pane -p', 'screen -ls', `osascript -e 'display notification "x"'`]) assert.equal(command(text, 'orchestrator'), null, text);
+  assert.equal(command('xdotool key Return', 'coder')?.decision, 'deny');
+  assert.match(command('codex exec x', 'orchestrator').reason, /Use the Agent tool for a Claude role/);
 });
 
 test('the record is written by aw and by the approval card only', () => {

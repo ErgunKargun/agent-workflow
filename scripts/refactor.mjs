@@ -44,7 +44,7 @@ export const startRefactor = alone(async (project, session, { name, scheduled = 
   const { root, config: { agents: { refactor: { enabled, mode } } }, environment, folder } = project;
   if (!enabled) throw new Error('The refactor role is off, so nothing starts. The user can switch it on: aw config set agents.refactor.enabled true');
   if (scheduled && mode !== 'scheduled') throw new Error('The settings know of no schedule for refactoring, so a scheduled run does nothing. The user stops the task on claude.ai/code/routines.');
-  if (!readSession(project, session)) throw new Error('A refactoring is only done in an open Claude Code session.');
+  if (!readSession(project, session)) throw new Error('A refactoring is only done in an open session.');
   const state = await readRefactor(project);
   const { pull, waitsFor, why, next } = state;
   if (scheduled && pull && waitsFor !== 'orchestrator') throw new Error(`The last refactoring pull request is still open, and no new one begins before it is finished: ${pull.url}\n${why} ${next}`);

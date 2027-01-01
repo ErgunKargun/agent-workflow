@@ -39,6 +39,8 @@ You are asked before a command runs that changes a setting, gives an item up, ta
 
 The card approves only the text the document has at that moment. Every answer other than "Onayla" (approve) asks for a change. If the text changes later, the approval ends by itself and a new card comes. No role that writes code starts until both approvals are valid.
 
+In Codex and GitHub Copilot the card is a message that ends with a sentence such as "Onayla 12-3f9c". You approve by writing exactly this sentence as your next message. It belongs to this one card and counts only once the turn that showed the card has ended, so nothing the agent wrote itself can approve. Commands that need your permission ask for it in the same way.
+
 An item that changes a single behaviour and touches no data, outside interface, dependency or security is **small**. Both documents are then written briefly and one card comes. Analyst, designer and tester do not work on it; the review, the checks and the conditions for a merge stay the same.
 
 The mark at the end of a criterion in the document says how it is checked:

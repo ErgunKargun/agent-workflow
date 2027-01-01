@@ -3,11 +3,11 @@ title: Architecture
 description: The parts, where information is kept and who enforces the rules.
 ---
 
-The system is a Claude Code plugin, a few GitHub Actions and templates that are copied into a project. It has no server, no database and no dependencies; its scripts use only Node.
+The system is a plugin for Claude Code, Codex and GitHub Copilot, a few GitHub Actions and templates that are copied into a project. It has no server, no database and no dependencies; its scripts use only Node.
 
 ```mermaid
 flowchart TD
-  user([You]) <--> main[Orchestrator: Claude Code session]
+  user([You]) <--> main["Orchestrator: your session in Claude Code, Codex or Copilot"]
   main --> roles[Claude roles: subagents]
   main --> codex[Codex roles: codex exec]
   hooks{{Hooks}} -. check .-> main
@@ -32,9 +32,11 @@ The texts of the roles only show the way. Three layers enforce the rules, and no
 
 | Layer | Where it runs | What it stops |
 |---|---|---|
-| Hooks | In the Claude Code session | A role that starts without approval, a model or effort other than in the settings, a file the role may not write, a push to the default branch, a merge of a PR, an approval written by hand |
+| Hooks | In your session | A role that starts without approval, a model or effort other than in the settings, a file the role may not write, a push to the default branch, a merge of a PR, an approval written by hand |
 | Gate and checks | In GitHub Actions | A PR whose last commit was not reviewed, that lacks a test or a criterion, that has a vulnerability or that differs from the approved documents |
 | Protection of the branch | On GitHub | A change without a PR, a check that has not passed, force pushes, deletion |
+
+Claude Code, Codex and GitHub Copilot tell a hook the same things in different words. `scripts/harness.mjs` brings them into one form, so there is one set of rules. What differs is how you approve: a card in Claude Code, a [sentence](usage.md#approval) in the other two.
 
 The Codex roles do not pass through the hooks. `aw run` starts them, makes the same checks and runs Codex in a sandbox without network. The hooks do not touch commands that you type in a terminal yourself.
 

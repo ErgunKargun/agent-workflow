@@ -124,7 +124,7 @@ function copyOf(project, session, branch) {
  */
 export async function preparePortfolio(project, session) {
   const known = readSession(project, session);
-  if (!known) throw new Error('The portfolio can only be updated in an open Claude Code session.');
+  if (!known) throw new Error('The portfolio can only be updated in an open session.');
   const { site, release, record } = await withLock(project.folder, 'portfolio', async () => {
     const found = await lookUp(project);
     const { tag, commit: sha, at } = found.release;

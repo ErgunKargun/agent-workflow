@@ -84,6 +84,7 @@ async function main() {
   const project = ['provider', 'model', 'effort'].filter((key) => values[key]).reduce((all, key) => withValue(all, `agents.${role}.${key}`, values[key]), { version: 1, skills: Object.fromEntries(Object.keys(skills).map((name) => [name, false])) });
   const { config, errors } = resolve({ project, environment: 'local' });
   if (errors.length) throw new Error(errors.join('\n'));
+  if (role === 'orchestrator' && config.agents[role].provider !== 'anthropic') throw new Error('The orchestrator can only be measured in Claude Code. Leave out --provider.');
   for (let i = 0; i < Number(values.runs); i++) {
     const result = await measure(role, config);
     say(result.checks.map(({ measure: kind, name, passed, detail }) => `${passed ? '✔' : '✘'} ${kind}: ${name}${detail ? `\n    ${detail.replaceAll('\n', '\n    ')}` : ''}`));

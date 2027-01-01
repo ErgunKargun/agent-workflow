@@ -1,6 +1,6 @@
 /** The commands of `aw` for work items: what they take and what they print. */
 import { listRecords } from './after.mjs';
-import { ITEM_CARDS, prepareCard } from './cards.mjs';
+import { ITEM_CARDS, prepareCard, SHOW } from './cards.mjs';
 import { bullets, current, input, refuse, say, session, table, WAITS } from './cli.mjs';
 import { defaults, ROLES } from './config.mjs';
 import { cancel, commitDocs, finish, openPull, resume, start, wait } from './flow.mjs';
@@ -54,10 +54,11 @@ function select(project, number) {
 
 /** Prints a card for the main session. Returns false when there is nothing to ask. */
 async function offer(project, kind, wanted) {
-  if (!readSession(project, session)) refuse('An approval card can only be shown in an open Claude Code session.');
-  const card = await prepareCard(project, session, kind, wanted);
-  if (card) say('The card is ready. Call the AskUserQuestion tool with exactly this:', JSON.stringify({ questions: [card] }, null, 2));
-  return Boolean(card);
+  if (!readSession(project, session)) refuse('An approval card can only be shown in an open session of Claude Code, Codex or GitHub Copilot.');
+  const { question, text } = await prepareCard(project, session, kind, wanted) ?? {};
+  if (question) say('The card is ready. Call the AskUserQuestion tool with exactly this:', JSON.stringify({ questions: [question] }, null, 2));
+  if (text) say(SHOW, '', text);
+  return Boolean(question ?? text);
 }
 
 const describe = ({ number, title, url }, { stage, waitsFor, why, next, pull }) => [

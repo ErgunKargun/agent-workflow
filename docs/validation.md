@@ -40,6 +40,7 @@ These trials used the Turkish version of the texts. The texts were translated in
 - **The label `hold`:** it was removed from a real PR of this repository; the gate looked by itself within half a minute.
 - **Tests of the tests:** in the files that hold the rules every condition was broken one by one; where no test noticed, a test was added.
 - **Roles:** seven roles were measured on the same small item. Orchestrator, analyst, designer and coder passed every check with their default settings. The measure of the tester was corrected afterwards, so it has to be measured again. Reviewer and documentation were tried with a small Claude model in place of Codex. The results are on the page [Measuring the roles](measuring.md).
+- **Codex and GitHub Copilot:** on 1 January the plugin was installed in Codex CLI 0.180.0 and GitHub Copilot CLI 1.0.129, in a temporary project. The programs, their hooks and the plugin were real, the model and GitHub were stand-ins. In both the text of the workflow reached the model whole, two forbidden writes were refused, a document was approved only by the sentence of its card after the turn had ended, and a command that needs permission ran only after its own sentence.
 - **Installation:** the plugin passes `claude plugin validate`; six skills of others were installed from the marketplace file into a separate folder.
 
 ## What is left

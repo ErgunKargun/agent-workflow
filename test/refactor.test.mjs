@@ -98,7 +98,7 @@ test('a refactoring gets a branch of its own', (t) => {
   fails('refactor start a b', /Usage|aw refactor start/);
   fails('refactor start --other', /aw refactor start/);
   fails('refactor later', /aw refactor start/);
-  fails('refactor start', /only done in an open Claude Code session/, { CLAUDE_CODE_SESSION_ID: 'unknown' });
+  fails('refactor start', /only done in an open session/, { CLAUDE_CODE_SESSION_ID: 'unknown' });
 });
 
 test('the role works only on that branch', (t) => {

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readSession, saveSession } from '../scripts/project.mjs';
+import { changeSession, readSession } from '../scripts/project.mjs';
 import { defaults } from '../scripts/config.mjs';
 import { CONFIG, contextOf, HOOK, hooked, item, MAIN } from './support.mjs';
 
@@ -236,13 +236,12 @@ test('the main session hears once of what was allowed for good', (t) => {
   assert.equal(next(), '');
   // The temporary settings of the session stay as they are.
   const place = { common: join(work.root, '.git') };
-  saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
+  changeSession(place, 's1', { overrides: { agents: { coder: { effort: 'max' } } } });
   allow('Read');
   assert.match(next(), /added to .*: `Read`/);
-  const { allowed, ...session } = readSession(place, 's1');
-  assert.deepEqual(session.overrides, { agents: { coder: { effort: 'max' } } });
+  assert.deepEqual(readSession(place, 's1').overrides, { agents: { coder: { effort: 'max' } } });
   // Without a record of the start nobody can say what is new.
-  saveSession(place, session);
+  changeSession(place, 's1', { allowed: undefined });
   assert.equal(next(), '');
 });
 
@@ -270,7 +269,7 @@ test('temporary settings belong to one session', (t) => {
   const place = { common: join(work.root, '.git') };
   const effort = () => /\neffort: (.+)\n/.exec(readFileSync(agentFile('coder'), 'utf8'))[1];
   hook('SessionStart', { source: 'startup' });
-  saveSession(place, { ...readSession(place, 's1'), overrides: { agents: { coder: { effort: 'max' } } } });
+  changeSession(place, 's1', { overrides: { agents: { coder: { effort: 'max' } } } });
   assert.equal(hook('UserPromptSubmit', { prompt: 'x' }), null);
   assert.equal(effort(), 'max');
   // The next session works with the settings of the project and says so. The first one keeps its own.
@@ -286,7 +285,7 @@ test('the settings of another session do not hide who writes', (t) => {
   const { work, hook, role, runs } = hooked(t);
   const place = { common: join(work.root, '.git') };
   for (const session of ['s1', 's2']) hook('SessionStart', { source: 'startup' }, { session });
-  const change = (session, agents) => saveSession(place, { ...readSession(place, session), overrides: { agents } });
+  const change = (session, agents) => changeSession(place, session, { overrides: { agents } });
   const starts = (session, type) => hook('PreToolUse', { ...MAIN, tool_name: 'Agent', tool_input: { subagent_type: type, prompt: 'x' } }, { session })?.hookSpecificOutput;
   const reads = (session) => hook('PreToolUse', { ...role('coder'), tool_name: 'Read', tool_input: {} }, { session });
   hook('SubagentStart', role('coder'));

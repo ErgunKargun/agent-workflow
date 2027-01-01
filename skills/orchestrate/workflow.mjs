@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readStart } from '../../scripts/approval.mjs';
 import { showCard, takeAnswer } from '../../scripts/cards.mjs';
 import { checkStart } from '../../scripts/policy.mjs';
-import { readProject, saveSession } from '../../scripts/project.mjs';
+import { changeSession, readProject } from '../../scripts/project.mjs';
 
 export function openWorkflow(dir, environment, askUser) {
   if (!['local', 'cloud'].includes(environment)) throw new Error('Choose local or cloud');
@@ -15,7 +15,7 @@ export function openWorkflow(dir, environment, askUser) {
     return project;
   }
   const project = current();
-  saveSession(project, { id, root: project.root, startedAt: Date.now(), overrides: {} });
+  changeSession(project, id, { id, host: true, root: project.root, startedAt: Date.now(), overrides: {} });
   return {
     env, environment, settings: current,
     async gate(role) {

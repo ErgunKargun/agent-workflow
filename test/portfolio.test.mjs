@@ -73,7 +73,7 @@ test('a release that is out leads to the portfolio, and the merge there to the e
 test('the update is prepared once and continued after an interruption', (t) => {
   const it = released(t);
   const { ok, fails, site, copy, code, github, session, work } = it;
-  fails('portfolio', /only be updated in an open Claude Code session/, { CLAUDE_CODE_SESSION_ID: 'unknown' });
+  fails('portfolio', /only be updated in an open session/, { CLAUDE_CODE_SESSION_ID: 'unknown' });
   // Git may know no name of the owner yet.
   ok('portfolio', { GIT_CONFIG_GLOBAL: join(it.folder, 'none') });
   const first = copy();

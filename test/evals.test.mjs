@@ -290,7 +290,7 @@ test('results of two settings stand side by side, the better one first', () => {
 
 test('the command refuses what it cannot measure', (t) => {
   const evals = command(t, { claude: {}, codex: {} });
-  for (const [args, expected] of [[['devops'], /roles that can be measured/], [['coder', 'high'], /roles that can be measured/], [['coder', '--runs', '10'], /--runs/], [['coder', '--model', 'opus'], /claude-opus-5-6/], [['orchestrator', '--provider', 'openai'], /orchestrator\.provider/]]) {
+  for (const [args, expected] of [[['devops'], /roles that can be measured/], [['coder', 'high'], /roles that can be measured/], [['coder', '--runs', '10'], /--runs/], [['coder', '--model', 'opus'], /claude-opus-5-6/], [['orchestrator', '--provider', 'openai', '--model', 'gpt-6.3-astra'], /only be measured in Claude Code/]]) {
     const { status, text: output, stored } = evals(...args);
     assert.equal(status, 1);
     assert.match(output, expected);

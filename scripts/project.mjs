@@ -1,10 +1,10 @@
 /** The project a hook or a command works in: which settings count, and what is remembered beside Git's own data. */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { writeAgents } from './agents.mjs';
 import { parseSettings, resolve } from './config.mjs';
 import { defaultBranch, fileAt, locate } from './git.mjs';
-import { readFolder, readJson, writeJson } from './store.mjs';
+import { readFolder, readJson, withBriefLock, writeJson } from './store.mjs';
 
 export const SETTINGS = '.agentic/config.json';
 const stateFile = ({ common }) => join(common, 'agentic', 'state.json');
@@ -30,9 +30,15 @@ function readSettings({ root }, { online, old }) {
 const sessionFile = ({ common }, id) => join(common, 'agentic', 'sessions', `${id.replace(/[^\w-]/g, '_')}.json`);
 /** What is remembered of a session: where it was started and its temporary settings. */
 export const readSession = (place, id) => (id ? readJson(sessionFile(place, id)) : null);
-export const saveSession = (place, session) => writeJson(sessionFile(place, session.id), session);
-/** Changes some of it. A value of undefined is forgotten. */
-export const changeSession = (place, id, values) => saveSession(place, { ...readSession(place, id), ...values });
+/**
+ * Changes some of it, while no other process does. A value of undefined is forgotten.
+ * @param change the new values, or what gives them for the values there are. With null everything stays as it is
+ */
+export const changeSession = (place, id, change) => withBriefLock(join(place.common, 'agentic'), basename(sessionFile(place, id)), () => {
+  const known = readSession(place, id);
+  const values = typeof change === 'function' ? change(known) : change;
+  if (values) writeJson(sessionFile(place, id), { ...known, ...values });
+});
 /** What a session works on: an item, the copy of the portfolio or the branch of a refactoring. */
 export function focusOf(place, id) {
   const { work = null, small = false, portfolio = null, refactor = null } = readSession(place, id) ?? {};
