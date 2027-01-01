@@ -13,13 +13,13 @@ Two commands first: `aw doctor` checks the installation, `aw status 12` checks a
 | The main session runs with ..., the settings say ... | Type `/model claude-opus-5-6` |
 | The model of the main session cannot be read | Claude Code is too old: `claude update`. In Codex and GitHub Copilot choose the model once more with `/model` |
 | This session runs in ..., but the settings want the main session in ... | Open the project in that program, or say that this one is meant: `agents.orchestrator.provider`, `.model` and `.effort` |
-| The hooks of agent-workflow do not run in this session of ... | In Codex type `/hooks` and trust those of agent-workflow; this is needed again after an update. Then start a new session |
+| The hooks of agent-workflow do not run in this session of ... | In Codex type `/hooks` and trust those of agent-workflow; this is needed again after an update. Then start a new session. If one program was started inside another, the hooks have to run in both |
 | ... role needs a valid approval of the ... | The document has changed or was not approved. Ask for a new card |
 | ... in this copy is not the approved text | `aw resume 12` to get the approved text, a new card to get the change approved |
 | ... still seems to be at work | Wait until it has ended. If it stopped because the session was closed: `aw runs end <id>` |
 | While the role started, another branch was checked out in this copy | Another session in the same folder has changed the branch. `aw resume 12`, then start the role again |
 | While the role started, the session turned to other work | Start the role again with `aw resume 12` for the item it was meant for |
-| Another aw command has not finished for a minute | The command of another session in the same folder is still running. Try again a little later |
+| Another aw command has not finished yet | The command of another session in the same folder is still running. Try again a little later |
 | ... runs only when the user asks for it, and a run that has ended cannot go on | The role is started again, and you are asked for permission |
 | ... its tries are used up | Read the evidence of the failure. If you want to go on: `aw retry 12 <role>`; for the portfolio and a refactoring leave the number out |
 | ... role was not as the settings want it and was written again | Write one more message; Claude Code reads the new file then |

@@ -13,7 +13,7 @@ import { currentBranch, locate, pushSettings } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
 import { fromHarness, HARNESSES, mainOf, toHarness } from './harness.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
-import { changeSession, focusOf, lastOverrides, openProject, readProject, readSession, saveSession, SETTINGS, writeRoles } from './project.mjs';
+import { changeSession, focusOf, lastOverrides, openProject, readProject, readSession, SETTINGS, writeRoles } from './project.mjs';
 import { quit } from './run.mjs';
 import { begin, claim, goOn, inspect, keepWatching, news, openTasks, readRun, readRuns, saveCommand, saveRun, saveTask, settle, tokensOf, watch } from './runs.mjs';
 import { leavesRunning } from './shell.mjs';
@@ -137,7 +137,7 @@ function allowances(project, id) {
   if (!inClaude) return '';
   const [session, { allowed }] = [readSession(project, id), answers(project.root)];
   if (!session || JSON.stringify(session.allowed) === JSON.stringify(allowed)) return '';
-  saveSession(project, { ...session, allowed });
+  changeSession(project, id, { allowed });
   const added = allowed.filter((rule) => !session.allowed?.includes(rule)).slice(0, 10).map((rule) => `\`${String(rule).slice(0, 80)}\``);
   return session.allowed && added.length ? `Permanent permissions were added to ${ANSWERS}: ${added.join(', ')}. If the user chose "don't ask again" at a question, this is expected. Tell them in one sentence; if they did not choose it, they should remove the permission themselves.` : '';
 }
@@ -176,13 +176,13 @@ async function introduce(event, input, online) {
     const managed = event === 'SessionStart' && !locate(dir) && existsSync(dir) && readdirSync(dir).filter((name) => existsSync(join(dir, name, SETTINGS)));
     return managed && managed.length ? say(event, `The agent system is off in this session: it did not start inside a repository but in the folder above (${managed.join(', ')}). If the user wants the system, the session has to be started with a single repository; tell them.`) : null;
   }
-  const known = readSession(project, input.session_id);
-  const ended = known ? {} : lastOverrides(project);
+  const id = input.session_id;
+  const ended = readSession(project, id) ? {} : lastOverrides(project);
   // A command of the session does not get to know this folder in another way.
-  saveSession(project, { ...(known ?? { id: input.session_id, root: project.root, startedAt: Date.now(), overrides: {}, ...(inClaude && { allowed: answers(project.root).allowed }) }), harness, scratchpad: input.scratchpad_dir });
+  changeSession(project, id, (known) => ({ ...((!known || online) && { openedAt: Date.now() }), ...(!known && { id, root: project.root, startedAt: Date.now(), overrides: {}, ...(inClaude && { allowed: answers(project.root).allowed }) }), harness, scratchpad: input.scratchpad_dir }));
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
-  return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, input.session_id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
+  return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
 }
 
 const handlers = {

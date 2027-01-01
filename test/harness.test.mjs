@@ -1,6 +1,6 @@
 /** The rules in Codex and GitHub Copilot. The events here have the form these programs send; see docs/validation.md for the trial with the real ones. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -58,6 +58,18 @@ function sessionIn(t, harness, { project: given = settings(harness), begin = tru
   if (begin) start();
   return { ...it, harness, runs, raw, hook, fields, uses, refused, write, prompt, start, stop, open };
 }
+
+/** Commands that open a prompt, and some that look like it. */
+const OPEN = [
+  'node --require /dev/null', 'node --import ./x.mjs', 'node --no-warnings --require ./x.js', 'node --inspect', 'node --some-new-option x', 'node -C development', 'node -e 1 -i', 'node inspect x.js', 'deno', 'deno repl', 'bun repl',
+  'bash -eo pipefail', 'bash -O extglob', 'bash -norc', 'bash -C', 'bash --rcfile x', 'fish -C ls', 'pwsh -WorkingDirectory /x', 'pwsh -NoExit -Command ls', 'powershell -ExecutionPolicy Bypass', 'cmd', 'cmd /k dir',
+  'python3 -Bi x.py', 'python3 -X dev', 'python3 -m code', 'python3 -m pdb x.py', 'py', 'py -3', 'irb', 'ipython', 'php -a', 'lua', 'ruby',
+];
+const CLOSED = [
+  'node --require ./x.js y.js', 'node --no-warnings x.js', 'node --inspect-brk x.js', 'node --require=./x.js y.js', 'node --env-file=.env x.js', 'node --max-old-space-size=4096 x.js', 'node x.js -i', 'node --import ./x.mjs --test', 'node -pe 1', 'deno run x.ts', 'bun test', 'bun x.ts',
+  'bash -eo pipefail x.sh', "bash -euo pipefail -c 'ls'", 'bash -ce ls', 'bash x.sh -i', 'bash --noprofile x.sh', 'pwsh -NoProfile x.ps1', 'pwsh -ExecutionPolicy Bypass -File x.ps1', 'powershell -NoProfile -Command ls', 'cmd /c dir', 'cmd /d /s /c dir',
+  'python3 -I x.py', 'python3 -um pytest', 'python3 -W error x.py', 'python3 -c 1', 'python3 --version', 'py -3 x.py', 'irb -v', "perl -pe 's/a/b/' x", 'ruby x.rb', 'php -v', 'lua x.lua',
+];
 
 /** A test that runs in both programs. */
 const both = (name, action) => { for (const harness of ['codex', 'copilot']) test(`${HARNESSES[harness].name}: ${name}`, (t) => action(t, harness)); };
@@ -246,10 +258,28 @@ both('a command that needs a yes waits for it and then runs as it was shown', (t
   assert.match(refused(command), /has to agree/, 'a permission ends with the turn');
 });
 
+both('a permission is not used more often when many commands ask at the same moment', async (t, harness) => {
+  const { refused, prompt, stop, work, env } = sessionIn(t, harness);
+  const command = 'gh issue close 12';
+  const card = refused(command);
+  stop();
+  prompt(phraseIn(card));
+  const event = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's1', cwd: work.root, tool_name: 'Bash', tool_input: { command }, tool_use_id: 'u1', model: MODEL.codex });
+  const ask = () => new Promise((done) => {
+    const hook = spawn(process.execPath, [HOOK, harness, '50'], { cwd: work.root, env: { ...env, COPILOT_PROJECT_DIR: work.root } });
+    let said = '';
+    hook.stdout.on('data', (data) => { said += data; });
+    hook.on('close', () => done(/has to agree/.test(said)));
+    hook.stdin.end(event);
+  });
+  const answers = await Promise.all(Array.from({ length: 12 }, ask));
+  assert.equal(answers.filter((isRefused) => !isRefused).length, harness === 'codex' ? 2 : 1);
+});
+
 test('Codex: a shell that waits for input is not opened, because nobody checks what is typed there', (t) => {
   const { refused } = sessionIn(t, 'codex');
-  for (const command of ['bash', 'bash --norc', 'cat x || sh -l', 'python3', 'node -i', 'python3 -i x.py', 'powershell -NoProfile', 'sudo bash', 'tmux new -s a', 'screen', "bash -c 'bash'"]) assert.match(refused(command) ?? '', /waits for commands/, command);
-  for (const command of ['bash -lc "ls"', 'bash x.sh', 'bash <<E\nls\nE', 'echo ls | sh', 'python3 - <<E\n1\nE', 'python3 -m pytest', 'node --test', 'node -e 1', 'powershell -File x.ps1', 'tmux ls', 'npm test']) assert.equal(refused(command), undefined, command);
+  for (const command of ['bash', 'bash --norc', 'cat x || sh -l', 'python3', 'node -i', 'python3 -i x.py', 'powershell -NoProfile', 'sudo bash', 'tmux new -s a', 'screen', "bash -c 'bash'", ...OPEN]) assert.match(refused(command) ?? '', /waits for commands/, command);
+  for (const command of ['bash -lc "ls"', 'bash x.sh', 'bash <<E\nls\nE', 'echo ls | sh', 'python3 - <<E\n1\nE', 'python3 -m pytest', 'node --test', 'node -e 1', 'powershell -File x.ps1', 'tmux ls', 'npm test', ...CLOSED]) assert.equal(refused(command), undefined, command);
 });
 
 both('files that a command changed are reported once it has ended', (t, harness) => {
@@ -297,11 +327,35 @@ both('aw belongs to the session it is called in, and changes nothing when nobody
   }
   assert.match(it.aw('config set agents.coder.effort max').text, /In force from the next message/);
   assert.equal(it.session().overrides.agents.coder.effort, 'max');
-  // A Claude session around it is not meant. The one that started last is.
+  // A session around it whose hooks do not run cannot be told from one inside of it.
+  const unseen = it.aw('config set agents.coder.effort low', { CLAUDE_CODE_SESSION_ID: 'unseen' });
+  assert.match(unseen.text, /do not run in this session of Claude Code.*\/plugin.*inside Claude Code and (Codex|GitHub Copilot) at once/);
+  assert.equal(it.session().overrides.agents.coder.effort, 'max');
+  // A Claude session around it is not meant. The one that was opened last is.
   it.session({ startedAt: 0 }, 'outer');
   it.aw('config set agents.coder.effort low', { CLAUDE_CODE_SESSION_ID: 'outer' });
   assert.equal(it.session().overrides.agents.coder.effort, 'low');
   assert.match(it.aw(`config set agents.orchestrator.effort max`).text, /The user changes the main session: type \/model and choose/);
+});
+
+test('a program inside a Claude session changes nothing there while its own hooks do not run', (t) => {
+  const it = installed(t, settings('codex'));
+  it.session({ harness: 'claude' });
+  for (const { id, name } of [HARNESSES.codex, HARNESSES.copilot]) {
+    const { status, text } = it.aw('config set agents.coder.effort max', { [id]: 'unseen' });
+    assert.equal(status, 1);
+    assert.match(text, new RegExp(`do not run in this session of ${name}`));
+  }
+  assert.deepEqual(it.session().overrides, {});
+});
+
+both('a session that is opened again is the inner one, although it started before the other', (t, harness) => {
+  const it = sessionIn(t, harness);
+  it.session({ startedAt: 1, openedAt: 1 });
+  it.session({ startedAt: 2, openedAt: 2 }, 'outer');
+  it.hook('SessionStart', { source: 'resume' });
+  it.aw('config set agents.coder.effort max', { CLAUDE_CODE_SESSION_ID: 'outer' });
+  assert.deepEqual([it.session().overrides.agents?.coder.effort, it.session(null, 'outer').overrides], ['max', {}]);
 });
 
 test('the files for each program name its own hook file and the same version', () => {

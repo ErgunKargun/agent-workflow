@@ -186,14 +186,20 @@ export async function takePhrase(project, session, prompt) {
 
 /** Notes the end of a turn. From now on a message comes from the user, and a permission that was not used is over. */
 export function turnEnded(project, session) {
-  const { card, granted } = readSession(project, session) ?? {};
-  if (granted || (card?.code && !card.waiting)) changeSession(project, session, { granted: undefined, ...(card && { card: { ...card, waiting: true } }) });
+  changeSession(project, session, (known) => {
+    const { card, granted } = known ?? {};
+    return granted || (card?.code && !card.waiting) ? { granted: undefined, ...(card && { card: { ...card, waiting: true } }) } : null;
+  });
 }
 
 /** Uses up a permission the user gave for exactly this command in this folder. */
 export function isGranted(project, session, { command, cwd }) {
-  const { granted } = readSession(project, session) ?? {};
-  if (granted?.command !== command || granted.cwd !== cwd || !(granted.uses > 0)) return false;
-  changeSession(project, session, { granted: { ...granted, uses: granted.uses - 1 } });
-  return true;
+  let isMeant = false;
+  // Several hooks can ask at the same moment, so looking and counting are one step.
+  changeSession(project, session, (known) => {
+    const granted = known?.granted;
+    isMeant = granted?.command === command && granted.cwd === cwd && granted.uses > 0;
+    return isMeant ? { granted: { ...granted, uses: granted.uses - 1 } } : null;
+  });
+  return isMeant;
 }

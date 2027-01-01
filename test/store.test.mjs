@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { isLocked, withLock } from '../scripts/store.mjs';
+import { isLocked, withBriefLock, withLock } from '../scripts/store.mjs';
 import { folder } from './support.mjs';
 
 test('a lock left by a process that is gone does not stop anyone', async (t) => {
@@ -38,4 +38,13 @@ test('a lock counts as long as its work goes on, also after more than ten minute
     assert.equal(isLocked(home, 'x'), true);
   });
   assert.equal(isLocked(home, 'x'), false);
+});
+
+test('the brief lock gives the result, is free again after an error and takes over what a dead process left', (t) => {
+  const home = folder(t);
+  assert.equal(withBriefLock(home, 'x', () => isLocked(home, 'x')), true);
+  assert.throws(() => withBriefLock(home, 'x', () => { throw new Error('mine'); }), /mine/);
+  assert.equal(isLocked(home, 'x'), false);
+  writeFileSync(join(home, 'locks', 'x'), '999999999');
+  assert.equal(withBriefLock(home, 'x', () => 'free again'), 'free again');
 });

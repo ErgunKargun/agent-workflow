@@ -22,6 +22,8 @@ const RUNNERS = { find: /^-(exec|ok)(dir)?$/, fd: /^(-[xX]|--exec(-batch)?)$/, n
 const DETACHES = 'setsid|tmux|screen|daemonize|systemd-run|start-(?:process|(?:thread)?job)';
 const DETACHED = new RegExp(`^(${DETACHES})$`);
 const PERHAPS = new RegExp(`&|\\b(${DETACHES})\\b`, 'i');
+/** The option with which PowerShell waits for more when its command has ended. */
+const STAYS = /^-noe\w*\s*$/i;
 const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
@@ -68,6 +70,8 @@ function readings(words) {
     // "command -v git" only asks where a program is.
     if (Object.hasOwn(WRAPPERS, name) && !(name === 'command' && /^-p?[vV]/.test(words[at + 1] ?? ''))) {
       open.push(...behindThis(at));
+      // Without "/c" it waits for more when the command behind it has ended.
+      if (name === 'cmd' && !words.some((word) => /^\/+[cr?]/i.test(word))) found.push({ argv: [name, ...words.slice(at + 1)], elsewhere, detached, text: null });
       continue;
     }
     if (Object.hasOwn(RUNNERS, name)) words.forEach((word, i) => { if (RUNNERS[name].test(word)) open.push(...behindThis(i)); });
@@ -129,7 +133,10 @@ function read(text) {
       // Some programs take the whole command as one text, as in `su -c "git push"`.
       if (inner !== null) nested(inner, elsewhere);
       const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
-      if (flag >= 0 && args[flag + 1] !== undefined) nested(args[flag + 1], elsewhere);
+      if (flag >= 0 && args[flag + 1] !== undefined) {
+        nested(args[flag + 1], elsewhere);
+        if (args.slice(0, flag).some((arg) => STAYS.test(arg))) found.push({ argv: [name, '-noexit'], writes: [], elsewhere });
+      }
       else if (name === 'eval') nested(args.join(' '), elsewhere);
       else { found.push({ argv, writes: [...files, ...changed(argv)], elsewhere, ...(fed && { fed }) }); return; }
       if (files.length) found.push({ argv: [], writes: files, elsewhere });
@@ -259,19 +266,39 @@ function read(text) {
  */
 export const commands = (text) => read(text)?.found ?? null;
 
-/** Programs that wait for commands when they are started without a script: how an argument looks that gives them one or asks for something else, and the options that only change how they start. */
-const SHELL = { given: /^(-[a-z]*c|-(command|file|encodedcommand)|--(version|help))$/i, valued: /^(--?(rcfile|init-file)|[-+][oO]|-executionpolicy)$/i };
-const LANGUAGE = { given: /^(-[a-z]{0,2}[cepvhVm]|--(eval|print|version|help|test|check|run)\b.*)$/, valued: /^-[rWX]$/ };
-const isShell = (name) => /^((ba|z|da|k|fi)?sh|pwsh|powershell|cmd)$/.test(name);
+/**
+ * Programs that wait for commands when they are started without any. The expressions look at one argument together with the one behind it:
+ * `waits` opens a prompt in any case, `given` is a command or asks for something else, and `takes` is an option to which the argument behind it belongs, so that one is no script.
+ * With `goesOn` more options can follow a command. An option of Node that is not known here counts as one that takes something.
+ */
+const PROMPTS = [
+  { name: /^(ba|z|da|k|fi)?sh$/, waits: /^(-i|--interactive) /, given: /^(-(?!norc |rcfile )[a-zA-Z]*c[a-zA-Z]*|--(version|help|command\S*)) /, takes: /^(--?(rcfile|init-file)|-C|--init-command|[-+][a-zA-Z]*[oO]) / },
+  { name: /^(pwsh|powershell)$/, waits: STAYS, given: /^(--?(c|command|f|file|e|ec|enc\w*|h|help|\?)|--version) /i, takes: /^-(?!(nop\w*|noni\w*|nol\w*|l|login|mta|sta) )/i },
+  { name: /^cmd$/, waits: /^\/+k/i, given: /^\/+[cr?]/i, takes: /^/ },
+  { name: /^node(js)?$/, goesOn: true, waits: /^(-i|--interactive|inspect) /, given: /^(-[vhcep]|-pe|--(version|help|check|eval|print|run|test|v8-options)(=\S*)?) /,
+    takes: /^(-[reCp]|-pe|--(?!(no-\S+|watch|watch-preserve-output|inspect|inspect-brk|inspect-wait|enable-source-maps|experimental-(strip-types|transform-types|vm-modules|wasm-modules|sqlite|websocket|webstorage|eventsource)|trace-\w+|throw-deprecation|pending-deprecation|preserve-symlinks|preserve-symlinks-main|expose-gc|permission|use-system-ca|harmony\S*|frozen-intrinsics|\S+=.*) )\S+) / },
+  { name: /^(deno|bun)$/, waits: /^repl /, given: /^(-[vVhep]|--(version|help|eval|print)\S*) /, takes: /^--log-level / },
+  { name: /^(python[\d.]*|py)$/, waits: /^-([bBdEIOPqsSuvx]*i|[bBdEIOPqsSuvx]*m ?(code|pdb|asyncio|IPython) )/, given: /^(-[bBdEIOPqsSuvx]*[cm].*|-(V+|h|\?)|--(version|help)\S*) /, takes: /^(-[bBdEIOPqsSuvx]*[WX]|--\S+) / },
+  { name: /^(irb|ipython|bpython|ptpython)[\d.]*$/, waits: /^-i /, given: /^(-[vhVc]|--(version|help)) /, takes: /^-[rI] / },
+  { name: /^(ruby|perl|php|lua)[\d.]*$/, waits: /^-[ia] /, given: /^-/, takes: /^$/ },
+];
 
 /** Whether a text opens a shell or the like that waits for what is typed. No hook sees what is typed there later. */
 export const opensPrompt = (text) => (commands(text) ?? []).some(({ argv: [name, ...args], fed }) => {
   if (name === 'tmux') return /^(|(new(-session)?|a|at|attach(-session)?)\b(?!.* -[a-zA-Z]*d).*)$/.test(args.join(' '));
   if (name === 'screen') return !/(^| )-([dD]\w*|ls|list|wipe|X|v)\b/.test(args.join(' '));
-  if (!isShell(name) && !/^(node|deno|python[\d.]*|irb)$/.test(name)) return false;
-  const { given, valued } = isShell(name) ? SHELL : LANGUAGE;
-  if (args.some((arg) => /^(-i|--interactive|-noexit)$/i.test(arg))) return true;
-  return !fed && !args.some((arg, i) => given.test(arg) || (!/^[-+]/.test(arg) && !valued.test(args[i - 1] ?? '')));
+  const program = PROMPTS.find((one) => one.name.test(name));
+  if (!program) return false;
+  let hasCommand = false;
+  for (const [i, arg] of args.entries()) {
+    const pair = `${arg} ${args[i + 1] ?? ''} `;
+    if (program.waits.test(pair) || program.waits.test(arg)) return true;
+    if (program.given.test(pair)) hasCommand = true;
+    const isScript = !/^[-+]/.test(arg) && !program.takes.test(`${args[i - 1] ?? ''} `);
+    // What follows belongs to the command or the script.
+    if (isScript || (hasCommand && !program.goesOn)) return false;
+  }
+  return !hasCommand && !fed;
 });
 
 /** Whether a program may go on after the command that started it. Claude Code knows nothing of such a program. In a text that cannot be read any sign of it counts. */
