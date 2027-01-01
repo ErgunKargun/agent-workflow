@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commands, leavesRunning } from '../scripts/shell.mjs';
+import { commands, leavesRunning, opensPrompt } from '../scripts/shell.mjs';
 
 const argv = (text) => commands(text)?.map((c) => c.argv.join(' ')) ?? null;
 
@@ -105,4 +105,19 @@ test('lists the files that are written by a redirect, tee or an edit in place', 
   assert.deepEqual(writes('bash -c "ls > one" > two; > three'), ['one', 'two', 'three']);
   for (const edit of ["sed -i 's/a/b/' x y", "sed -E -i.bak 's/a/b/' x y", "sed -i '' 's/a/b/' x y", "sed -n -i -e 's/a/b/' -e 's/c/d/' x y", "sed --in-place --expression='s/a/b/' x y", "perl -pi -e 's/a/b/' x y", "perl -i.bak -pe 's/a/b/' x y"]) assert.deepEqual(writes(edit), ['x', 'y'], edit);
   for (const reading of ["sed -n 's/-i/b/p' x", "sed 's/a/b/' x", "perl -MList::Util -ne 'print' x", "grep -i a x"]) assert.deepEqual(writes(reading), [], reading);
+});
+
+test('an option that gives no program leaves an interpreter waiting for one', () => {
+  // What the real programs do with a program on their standard input was tried for each of those of Ruby, Perl, PHP, Python, Node, Bun and Bash.
+  for (const text of [
+    'ruby -w', 'ruby -W0', 'ruby -i', 'ruby -S', 'ruby -rset', 'ruby -r set', 'ruby -I lib', 'ruby --yjit', 'ruby --encoding utf-8', 'ruby --disable gems', 'ruby -v -', 'ruby - a',
+    'perl -w', 'perl -MPOSIX', 'perl -I lib', 'perl -l', 'perl -0777', 'perl -pie', 'perl -d x.pl', 'perl -de 1', 'perl - a', 'php -n', 'php -d a=1', 'php -c x', 'php -e', 'php -t .', 'php -- a', 'php --php-ini x',
+    'lua -W', 'lua -l string', 'lua -e x=1 -i', 'lua -v -', 'luajit', 'bash -s a', 'bash -es -- a', 'sh -', 'pwsh -Command -', 'pwsh -File -', 'python3 - a', 'python3 -u - a', 'node - a', 'deno run -A -', 'bun run - a',
+    'bash /dev/stdin', 'python3 /dev/fd/0', 'ruby /proc/self/fd/0', 'source /dev/stdin', '. /dev/tty', 'echo ls | bash /dev/tty',
+  ]) assert.equal(opensPrompt(text), true, text);
+  for (const text of [
+    'ruby -w x.rb', 'ruby -v', 'ruby -ne 1', 'ruby -we 1', 'ruby -rset -e 1', 'ruby -r set x.rb', 'ruby -i.bak -pe 1 x', 'ruby --yjit x.rb', 'ruby --encoding utf-8 x.rb', 'ruby --version',
+    'perl -w x.pl', "perl -i -pe 's/a/b/' x", 'perl -lane 1', 'perl -MList::Util=sum -e 1', 'perl -I lib x.pl', 'perl -d:NYTProf x.pl', 'perl -V', 'php -l x.php', 'php -nr 1', 'php -d a=1 x.php', 'php x.php -- a', 'php --ini', 'php -S localhost:1',
+    'lua -v', 'lua -e x=1', 'lua -l string x.lua', 'bash -c ls -s', 'deno run -A x.ts', 'bun run build', 'source x.sh', '. ./x.sh', 'echo ls | bash -s a', 'echo 1 | python3 - a', 'ruby -w < x.rb', "python3 - a <<'E'\nprint(1)\nE",
+  ]) assert.equal(opensPrompt(text), false, text);
 });
