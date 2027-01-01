@@ -43,6 +43,8 @@ else {
   else tell('assistant.message', { content: plan.says ?? 'the report' });
   tell('assistant.message', { content: '', toolRequests: [] });
   const usage = { inputTokens: 50, outputTokens: 7, cacheReadTokens: 40 };
-  if (value('--usage-output-file')) writeFileSync(value('--usage-output-file'), JSON.stringify({ totalNanoAiu: (plan.credits ?? 1.5) * 1e9, aiCreditsStatus: 'reported', modelMetrics: { [model]: { usage } }, providerModelMetrics: [{ provider: plan.provider ?? null, modelId: model }] }));
+  // The form of Copilot 1.0.129: `provider` is null when it is not known, and only GitHub reports credits.
+  const { provider = { id: 'github', kind: 'copilot', label: 'GitHub Copilot' }, creditsStatus = 'complete', usageFile = JSON.stringify({ totalNanoAiu: (plan.credits ?? 1.5) * 1e9, aiCreditsStatus: creditsStatus, modelMetrics: { [model]: { usage } }, providerModelMetrics: [{ provider, modelId: model }] }) } = plan;
+  if (usageFile) writeFileSync(value('--usage-output-file'), usageFile);
   process.exitCode = plan.exit ?? (plan.error ? 1 : 0);
 }

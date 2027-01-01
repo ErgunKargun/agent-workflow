@@ -14,15 +14,19 @@ const NEARLY = 0.9;
 
 const clean = (env) => without(Object.keys(env).filter((name) => OTHERS.test(name)).map((name) => name.toUpperCase()), env);
 
-/** What a run used and which models answered, from the file Copilot writes at its end. */
+/** What a run used, which models answered and who ran them, from the file Copilot writes at its end. */
 function readUsage(path) {
   const { totalNanoAiu: nano, aiCreditsStatus: status, modelMetrics = {}, providerModelMetrics = [] } = readJson(path) ?? {};
+  const providers = providerModelMetrics.map(({ provider }) => provider);
+  const isCopilot = (provider) => provider?.kind === 'copilot';
   const used = Object.values(modelMetrics).map(({ usage }) => usage ?? {});
   const sum = (name) => used.reduce((all, usage) => all + (usage[name] ?? 0), 0);
   const cached = sum('cacheReadTokens');
   return {
     models: Object.keys(modelMetrics),
-    others: providerModelMetrics.map(({ provider }) => provider).filter(Boolean),
+    others: providers.filter((provider) => provider && !isCopilot(provider)).map(({ label, id, kind }) => label ?? id ?? kind ?? 'unknown'),
+    // Copilot leaves the provider empty when it does not know it, also for one the user set up. Only GitHub reports AI credits.
+    isGitHub: (providers.length > 0 && providers.every(isCopilot)) || status === 'complete',
     credits: Number.isFinite(nano) && status !== 'unavailable' ? Math.round(nano / 1e7) / 100 : null,
     tokens: used.length ? { in: sum('inputTokens') - cached, cached, out: sum('outputTokens') } : null,
   };
@@ -52,6 +56,7 @@ export async function runCopilot({ prompt, model, effort, credits = LEAST, args 
     if (code !== 0 || failed) return `${model} (${effort}) did not run in GitHub Copilot: ${(failed ?? stderr).trim().slice(0, 500) || `code ${code}`}`;
     const real = [...new Set([...used.models, ...of('model.call_start').map((call) => call.model)])];
     if (used.others.length) return `The request went to another provider than GitHub Copilot: ${used.others.join(', ')}. Remove it from Copilot with /model`;
+    if (!used.isGitHub) return 'It cannot be read whether GitHub Copilot or another provider ran the model. Remove other providers from Copilot with /model';
     if (real.length !== 1 || real[0] !== model) return `${model} was asked for, the model that answered: ${real.join(', ') || 'not readable'}`;
     // Copilot takes the usual effort of the model when it does not know the one it was given, and only says so.
     const efforts = of('session.start', 'session.model_change').map(({ reasoningEffort }) => reasoningEffort);

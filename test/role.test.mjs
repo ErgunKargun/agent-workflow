@@ -110,7 +110,12 @@ test('Copilot gets the text of the role with its task, its limit and nobody to a
 test('what Copilot says about its limit, its provider or an error makes the result unusable', (t) => {
   for (const [plan, expected] of [
     [{ credits: 45 }, /limit of 50 AI credits was used up \(45\).*maxCredits/],
-    [{ provider: 'my-own' }, /another provider than GitHub Copilot: my-own/],
+    [{ provider: { id: 'm365', kind: 'loki', label: 'Microsoft 365' } }, /another provider than GitHub Copilot: Microsoft 365/],
+    // A provider the user set up has neither a name nor credits there.
+    [{ provider: null, creditsStatus: 'unavailable' }, /cannot be read whether GitHub Copilot or another provider/],
+    [{ provider: null, creditsStatus: 'partial' }, /cannot be read whether GitHub Copilot or another provider/],
+    [{ usageFile: '' }, /cannot be read whether GitHub Copilot or another provider/],
+    [{ usageFile: '{"modelMetrics":' }, /cannot be read whether GitHub Copilot or another provider/],
     [{ error: 'You have no quota left.' }, /did not run in GitHub Copilot: You have no quota left\./],
     [{ exit: 2 }, /did not run in GitHub Copilot: code 2/],
     [{ warning: 'Warning: gemini-4-neon does not support the reasoning effort "high"; using its default.' }, /asked for high, the effort that ran: Warning: .*using its default/],
@@ -119,6 +124,7 @@ test('what Copilot says about its limit, its provider or an error makes the resu
     it.fails('run coder', expected, { input: 'x' });
     assert.ok(it.last().endedAt);
   }
+  assert.match(project(t, 'copilot', { provider: null }).ok('run coder', { input: 'x' }), /^the report/);
 });
 
 test('the documentation is checked and committed for a role in any program', (t) => {
@@ -126,6 +132,16 @@ test('the documentation is checked and committed for a role in any program', (t)
   it.session({ overrides: { agents: { documentation: { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'high' } } } });
   assert.match(it.ok('run documentation', { input: 'x' }), /Checked and committed: docs\/b\.md/);
   assert.match(it.work.git('log', '-1', '--format=%s'), /docs/);
+});
+
+test('documentation that may write nothing only reports, in any program and before the item has a branch', (t) => {
+  for (const settings of [{ provider: 'openai', model: 'gpt-6.3-astra', effort: 'high' }, { provider: 'github', model: 'gemini-4-neon', effort: 'high' }]) {
+    const it = onItem(t, { settings: { version: 1, agents: { documentation: { ...settings, write: [], approval: [] } } } });
+    it.session({ harness: 'codex' });
+    const text = it.ok('run documentation', { input: 'x' });
+    assert.doesNotMatch(text, /committed/);
+    assert.equal(it.runs()[0].problem, null);
+  }
 });
 
 test('a session that says it is a role but has no such run may do nothing', (t) => {
