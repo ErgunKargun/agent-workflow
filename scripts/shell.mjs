@@ -133,7 +133,8 @@ function read(text) {
       // Some programs take the whole command as one text, as in `su -c "git push"`.
       if (inner !== null) nested(inner, elsewhere);
       const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
-      if (flag >= 0 && args[flag + 1] !== undefined) {
+      // PowerShell reads the commands from the standard input when there is only a dash.
+      if (flag >= 0 && ![undefined, '-'].includes(args[flag + 1])) {
         nested(args[flag + 1], elsewhere);
         if (args.slice(0, flag).some((arg) => STAYS.test(arg))) found.push({ argv: [name, '-noexit'], writes: [], elsewhere });
       }
@@ -268,20 +269,30 @@ export const commands = (text) => read(text)?.found ?? null;
 
 /**
  * Programs that wait for commands when they are started without any. The expressions look at one argument together with the one behind it:
- * `waits` opens a prompt in any case, `given` is a command or asks for something else, and `takes` is an option to which the argument behind it belongs, so that one is no script.
- * With `goesOn` more options can follow a command. An option of Node that is not known here counts as one that takes something.
+ * `waits` opens a prompt in any case, `reads` takes the commands from the standard input whatever follows, `given` is a command or asks for something else and ends,
+ * `takes` is an option to which the argument behind it belongs, so that one is no script, and `verb` is a word in front of the script.
+ * With `goesOn` more options can follow a command. An option that is not known here gives no command, and a long one counts as one that takes something.
  */
 const PROMPTS = [
-  { name: /^(ba|z|da|k|fi)?sh$/, waits: /^(-i|--interactive) /, given: /^(-(?!norc |rcfile )[a-zA-Z]*c[a-zA-Z]*|--(version|help|command\S*)) /, takes: /^(--?(rcfile|init-file)|-C|--init-command|[-+][a-zA-Z]*[oO]) / },
-  { name: /^(pwsh|powershell)$/, waits: STAYS, given: /^(--?(c|command|f|file|e|ec|enc\w*|h|help|\?)|--version) /i, takes: /^-(?!(nop\w*|noni\w*|nol\w*|l|login|mta|sta) )/i },
+  { name: /^(ba|z|da|k|fi)?sh$/, waits: /^(-i|--interactive) /, reads: /^-(?![a-zA-Z]*c)[a-zA-Z]*s[a-zA-Z]* /, given: /^(-(?!norc |rcfile )[a-zA-Z]*c[a-zA-Z]*|--(version|help|command\S*)) /, takes: /^(--?(rcfile|init-file)|-C|--init-command|[-+][a-zA-Z]*[oO]) / },
+  { name: /^(pwsh|powershell)$/, waits: STAYS, reads: /^--?(c|command|f|file) - /i, given: /^(--?(c|command|f|file|e|ec|enc\w*|h|help|\?)|--version) /i, takes: /^-(?!(nop\w*|noni\w*|nol\w*|l|login|mta|sta) )/i },
   { name: /^cmd$/, waits: /^\/+k/i, given: /^\/+[cr?]/i, takes: /^/ },
   { name: /^node(js)?$/, goesOn: true, waits: /^(-i|--interactive|inspect) /, given: /^(-[vhcep]|-pe|--(version|help|check|eval|print|run|test|v8-options)(=\S*)?) /,
     takes: /^(-[reCp]|-pe|--(?!(no-\S+|watch|watch-preserve-output|inspect|inspect-brk|inspect-wait|enable-source-maps|experimental-(strip-types|transform-types|vm-modules|wasm-modules|sqlite|websocket|webstorage|eventsource)|trace-\w+|throw-deprecation|pending-deprecation|preserve-symlinks|preserve-symlinks-main|expose-gc|permission|use-system-ca|harmony\S*|frozen-intrinsics|\S+=.*) )\S+) / },
-  { name: /^(deno|bun)$/, waits: /^repl /, given: /^(-[vVhep]|--(version|help|eval|print)\S*) /, takes: /^--log-level / },
+  { name: /^(deno|bun)$/, waits: /^repl /, given: /^(-[vVhep]|--(version|help|eval|print)\S*) /, takes: /^--log-level /, verb: 'run' },
   { name: /^(python[\d.]*|py)$/, waits: /^-([bBdEIOPqsSuvx]*i|[bBdEIOPqsSuvx]*m ?(code|pdb|asyncio|IPython) )/, given: /^(-[bBdEIOPqsSuvx]*[cm].*|-(V+|h|\?)|--(version|help)\S*) /, takes: /^(-[bBdEIOPqsSuvx]*[WX]|--\S+) / },
   { name: /^(irb|ipython|bpython|ptpython)[\d.]*$/, waits: /^-i /, given: /^(-[vhVc]|--(version|help)) /, takes: /^-[rI] / },
-  { name: /^(ruby|perl|php|lua)[\d.]*$/, waits: /^-[ia] /, given: /^-/, takes: /^$/ },
+  // With -v Ruby goes on to a script, also to one from the standard input.
+  { name: /^ruby[\d.]*$/, waits: /^$/, given: /^(-v {2}|-[acdlnpsSUw\d]*[eh]|--(version|help|copyright) )/, takes: /^(-[acdlnpsSUvw\d]*[rICEX]|--(?!(yjit|rjit|jit|verbose|debug|(en|dis)able-\S+|\S+=.*) )\S+) / },
+  // -d is the debugger, unless a module with another purpose is named behind it.
+  { name: /^perl[\d.]*$/, waits: /^-[acflnpsStTuUwWX\d]*d(?!t?:)/, given: /^(-[acflnpsStTuUwWX\d]*[eEhvV?]|--(version|help) )/, takes: /^-[acflnpsStTuUwWX\d]*I / },
+  { name: /^php[\d.]*$/, waits: /^(-[neqCH]*a|--interactive) /, reads: /^-- /, given: /^(-[neqCH]*[rfFBREvimhS?]|--(version|help|info|ini|modules|run|file|process-\w+|server|r[fcezi])[= ])/, takes: /^(-[neqCH]*[cdtzT]|--(?!(no-\S+|syntax-\w+|strip|\S+=.*) )\S+) / },
+  { name: /^lua(jit)?[\d.]*$/, goesOn: true, waits: /^-i /, given: /^-[evb]/, takes: /^-[elj] / },
+  { name: /^(source|\.)$/, waits: /^$/, given: /^$/, takes: /^$/ },
 ];
+
+/** The standard input by another name. */
+const STDIN = /^(-|\/dev\/(stdin|tty|fd\/0)|\/proc\/self\/fd\/0)$/;
 
 /** Whether a text opens a shell or the like that waits for what is typed. No hook sees what is typed there later. */
 export const opensPrompt = (text) => (commands(text) ?? []).some(({ argv: [name, ...args], fed }) => {
@@ -293,8 +304,9 @@ export const opensPrompt = (text) => (commands(text) ?? []).some(({ argv: [name,
   for (const [i, arg] of args.entries()) {
     const pair = `${arg} ${args[i + 1] ?? ''} `;
     if (program.waits.test(pair) || program.waits.test(arg)) return true;
+    if (STDIN.test(arg) || program.reads?.test(pair)) return !fed || arg === '/dev/tty';
     if (program.given.test(pair)) hasCommand = true;
-    const isScript = !/^[-+]/.test(arg) && !program.takes.test(`${args[i - 1] ?? ''} `);
+    const isScript = !/^[-+]/.test(arg) && arg !== program.verb && !program.takes.test(`${args[i - 1] ?? ''} `);
     // What follows belongs to the command or the script.
     if (isScript || (hasCommand && !program.goesOn)) return false;
   }
