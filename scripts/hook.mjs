@@ -119,13 +119,13 @@ async function onGitHub(project) {
 function briefing({ config, errors, overrides, source, environment }, { ended, hub, on: { work, portfolio, refactor } }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
-    instructions('orchestrator', config, harness),
+    instructions('orchestrator', config, { harness }),
     '## This session\n',
     `- The command \`aw\`: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Settings: ${source}. Environment: ${environment === 'cloud' ? 'cloud' : 'computer'}.`,
     ...(list(overrides) ? [`- Temporary settings of this session: ${list(overrides)}`] : []),
     ...[work && `#${work}`, portfolio && `the update of the portfolio, copy ${portfolio}`, refactor && `a refactoring, branch ${refactor}`].filter(Boolean).map((on) => `- This session works on: ${on}`),
-    ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`: ${when}`),
+    ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`${inClaude ? '' : ` (\`aw skills ${name}\` says where its files are)`}: ${when}`),
     ...hub,
     ...(list(ended) ? [`- The temporary settings of the last session do not count in this one: ${list(ended)}. Tell the user.`] : []),
     ...(errors.length ? [`\n**The settings are wrong, so no role starts.** Show the user exactly this:\n${errors.map((e) => `- ${e}`).join('\n')}`] : [`\n${overview(config)}`]),
@@ -160,6 +160,12 @@ async function askAbout(project, input, { reason }, command) {
   return deny(`The user has to agree to this first. ${SHOW}\n\n${text}`);
 }
 
+/** Why a role that has a session to itself may do nothing there, or null. */
+function strayRole(project, { agent_id: id, agent_type: role }) {
+  const run = project && readRun(project.folder, id);
+  return run?.role === role ? null : `There is no record of this run of the ${role} role, so nothing it does can be checked. aw run has to start it.`;
+}
+
 /** Reads the settings for a session and prepares the role files, which only Claude Code reads. */
 function prepare(input, online = false) {
   const project = readProject({ ...home(input), online });
@@ -186,9 +192,10 @@ async function introduce(event, input, online) {
 }
 
 const handlers = {
-  SessionStart: (input) => introduce('SessionStart', input, ['startup', 'resume'].includes(input.source)),
+  SessionStart: (input) => (input.alone ? null : introduce('SessionStart', input, ['startup', 'resume'].includes(input.source))),
 
   async UserPromptSubmit(input) {
+    if (input.alone) return null;
     const project = open(input);
     // The plugin may have been loaded after the session had started; then this is the first chance.
     if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
@@ -201,17 +208,20 @@ const handlers = {
 
   async PreToolUse(input) {
     const project = open(input);
+    const stray = input.alone && strayRole(project, input);
+    if (stray) return stop(stray);
     if (!project) return null;
     const { tool_name: tool, tool_input: call = {}, agent_id: agent } = input;
     const { config, errors, folder } = project;
     const role = agent ? input.agent_type : 'orchestrator';
     const place = workplace(project, input);
-    const used = { model: input.model, effort: input.effort?.level };
-    /** Reading it can take a look into a long file, so only what hands out work asks for it. */
+    /** Reading it can take a look into a long file, so only a role and what hands out work ask for it. */
     const main = () => ({ harness, ...mainOf(harness, input) });
+    const { model, effort } = inClaude || input.alone ? main() : {};
+    const used = { model, effort };
 
     if (tool === 'Agent') {
-      if (!inClaude) return decide(checkSpawn({ call, caller: { agent: agent && role, harness } }));
+      if (!inClaude || input.alone) return decide(checkSpawn({ call, caller: { agent: agent && role, harness } }));
       const start = await readStart(project, input.session_id, place, call.subagent_type);
       const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used } });
       if (decision?.decision === 'deny') return decide(decision);
@@ -276,6 +286,7 @@ const handlers = {
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);
     // The files of a role are looked at when it ends. Everybody else is looked at command by command.
+    if (decision && input.alone) return deny(`The user has to agree to this, and nobody can ask them while the role works. Say in your report that you need it. The question would be: ${decision.reason}`);
     const question = decision ? await askAbout(project, input, decision, text) : null;
     if (question && !inClaude) return question;
     if (text && !(agent && isRole(role)) && mayWrite(text)) watch(project, { id: input.tool_use_id ?? String(Date.now()), session: input.session_id, agent, root: place.root, text });
@@ -294,13 +305,17 @@ const handlers = {
     const project = isRole(input.agent_type) && input.agent_id ? open(input) : null;
     const run = project && readRun(project.folder, input.agent_id);
     if (!run) return null;
-    const used = { model: input.model ?? run.model, effort: input.effort?.level ?? run.effort };
+    const real = input.alone ? mainOf(harness, input) : { model: input.model, effort: input.effort?.level };
+    const used = { model: real.model ?? run.model, effort: real.effort ?? run.effort };
     const wrong = run.problem ?? checkModel({ config: project.config, role: run.role, ...used });
-    const { again, problem } = wrong ? { problem: wrong } : review(project, run, openTasks(project.folder, run.id, input.background_tasks));
+    // What a role of its own leaves running ends with its program, and aw looks at the files once more after that.
+    const { again, problem } = wrong ? { problem: wrong } : review(project, run, input.alone ? [] : openTasks(project.folder, run.id, input.background_tasks));
     if (again) {
       saveRun(project.folder, { ...run, ...used, corrections: run.corrections + 1 });
       return { decision: 'block', reason: again };
     }
+    if (input.alone) saveRun(project.folder, { ...run, ...used, problem: problem ?? null, checked: true });
+    if (input.alone) return null;
     await recordRun(project, { ...run, ...used, endedAt: run.endedAt ?? Date.now(), problem: problem ?? null, tokens: tokensOf(input.agent_transcript_path) ?? run.tokens });
     return null;
   },
@@ -314,7 +329,7 @@ const handlers = {
   },
 
   async PostToolUse(input) {
-    const project = open(input);
+    const project = input.alone ? null : open(input);
     if (!project) return null;
     if (input.tool_name === 'AskUserQuestion') return say('PostToolUse', await takeAnswer(project, input.session_id, input.tool_use_id, input.tool_response));
     const { status, agentId, backgroundTaskId, taskId = backgroundTaskId } = input.tool_response ?? {};
@@ -360,6 +375,7 @@ const handlers = {
 let text = '';
 for await (const chunk of process.stdin) text += chunk;
 let input = JSON.parse(text);
+let isRead = false;
 let answer;
 let late = false;
 /** Claude Code and Copilot let a call through when its hook takes too long. So the hook gives up before that, after the seconds the file in hooks/ gives it. */
@@ -368,11 +384,12 @@ const giveUp = (seconds) => new Promise((_, reject) => {
 });
 try {
   input = fromHarness(harness, input);
+  isRead = true;
   const work = handlers[input.hook_event_name]?.(input);
   answer = await (limit ? Promise.race([work, giveUp(Number(limit))]) : work);
 } catch (error) {
   // Reading and talking go on when a hook breaks, but nothing starts, changes or leaves this computer unchecked.
-  const risky = input.hook_event_name === 'PreToolUse' && (['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
+  const risky = input.hook_event_name === 'PreToolUse' && (!isRead || ['Agent', 'AskUserQuestion'].includes(input.tool_name) || input.tool_name in FILE_TOOLS || SHELL_TOOLS.includes(input.tool_name) || input.tool_name.startsWith('mcp__'));
   if (risky) answer = deny(`The hook of agent-workflow could not run, so this was stopped: ${error.message}`);
   else {
     console.error(`agent-workflow: ${error.stack}`);

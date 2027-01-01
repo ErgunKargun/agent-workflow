@@ -76,7 +76,7 @@ reason = "There is no corrected version; we do not use this function"
 - **The card of the release does not come:** `aw release` lists everything that holds it up.
 - **Production failed:** the release stays valid. The page of the run shows the project's steps for going back.
 
-## Logins to Claude and Codex
+## Logins to Claude, Codex and Copilot
 
 | Message | What to do |
 |---|---|
@@ -85,6 +85,11 @@ reason = "There is no corrected version; we do not use this function"
 | Codex is not logged in | `codex login`, in the cloud `codex login --device-auth` |
 | Codex is not logged in with the subscription but in a way that costs money | `codex logout`, then `codex login` with the ChatGPT account |
 | Codex has no model ... | The line lists the ones there are. You decide which one is used |
+| GitHub Copilot is not installed | `npm install -g @github/copilot` |
+| ... did not run in GitHub Copilot: ... | The rest of the line is what Copilot says. Without a login type `copilot` and then `/login` |
+| ... was asked for ..., the effort that ran: ... | The model does not know this effort. Type `/model` in Copilot to see which ones it offers, then change `effort` in the settings |
+| The limit of ... AI credits was used up | The role stopped early. Give it a smaller task or raise `maxCredits` in its settings |
+| The request went to another provider than GitHub Copilot | Copilot is set to a provider of its own, which may cost extra. Remove it with `/model` |
 
 ## GitHub
 

@@ -5,7 +5,7 @@ description: An agent system from the request to the release that leaves the dec
 
 agent-workflow turns the Claude Code session you talk to in a project into the **orchestrator**. The orchestrator clears up your request, gets the requirements and the design approved by you and then hands the work to the roles. The code comes as a pull request (PR), Codex reviews it, and GitHub Actions merges it when every condition is met.
 
-It needs no server, no dashboard and no paid API. It uses your Claude and ChatGPT subscriptions, and the state of the work is kept on GitHub.
+It needs no server, no dashboard and no paid API. It uses your Claude, ChatGPT and GitHub Copilot subscriptions, and the state of the work is kept on GitHub.
 
 ## Two sizes
 

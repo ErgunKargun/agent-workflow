@@ -1,5 +1,5 @@
 /** Runs a role with the Codex CLI. An adapter for another provider would offer the same function. */
-import { run, without } from './run.mjs';
+import { eventsIn, run, without } from './run.mjs';
 
 /** With one of these Codex would bill the API instead of using the subscription. */
 const KEYS = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
@@ -34,13 +34,7 @@ export async function codexProblems(wanted, within = Infinity) {
 /** Reads the event lines of `codex exec --json`: the last answer, the used tokens and what went wrong, if anything did. */
 function readEvents(text) {
   const result = { text: '', usage: null, problem: null };
-  for (const line of text.split('\n')) {
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      continue; // Not an event.
-    }
+  for (const event of eventsIn(text)) {
     const { type, item } = event;
     const other = item?.type === 'error' && /^model rerouted: (.+?) -> (.+?)( \(|$)/.exec(item.message);
     if (other) result.problem = `Codex passed the request for ${other[1]} on to ${other[2]}`;

@@ -8,6 +8,8 @@ export const defaults = {
   skills: Object.fromEntries(Object.entries(SKILLS).map(([name, { enabled }]) => [name, enabled])),
 };
 
+/** Whose program runs a role: Claude Code, Codex or GitHub Copilot. */
+const PROVIDERS = ['anthropic', 'openai', 'github'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const APPROVALS = ['requirements', 'design'];
 /** Approvals the owner asked for. A project may ask for more, never for fewer. */
@@ -39,12 +41,12 @@ function approval(value, _settings, role) {
   return missing.length === 0 || `this role cannot do without these approvals: ${missing.join(', ')}`;
 }
 
-const MAIN = { provider: oneOf('anthropic', 'openai', 'github'), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'the orchestrator cannot be switched off', write: texts };
+const MAIN = { provider: oneOf(...PROVIDERS), model, effort: oneOf(...EFFORTS), enabled: (value) => value === true || 'the orchestrator cannot be switched off', write: texts };
 const ROLE = {
-  provider: oneOf('anthropic', 'openai'), model, effort: oneOf(...EFFORTS), enabled: flag,
+  provider: oneOf(...PROVIDERS), model, effort: oneOf(...EFFORTS), enabled: flag,
   mode: (value, _settings, role) => oneOf('auto', 'manual', ...(role === 'refactor' ? ['scheduled'] : []))(value),
   schedule: (value, _settings, role) => (role === 'refactor' ? oneOf('weekly', 'monthly')(value) : 'only the refactor role can be scheduled'),
-  tools, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), approval,
+  tools, write: texts, timeoutMinutes: whole(1, 600), retries: whole(0, 5), maxTurns: whole(1, 500), maxCredits: whole(30, 100_000), approval,
 };
 const FIELDS = { orchestrator: MAIN, analyst: ROLE, designer: ROLE, coder: ROLE, reviewer: ROLE, tester: ROLE, security: ROLE, documentation: ROLE, devops: ROLE, refactor: ROLE };
 export const ROLES = Object.keys(FIELDS);

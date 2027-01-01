@@ -146,7 +146,7 @@ Usage:
   aw config set <path> <value>   changes a setting for this session, for example agents.coder.effort max
                                  (settings that depend on each other can be given together)
   aw config publish              opens the pull request that keeps the settings of the session
-  aw run <role>                  runs a Codex role; reads its task from standard input
+  aw run <role>                  runs a role in the program its settings name; reads its task from standard input
   aw runs                        shows the last runs of the roles
   aw runs end <id>               closes the record of a run that was broken off
 

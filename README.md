@@ -33,7 +33,7 @@ Run aw in the target repository with the session's workflow.env merged into its 
 
 ## Existing plugin
 
-You write what you want. A team of agents gets the requirements and the design approved by you, writes the code and tests it. Codex reviews it, and GitHub Actions merges it when every condition is met. It runs on your Claude and ChatGPT subscriptions; it needs no server and no paid API.
+You write what you want. A team of agents gets the requirements and the design approved by you, writes the code and tests it. Codex reviews it, and GitHub Actions merges it when every condition is met. It runs on your Claude, ChatGPT and GitHub Copilot subscriptions, whichever you choose for each role; it needs no server and no paid API.
 
 It comes in two sizes:
 

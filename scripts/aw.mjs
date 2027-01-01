@@ -1,27 +1,23 @@
 #!/usr/bin/env node
 /** The command of the workflow. The orchestrator runs it for the user, who can run it as well. */
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { commitMessage, instructions, overview } from './agents.mjs';
-import { readStart } from './approval.mjs';
-import { commitFiles, openChanges } from './branches.mjs';
+import { overview } from './agents.mjs';
 import { installedPlugins } from './claude.mjs';
 import { bullets, current, input, needHooks, refuse, say, session, table } from './cli.mjs';
-import { runCodex } from './codex.mjs';
 import { isCommon, ROLES, values, withValue } from './config.mjs';
 import { examine, modelProblems } from './doctor.mjs';
 import * as extras from './extras.mjs';
-import { commitDocs } from './flow.mjs';
-import { currentBranch, locate } from './git.mjs';
+import { locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { isTyped } from './harness.mjs';
-import { changesSomething, checkRun, checkStart, howToSwitch } from './policy.mjs';
+import { changesSomething, howToSwitch } from './policy.mjs';
 import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
 import { publish } from './publish.mjs';
-import { unlessDone } from './run.mjs';
-import { begin, claim, inspect, readRun, readRuns, saveRun, writtenBy } from './runs.mjs';
-import { describe, installCommands, missingSkills, skillRows, SKILLS } from './skills.mjs';
+import { runRole } from './role.mjs';
+import { readRun, readRuns } from './runs.mjs';
+import { bringSkills } from './skill-files.mjs';
+import { BROUGHT, describe, installCommands, missingSkills, skillRows, SKILLS, skillsOf } from './skills.mjs';
 import { recordRun } from './work.mjs';
 import { rulesetFor } from './workflows.mjs';
 
@@ -35,7 +31,7 @@ const USAGE = `Usage:
   aw config set <path> <value>   changes a setting for this session, for example agents.coder.effort max
                                  (settings that depend on each other can be given together)
   aw config publish              opens the pull request that keeps the settings of the session
-  aw run <role>                  runs a Codex role; reads its task from standard input
+  aw run <role>                  runs a role in the program its settings name; reads its task from standard input
   aw runs                        shows the last runs of the roles
   aw runs end <id>               closes the record of a run that was broken off
 
@@ -86,44 +82,14 @@ async function set(args) {
   if (changed.includes('orchestrator')) say(`The user changes the main session: ${[...new Set(Object.values(howToSwitch(next.config, known.harness)))].join(', then ')}`);
 }
 
-async function runRole(role) {
-  const project = current();
-  const { config, errors, folder, root } = project;
-  if (role !== 'orchestrator' && config.agents[role]?.provider === 'anthropic') refuse(`The ${role} role runs with Claude; the Agent tool of Claude Code starts it.`);
-  // Whether the user wants a role that only runs on request was asked by the hook.
-  const ready = await readStart(project, session, project, role);
-  const refused = checkStart(ready);
-  if (refused?.decision === 'deny') refuse(refused.reason);
-  const task = await input() || refuse('The task is empty. Give it on standard input.');
-
-  const settings = config.agents[role];
-  const { model, effort } = settings;
-  const { work, portfolio } = ready.on;
-  let run = { ...begin({ id: `codex-${randomUUID().slice(0, 8)}`, role, session: session ?? 'terminal', root, ...ready.on, branch: ready.branch, config }), model, effort };
-  const done = unlessDone(() => saveRun(folder, { ...run, endedAt: Date.now(), problem: 'Stopped before it was done.' }));
-  run = await claim(folder, run);
-  await recordRun(project, run);
-  const late = run.problem ?? checkRun({ config, errors, run, runs: readRuns(folder), model, effort, now: Date.now() });
-  const answer = late ? { problem: late } : await runCodex({ prompt: `${instructions(role, config)}\n## Your task\n\n${task}`, model, effort, writes: settings.write.length > 0, cwd: portfolio ?? root, deadline: run.startedAt + settings.timeoutMinutes * 60_000 });
-  let problem = [answer.problem, inspect(project, run).problem].filter(Boolean).join('\n') || null;
-  /** Its sandbox keeps the role from committing. Pages that are not in order would only come back from the review. */
-  const commit = async () => {
-    if (role === 'documentation') return work ? commitDocs(project, work) : { files: [], problems: [] };
-    const files = writtenBy(project, run, openChanges(root));
-    const branch = currentBranch(locate(root));
-    if (files.length === 0) return { files, problems: [] };
-    if (!branch || ['master', 'main', project.defaultBranch].includes(branch)) return { files: [], problems: [`No work branch is checked out in this copy (${branch ?? 'no branch'}). The files are still there: ${files.join(', ')}`] };
-    await commitFiles(root, files, commitMessage(answer.text) ?? `chore: ${role}${work ? ` for #${work}` : ''}`);
-    return { files, problems: [] };
-  };
-  const { files, problems } = problem || portfolio || settings.write.length === 0 ? { files: [], problems: [] } : await commit().catch((error) => ({ files: [], problems: [error.message] }));
-  if (problems.length) problem = `No ${role === 'documentation' ? 'page' : 'file'} was committed, this has to be corrected first:\n${bullets(problems)}`;
-  done();
-  const endedAt = Date.now();
-  const { tokens = null } = answer;
-  await recordRun(project, { ...run, endedAt, problem, tokens, told: true });
-  if (problem) refuse(`The result of the ${role} role cannot be used: ${problem}`);
-  say(answer.text, '', '---', ...(files.length ? [`${role === 'documentation' ? 'Checked and committed' : 'Committed'}: ${files.join(', ')}`] : []), `${role}: ${model}, ${effort}, ${minutes(run, endedAt)}, ${tokens ? `${tokens.in} tokens in, ${tokens.cached} from the cache, ${tokens.out} out` : 'number of tokens unknown'}`);
+async function work(role) {
+  const { text, committed, missing, denied, run, credits } = await runRole(current(), session, role, input);
+  const { model, effort, tokens } = run;
+  say(text, '', '---',
+    ...(committed.length ? [`${role === 'documentation' ? 'Checked and committed' : 'Committed'}: ${committed.join(', ')}`] : []),
+    ...(denied.length ? [`Refused, because nobody could be asked: ${denied.map(({ name, input: call }) => `${name} ${call?.command ?? call?.file_path ?? ''}`.trim().slice(0, 120)).join('; ')}`] : []),
+    ...(missing.length ? [`It worked without these skills: ${missing.join(', ')}`] : []),
+    [`${role}: ${model}`, effort, minutes(run), tokens ? `${tokens.in} tokens in, ${tokens.cached} from the cache, ${tokens.out} out` : 'number of tokens unknown', ...(credits === null ? [] : [`${credits} AI credits`])].join(', '));
 }
 
 const minutes = (run, end = run.endedAt ?? Date.now()) => `${Math.max(1, Math.round((end - run.startedAt) / 60_000))} min`;
@@ -154,10 +120,17 @@ const commands = {
   },
 
   async skills([name]) {
-    const { config } = current();
+    const project = current();
+    const { config, folder } = project;
     if (name && !Object.hasOwn(SKILLS, name)) refuse(`${name} is not in the registry. The skills there: ${Object.keys(SKILLS).join(', ')}`);
-    const plugins = await installedPlugins();
-    if (name) return say(describe(name, config, plugins));
+    const typed = isTyped(readSession(project, session));
+    const plugins = typed ? BROUGHT : await installedPlugins();
+    if (name) say(describe(name, config, plugins));
+    if (name && typed && skillsOf(config, 'orchestrator').some((skill) => skill.name === name)) {
+      const { files: { [name]: place }, missing: [failed] } = await bringSkills(folder, [name]);
+      say('', place ? `To use it, read ${place.file ?? `the SKILL.md of the part you need, in ${place.folder}`}` : `Its files could not be brought: ${failed}`);
+    }
+    if (name) return null;
     const missing = missingSkills(config, plugins);
     return say(table(['Skill', 'State', 'Roles', 'Review', 'Installed'], skillRows(config, plugins)), '', ...(missing.length ? [
       'The user installs those that are on but not installed. On the computer:', '', ...installCommands(missing, plugins), '',
@@ -176,7 +149,7 @@ const commands = {
     return say(`Source: ${project.source}. Environment: ${project.environment === 'cloud' ? 'cloud' : 'computer'}.`, '', ...remarks(project), JSON.stringify(project.config, null, 2));
   },
 
-  run: ([role]) => (role ? runRole(role) : refuse(USAGE)),
+  run: ([role]) => (role ? work(role) : refuse(USAGE)),
 
   async runs([action, id]) {
     const project = current();
@@ -198,7 +171,7 @@ Object.assign(commands, items.commands, extras.commands);
 const [name, ...args] = process.argv.slice(2);
 try {
   if (Object.hasOwn(commands, name ?? '')) {
-    if (name !== 'init' && changesSomething([name, ...args])) needHooks();
+    if (name !== 'init' && (changesSomething([name, ...args]) || (name === 'skills' && args.length))) needHooks();
     await commands[name](args);
   } else {
     say(USAGE);

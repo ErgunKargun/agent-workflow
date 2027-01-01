@@ -294,7 +294,7 @@ test('what a role has written with Codex is committed by the workflow', (t) => {
   ok('start 12');
   work.put('mine.txt', 'half done');
   const text = ok('run coder', plan('The address changes.\nCommit: feat: REQ-12-1 the address changes\n', { write: 'src/new.js', record: join(folder, 'record.json') }));
-  assert.match(text, /The address changes\.[^]*---\nCommitted: src\/new\.js\ncoder: gpt-6\.3-astra/);
+  assert.match(text, /The address changes\.[^]*---\nCommitted: src\/new\.js\nIt worked without these skills: superpowers .*\ncoder: gpt-6\.3-astra/);
   assert.deepEqual(last(), ['feat: REQ-12-1 the address changes', 'src/new.js']);
   assert.equal(work.git('status', '--porcelain'), '?? mine.txt');
   assert.match(JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')).input, /cannot write to Git[^]*`Commit: `/);

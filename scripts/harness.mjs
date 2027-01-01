@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pause } from './store.mjs';
 
 /** Each with the name of its provider in the settings and the variable in which its commands find the id of the session. */
 export const HARNESSES = {
@@ -12,6 +13,15 @@ export const HARNESSES = {
 export const nameOf = (provider) => Object.values(HARNESSES).find((harness) => harness.provider === provider)?.name ?? provider;
 /** Whether the user approves with a message. Only Claude Code lets a hook put the card into the question itself and read the answer. */
 export const isTyped = (session) => Object.hasOwn(HARNESSES, session?.harness ?? '') && session.harness !== 'claude';
+
+/** What a program that `aw run` starts for a role is given along, so that the hook knows whom it checks. */
+export const markOf = ({ id, role, session }) => ({ AW_RUN: `${role} ${id}`, AW_SESSION_ID: session });
+/** The events of a role that has a session to itself, in the form of a role that Claude Code started inside of the main session. */
+function asRole(event, env) {
+  const [, role, id] = /^(\w+) ([\w-]+)$/.exec(env.AW_RUN) ?? [];
+  if (!id) throw new Error('It is not certain which role this session was started for.');
+  return { ...event, ...(event.hook_event_name === 'Stop' && { hook_event_name: 'SubagentStop' }), agent_type: role, agent_id: id, session_id: env.AW_SESSION_ID, own_session: event.session_id, alone: true };
+}
 
 /** Every file that a patch adds, changes, deletes or moves, or null when it names none. */
 export function patchedFiles(patch) {
@@ -40,9 +50,14 @@ function toolOf(harness, name, input) {
 /**
  * An event as Claude Code would have told it.
  * @param at the folder the hook was started in. For Codex that is the one of the session, while `cwd` is the one of the command
- * @returns the event with `home`, the folder of the session
+ * @returns the event with `home`, the folder of the session. For a role that `aw run` started it has `alone`, the id of the session that started it and `own_session`, its own id
  */
 export function fromHarness(harness, input, { env = process.env, at = process.cwd() } = {}) {
+  const event = translate(harness, input, env, at);
+  return env.AW_RUN ? asRole(event, env) : event;
+}
+
+function translate(harness, input, env, at) {
   if (harness === 'claude') return { ...input, home: env.CLAUDE_PROJECT_DIR ?? input.cwd };
   const { tool_name: tool, tool_input: call, source, ...rest } = input;
   const event = {
@@ -60,7 +75,8 @@ export function fromHarness(harness, input, { env = process.env, at = process.cw
 /** An answer of the hook in the form the program reads, or null when it has nothing to say there. */
 export function toHarness(harness, answer) {
   if (harness === 'claude' || !answer) return answer;
-  const { hookSpecificOutput: said, systemMessage } = answer;
+  const { hookSpecificOutput: said, systemMessage, decision, reason } = answer;
+  if (decision) return { decision, reason };
   if (harness === 'codex') return said || systemMessage ? { ...(said && { hookSpecificOutput: said }), ...(systemMessage && { systemMessage }) } : null;
   if (!said) return null;
   const { hookEventName: _, ...fields } = said;
@@ -84,12 +100,19 @@ function lastOf(path, pick) {
   return {};
 }
 
-/** What the main session really runs with. Whatever cannot be read is undefined. Codex tells a hook only its model and Copilot nothing, so their own records are read. */
+/** How long the record of a Copilot session may take to appear, in milliseconds. */
+const RECORD_WAIT = 3_000;
+
+/** What a session really runs with. Whatever cannot be read is undefined. Codex tells a hook only its model and Copilot nothing, so their own records are read. */
 export function mainOf(harness, input, env = process.env) {
   const { provider } = HARNESSES[harness];
   if (harness === 'claude') return { provider, model: input.model, effort: input.effort?.level };
   if (harness === 'codex') return { provider, model: input.model, effort: lastOf(input.transcript_path, ({ type, payload }) => type === 'turn_context' && payload).effort };
-  const events = join(env.COPILOT_HOME ?? join(homedir(), '.copilot'), 'session-state', String(input.session_id).replace(/[^\w-]/g, '_'), 'events.jsonl');
-  const { selectedModel, newModel = selectedModel, reasoningEffort } = lastOf(events, ({ type, data }) => /^session\.(start|resume|model_change)$/.test(type) && (data.newModel ?? data.selectedModel) && data);
+  const events = join(env.COPILOT_HOME ?? join(homedir(), '.copilot'), 'session-state', String(input.own_session ?? input.session_id).replace(/[^\w-]/g, '_'), 'events.jsonl');
+  const look = () => lastOf(events, ({ type, data }) => /^session\.(start|resume|model_change)$/.test(type) && (data.newModel ?? data.selectedModel) && data);
+  let found = look();
+  // Copilot writes its record a moment after the first tool call of a session.
+  for (const end = Date.now() + RECORD_WAIT; !found.newModel && !found.selectedModel && Date.now() < end; found = look()) pause(50);
+  const { selectedModel, newModel = selectedModel, reasoningEffort } = found;
   return { provider, model: newModel, effort: reasoningEffort ?? undefined };
 }

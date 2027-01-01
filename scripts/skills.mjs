@@ -26,12 +26,16 @@ export function skillProblem(config, role, name = '') {
   return `The skill ${known} is not meant for the ${role} role. Who uses it when: aw skills ${known}`;
 }
 
+/** Stands for the plugins where none are used: outside of Claude Code every program reads the files that skill-files.mjs brings. */
+export const BROUGHT = 'brought';
+
 /**
  * How a skill is installed.
- * @param plugins what installedPlugins in claude.mjs returned
+ * @param plugins what installedPlugins in claude.mjs returned, or BROUGHT
  * @returns `ready` is true when the reviewed version is there, and null when that could not be read
  */
 function installation(name, plugins) {
+  if (plugins === BROUGHT) return { ready: true, text: 'aw brings its files' };
   if (!plugins) return { ready: null, text: 'not readable' };
   const { commit, version, marketplace } = SKILLS[name];
   const all = plugins.filter(({ id }) => id.split('@')[0] === name);

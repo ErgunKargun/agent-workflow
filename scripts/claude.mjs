@@ -1,9 +1,9 @@
 /** What Claude Code says about itself, and a run of it without a person. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { sameModel } from './config.mjs';
-import { find, run, without } from './run.mjs';
+import { eventsIn, find, run, without } from './run.mjs';
 import { readJson } from './store.mjs';
 
 const program = () => process.env.CLAUDE_CODE_EXECPATH || 'claude';
@@ -50,32 +50,22 @@ const STOP = JSON.stringify({ continue: false, stopReason: 'done', hookSpecificO
 /** What was refused is listed under the old name of the tool. */
 const nameOf = (tool) => (tool === 'Task' ? 'Agent' : tool);
 
-function eventsIn(text) {
-  return text.split('\n').flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return []; // Not an event.
-    }
-  });
-}
-
 /**
  * Runs Claude Code once, on the subscription and with nobody there to answer, so that whatever it would have to ask for is refused.
  * @param args further options, such as the role or a plugin
  * @param until tools at which the session ends before they do anything, as a pattern
- * @param aside the folder inside `cwd` for the files this needs
+ * @param aside the folder for the files this needs, seen from `cwd`
  * @returns {Promise<{ text: string, calls: { name: string, input: object }[], tokens: object | null, denied: { name: string, input: object }[], problem: string | null }>}
  *   `calls` are the tools the session itself used, `denied` what was refused apart from `until`. With a problem the text must not be used
  */
 export async function runClaude({ prompt, model, effort, args = [], until, cwd, aside = '', env = process.env, timeoutMs }) {
   const blocked = await loginProblem(env);
   if (blocked) return { text: '', calls: [], tokens: null, denied: [], problem: blocked };
-  const seen = join(cwd, aside, 'aw-seen.json');
+  const seen = resolve(cwd, aside, 'aw-seen.json');
   const note = (matcher, answer = '') => [{ matcher, hooks: [{ type: 'command', command: process.execPath, args: ['-e', NOTE, seen, answer] }] }];
   const settings = join(aside, 'aw-settings.json');
   // The user's settings can hold a key as well. `claude auth status` does not tell a token there from a subscription.
-  writeFileSync(join(cwd, settings), JSON.stringify({ env: Object.fromEntries(KEYS.map((name) => [name, ''])), switchModelsOnFlag: false, hooks: { Stop: note(), ...(until && { PreToolUse: note(until, STOP) }) } }));
+  writeFileSync(resolve(cwd, settings), JSON.stringify({ env: Object.fromEntries(KEYS.map((name) => [name, ''])), switchModelsOnFlag: false, hooks: { Stop: note(), ...(until && { PreToolUse: note(until, STOP) }) } }));
   const { code, stdout, stderr, timedOut } = await run(find(program()) ?? program(), [
     '-p', '--model', model, '--effort', effort, '--settings', settings, '--no-session-persistence', '--output-format', 'stream-json', '--verbose', ...args,
   ], { cwd, input: prompt, timeoutMs, env: { ...without(KEYS, env), CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' } });
