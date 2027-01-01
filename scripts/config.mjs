@@ -152,6 +152,16 @@ export const withRoles = (settings, roles, wanted) => roles.reduce((all, role) =
 
 export const valueAt = (settings, path) => path.split('.').reduce((value, key) => value?.[key], settings);
 
+/**
+ * Where a value of this environment is kept: in its section when the project has it there, or when only the defaults of the environments differ in it, otherwise in the shared part.
+ * In the shared part such a value would turn the defaults of the cloud off and leave it with half of a choice.
+ */
+export function placeOf(project, environment, path) {
+  const { local, cloud, ...shared } = project;
+  const differs = valueAt(shared, path) === undefined && valueAt(defaultsFor('cloud', shared), path) !== undefined;
+  return differs || valueAt(project[environment], path) !== undefined ? `${environment}.${path}` : path;
+}
+
 /** Every single value of the settings with its path, such as ["agents.coder.effort", "high"]. */
 export const values = (settings, path = []) => Object.entries(settings).flatMap(([key, value]) => (isObject(value) ? values(value, [...path, key]) : [[[...path, key].join('.'), value]]));
 

@@ -48,7 +48,7 @@ These are the defaults, and what you are offered first when you are asked [who d
 | devops | Claude | claude-opus-5-6 | xhigh | on |
 | refactor | Copilot | gemini-4-neon | high | off |
 
-Every cloud session is one of Claude Code. So in the cloud the orchestrator is Claude with `claude-opus-5-6` and `max`, unless the settings of the project name a `provider` or a `model` for it. Another one only for the cloud stands in the section `cloud`.
+Every cloud session is one of Claude Code. So in the cloud the orchestrator is Claude with `claude-opus-5-6` and `max`, unless the settings of the project name a `provider` or a `model` for it. Another one only for the cloud stands in the section `cloud`. While the project names none, "Keep this setting" keeps your choice for the orchestrator only where you made it: in `local` or in `cloud`.
 
 Where a role may write, how long it may take and which tools it has is in [defaults.json](https://github.com/ErgunKargun/agent-workflow/blob/master/defaults.json) in the repository. The settings of a role are written under `agents.<role>`:
 
