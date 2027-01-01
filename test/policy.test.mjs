@@ -417,9 +417,15 @@ test('names the files that a command writes', () => {
   assert.deepEqual(writtenFiles("echo 'open"), []);
 });
 
-test('no tool of another program starts agents or writes to them', () => {
-  for (const name of ['mcp__t3-code-direct__delegate_task', 'mcp__t3_code__t3_thread_launch', 'mcp__t3-code__t3_thread_send', 'mcp__t3-code__t3_thread_handoff', 'mcp__t3-code__create_threads', 'mcp__t3-code__schedule_task', 'mcp__t3-code__workflow_start']) assert.match(checkTool(name, {}) ?? '', /without the rules of this project.*aw run/, name);
-  for (const name of ['mcp__t3-code__t3_thread_read', 'mcp__t3-code__t3_thread_list', 'mcp__t3-code__task_cancel', 'mcp__x__create_thread_summary']) assert.equal(checkTool(name, {}), null, name);
+test('of the tools of T3 Code only those that look, show or wait are used', () => {
+  // All of them as T3 Code 0.1.18 has them. Its server is called t3-code, in Codex t3_code and t3_code_direct.
+  const closed = ['ci_rerun', 'comment_on_issue', 'create_issue', 'create_threads', 'delegate_task', 'delete_scheduled_task', 'pull_request_create', 'pull_request_merge', 'pull_request_respond', 'pull_request_review', 'pull_request_update', 'request_secret', 'run_scheduled_task_now', 'schedule_task', 'set_issue_state', 't3_attachment_discard', 't3_attachment_prepare_upload', 't3_environment_link', 't3_environment_preferences_update', 't3_environment_unlink', 't3_feedback', 't3_mcp_server_update', 't3_pending_request', 't3_project_clone', 't3_project_create', 't3_project_delete', 't3_project_update', 't3_queue', 't3_theme_set', 't3_thread_configure', 't3_thread_handoff', 't3_thread_interrupt', 't3_thread_launch', 't3_thread_organize', 't3_thread_send', 't3_thread_send_attachments', 't3_thread_transfer', 't3_worktree_handoff', 'write_pull_request_guides', 'a_new_one'];
+  const open = ['ci_logs', 'device_list', 'html_render', 'link_issue', 'link_pull_requests', 'list_issues', 'orchestrator_capabilities', 'preview_open', 'preview_snapshot', 'pull_request_list', 'pull_request_read', 'read_issue', 'send_to_user', 't3_background_wait', 't3_environment_read', 't3_project_list', 't3_submit_output', 't3_thread_list', 't3_thread_read', 't3_thread_wait', 't3_worktree_status', 'task_cancel', 'task_status', 'unlink_issue', 'unwatch_pull_request', 'watch_pull_request'];
+  for (const server of ['t3-code', 't3_code', 't3_code_direct']) {
+    for (const tool of closed) assert.match(checkTool(`mcp__${server}__${tool}`, {}) ?? '', /passes by the rules.*aw run/, tool);
+    for (const tool of open) assert.equal(checkTool(`mcp__${server}__${tool}`, {}), null, tool);
+  }
+  assert.equal(checkTool('mcp__tracker__create_issue', {}), null);
 });
 
 test('tools of a GitHub connector follow the same rules', () => {

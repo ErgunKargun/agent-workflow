@@ -41,7 +41,7 @@ If subagents start in no project at all, Node cannot be found on your computer. 
 ## T3 Code
 
 - **Codex refuses every command because of a hook:** its hooks are not trusted yet, or the plugin was updated since. Open the Codex CLI on the same computer, type `/hooks` and trust those of agent-workflow.
-- **"Agents that this tool starts or writes to work without the rules of this project":** the agent tried to hand out work with a tool of T3 Code. It goes on with the way of this system; you do not have to do anything.
+- **"This project does not use ... of T3 Code":** the agent wanted to use a tool of T3 Code that starts agents, writes to them, or changes a pull request. It goes on with the way of this system; you do not have to do anything. If you want such a step, do it in T3 Code yourself.
 - **GitHub Copilot cannot be chosen:** enable it in T3 Code under Settings > Providers.
 
 ## A PR is not merged

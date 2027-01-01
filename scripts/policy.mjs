@@ -493,14 +493,17 @@ export function writtenFiles(text) {
   return list.flatMap(({ writes: files }, i) => files.filter((file) => !file.includes('$') && !isDevice(file) && (moves < 0 || i < moves || /^([\\/]|[a-z]:)/i.test(file))));
 }
 
-/** Tools with which a program such as T3 Code lets a session start other agents, write to them or plan their work. */
-const HANDS_OUT = /^(delegate_task|create_threads|schedule_task|(t3_)?(thread_(launch|start|send|handoff)|workflow_(start|run|resume|signal)))$/;
+/**
+ * What T3 Code gives its sessions that only looks, shows something, waits or stops work. With the rest a session could start agents, write to them, change a message the user has queued,
+ * merge, approve or take the label "hold" away. A tool that is not here is refused, so a new one has to be looked at first.
+ */
+const HARMLESS = /^(ci_logs|orchestrator_capabilities|send_to_user|task_(cancel|status)|(un)?(link|watch)_\w+|(device|html|list|preview|read)_\w+|pull_request_(list|read)|t3_(background_wait|submit_output|workflow_stop|environment_(links|read)|mcp_servers_read|preview_(close|list)|project_(list|read)|thread_(list|read|search|update|wait)|worktree_(list|status)))$/;
 
 /** Why a tool of a connector may not be used, or null. */
 export function checkTool(name, input) {
   if (!name.startsWith('mcp__')) return null;
   const tool = name.split('__').at(-1);
-  if (HANDS_OUT.test(tool)) return 'Agents that this tool starts or writes to work without the rules of this project. Roles start with the Agent tool of Claude Code or with aw run <role>; whatever else the user wants to start, they start themselves.';
+  if (/^mcp__t3[-_]code/.test(name) && !HARMLESS.test(tool)) return `This project does not use ${tool} of T3 Code, because what it does passes by the rules. Roles start with the Agent tool of Claude Code or with aw run <role>, pull requests go through aw, and whatever else the user wants from T3 Code they do there themselves.`;
   if (JSON.stringify(input ?? {}).includes(RECORD) || (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.method !== 'create' && input?.body !== undefined)) return 'Only aw writes the record of a work item, and only the approval card an approval.';
   if (/merge_pull_request|auto_merge/.test(tool)) return 'The merge gate or the user merges a pull request.';
   if (input?.event === 'APPROVE') return 'An agent cannot approve a pull request.';

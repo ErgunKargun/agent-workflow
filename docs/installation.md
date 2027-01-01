@@ -66,7 +66,7 @@ Both open the programs that are installed on your computer, so there is nothing 
 
 - Trust the hooks of Codex once in the Codex CLI on the same computer, as above.
 - T3 Code shows GitHub Copilot only after you enable it under Settings > Providers.
-- T3 Code offers its agents tools of its own that start other agents. In a project with this system they are refused, because nobody would check the model and the files of such an agent.
+- T3 Code gives its agents tools of its own, for example to start other agents or to merge a pull request. In a project with this system only those that look, show something or wait are allowed; the rest would pass by the rules.
 
 T3 Code was [tried](validation.md), Herdr was not yet.
 
