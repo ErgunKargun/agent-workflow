@@ -65,6 +65,7 @@ test('text that only mentions a command is no command', () => {
     'grep -rn "gh pr merge" docs',
     'echo "\\$(git push) \\`gh pr merge 1\\`"',
     'cat <<EOF\n\\$(git push)\nEOF',
+    "echo 'git push' | bash x.sh", "cat <<'E' | bash x.sh\nit's git push\nE", "echo 'git push' | grep bash", 'echo "${x:-git push}" \'${x:-$(git push)}\'', 'trap git', 'trap - EXIT',
   ]) assert.equal(argv(text).some((c) => /^(git push|gh )/.test(c)), false, text);
 });
 
@@ -133,10 +134,10 @@ test('only the standard input counts, and only when nobody types into it', () =>
     'bash 3</dev/null', 'bash 10<x.sh', 'bash {n}<x.sh', 'bash 3<<<ls', 'bash 3<&0', 'bash <&1', 'bash 0<&2', 'bash </dev/tty', 'bash </dev/stdin', 'bash </dev/fd/1', 'bash </proc/self/fd/2', 'bash <>/dev/tty', 'bash 0<>/dev/tty',
     'bash </dev/null </dev/tty', 'echo ls | bash </dev/tty', 'true | bash <&1', 'env bash 3</dev/null', 'F=/dev/tty; bash <$F',
     'cat | bash', 'cat - | bash', 'cat x.sh - | bash', 'cat | cat | bash', 'tee x | bash', 'tr a a | bash', 'head -n 1 | bash', "sed '' | bash", 'sed -n p | bash', 'grep echo | bash', 'awk 1 | bash', '(cat) | bash', '{ cat; } | bash', 'cat | sudo -n bash',
-    'bash <(cat)', 'source <(cat)', 'eval "$(cat)"', 'bash -c "$(cat)"',
+    'bash <(cat)', 'source <(cat)', 'P=$(cat); $P', 'eval "$(cat)"', 'bash -c "$(cat)"',
   ]) assert.equal(opensPrompt(text), true, text);
   for (const text of [
     'bash 0</dev/null', 'bash </dev/null', 'bash <x.sh', 'bash <>x.sh', 'bash <&-', 'bash <<<ls', 'bash </dev/tty </dev/null', 'echo ls | bash 3</dev/null', 'echo ls | bash </dev/stdin', 'echo ls | bash - 2>&1',
-    'cat x.sh | bash', 'echo ls | cat | bash', 'cat </dev/null | bash', "cat <<'E' | bash\nls\nE", 'sed p x.sh | bash', 'awk 1 x.sh | bash', 'bash <(echo ls)', 'source <(npm completion)', 'eval "$(npm completion)"', 'cat | wc -l', 'bash x.sh 3</dev/null',
+    'cat x.sh | bash', 'echo ls | cat | bash', "f() { sed s/a/b/; }; python3 - <<'E'\nE", 'f() { sed s/a/b/; }; P=$(readlink x); $P a | f', 'echo ls | (bash)', 'echo ls |\nbash', '(echo ls) |& bash', 'cat </dev/null | bash', "cat <<'E' | bash\nls\nE", 'sed p x.sh | bash', 'awk 1 x.sh | bash', 'bash <(echo ls)', 'source <(npm completion)', 'eval "$(npm completion)"', 'cat | wc -l', 'bash x.sh 3</dev/null',
   ]) assert.equal(opensPrompt(text), false, text);
 });

@@ -225,14 +225,14 @@ function gitProblem(args, { role, config, branch, plain, short, defaultBranch, p
   const elsewhere = args.slice(0, i).some((arg) => /^(-C|-c|--(git-dir|work-tree|namespace|config-env))/.test(arg));
   const [verb, ...rest] = args.slice(i);
   if ([...args.slice(0, i), ...(verb === 'config' ? rest : [])].some((arg) => /^(--config-env=)?alias\./i.test(arg))) return 'Do not define a short form for Git; write the command itself.';
-  if (/[$`]/.test(verb ?? '')) return 'It is not certain which Git command would run. Write its name.';
+  if (/[$`{}]/.test(verb ?? '')) return 'It is not certain which Git command would run. Write its name.';
   if (Object.hasOwn(short, verb ?? '') && HIDING.test(short[verb])) return `"git ${verb}" is a short form. Write the command itself: ${short[verb].startsWith('!') ? '' : 'git '}${short[verb]}`;
   if (['send-pack', 'http-push'].includes(verb) || (verb === 'subtree' && rest.includes('push'))) return 'A branch is only sent with git push.';
   if (['commit', 'push'].includes(verb) && !writes(config, role)) return role === 'orchestrator' ? 'The orchestrator does not commit or push; a role does that.' : `The ${role} role only reads and cannot commit or push.`;
   if (['commit', 'push'].includes(verb) && (role === 'documentation' || portfolio)) return `The workflow checks and commits ${portfolio ? 'the copy' : 'the pages'}. Leave the files and write your report.`;
   if (verb === 'push' && role === 'refactor') return 'The workflow pushes the branch. Commit and write your report.';
   if (verb !== 'push') return null;
-  const { flags, has, values, rest: [, ...refs] } = split(rest, ['-o', '--push-option', '--recurse-submodules', '--repo', '--receive-pack', '--exec']);
+  const { flags, has, values, rest: [remote = '', ...refs] } = split(rest, ['-o', '--push-option', '--recurse-submodules', '--repo', '--receive-pack', '--exec']);
   if (flags.some(([name]) => /^(--(force|mirror|all|branches|delete|prune)|-[fd]$)/.test(name))) return 'No push may force, delete or send several branches at once.';
   if (flags.some(([name]) => /^--(tags|follow-tags)$/.test(name))) return 'Only the release workflow makes tags.';
   const other = flags.find(([name]) => !PUSH_FLAGS.has(name));
@@ -241,6 +241,8 @@ function gitProblem(args, { role, config, branch, plain, short, defaultBranch, p
   // Git's settings can lead even `git push origin feature` to the default branch and send tags or other repositories along with any push.
   const exact = ONLY_THIS.every((flag) => has(flag)) && refs.length > 0 && refs.every((ref) => ref.includes(':'));
   if (!exact && (!plain || elsewhere)) return `The settings of Git could send this push to another branch, or a tag or another repository with it. ${WRITE_OUT}`;
+  // More than the remote can stand there, as in "xargs git push".
+  if (/[$*{}]/.test(remote)) return `It is not certain which branch this push goes to. ${WRITE_OUT}`;
   for (const ref of refs.length ? refs : ['HEAD']) {
     if (ref.startsWith('+') || ref.startsWith(':')) return 'No push may force or delete.';
     const name = ref.split(':').at(-1).replace(/^(refs\/)?heads\//, '');
