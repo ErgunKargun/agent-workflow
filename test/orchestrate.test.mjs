@@ -79,8 +79,13 @@ test('a portable session shares the workflow gate and rejects invented approvals
   const flow = openWorkflow(work.root, 'local', () => assert.fail('no user prompt without a card'));
   assert.equal((await flow.gate('coder')).decision, 'deny');
   await assert.rejects(flow.present([{ question: '#1', options: [{ label: 'Approve' }] }]));
-  const result = aw('config set agents.coder.effort high', { ...flow.env, CLAUDE_CODE_SESSION_ID: '' });
-  assert.equal(result.status, 0, result.text);
+  const set = (env) => aw('config set agents.coder.effort high', { ...flow.env, CLAUDE_CODE_SESSION_ID: '', ...env });
+  // The host checks this session, whichever program it runs in and whether or not that has hooks.
+  for (const name of ['NOTHING', 'CODEX_THREAD_ID', 'COPILOT_AGENT_SESSION_ID']) {
+    const result = set({ [name]: 'unhooked' });
+    assert.equal(result.status, 0, result.text);
+  }
+  assert.match(set({ CODEX_THREAD_ID: 'unhooked', AW_SESSION_ID: 'portable-unknown' }).text, /hooks of agent-workflow do not run/);
 });
 
 test('a real portable card accepts the answer map from the trusted UI', async t => {

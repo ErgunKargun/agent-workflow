@@ -15,7 +15,7 @@ export function openWorkflow(dir, environment, askUser) {
     return project;
   }
   const project = current();
-  changeSession(project, id, { id, root: project.root, startedAt: Date.now(), overrides: {} });
+  changeSession(project, id, { id, host: true, root: project.root, startedAt: Date.now(), overrides: {} });
   return {
     env, environment, settings: current,
     async gate(role) {
