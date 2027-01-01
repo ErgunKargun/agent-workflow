@@ -129,7 +129,7 @@ A role that you moved to GitHub Copilot uses the AI credits of your Copilot subs
 
 ## 6. Effort
 
-If the orchestrator runs in Claude Code with the effort `max`, know that Claude Code does not keep this value between sessions. Type `/effort max` once in every new session, or open it with the command you are given when you choose. If you do not, no role starts, and you are reminded. If `xhigh` is enough for you, set `agents.orchestrator.effort` to `xhigh`.
+If the orchestrator runs in Claude Code with the effort `max`, know that Claude Code does not keep this value between sessions. Type `/effort max` once in every new session, or open it with `claude --effort max`. If you do not, no role starts, and you are reminded. If `xhigh` is enough for you, set `agents.orchestrator.effort` to `xhigh`.
 
 ## 7. Skills and documentation site
 
