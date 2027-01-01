@@ -43,7 +43,7 @@ Before the work begins you choose who does it. Two questions come, one after the
 1. **The orchestrator:** the program (Claude Code, Codex or GitHub Copilot), the model and the effort of the session you talk to. If you name the program you are in, the session goes on; when its model or effort is another one, you are told how to change it. A session cannot turn into another program. If you name another one, you get a command to open it and a sentence for its first message, such as `agent-workflow: continue 3f9c21ab`. Your task goes on there. The sentence works once, within a day.
 2. **The roles:** the same for all of them, or for some of them. "As the settings say" is an answer too. What you leave out stays as it is, and a role that is off stays off.
 
-The choice counts until the session ends; "Keep this setting" makes it the setting of the project. If you name everything together with your task, you are not asked. A new item, and going on with one, waits for the choice; questions about the code do not.
+The choice counts until the session ends; "Keep this setting" makes it the setting of the project. If you name everything together with your task, you are not asked. Until you have chosen, no new item is opened and no role starts; questions about the code and a look at an item need no choice.
 
 A model is tried before it is taken, and after a role has worked the model that really ran is compared with your choice. If it was another one, the result is not used and you are asked.
 
