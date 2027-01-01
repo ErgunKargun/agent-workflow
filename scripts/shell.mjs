@@ -1,6 +1,6 @@
 /** Reads a shell text far enough to know which commands it runs. It is a guard against mistakes, not a full shell. */
 
-const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'pwsh', 'powershell']);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'pwsh', 'powershell']);
 /**
  * Programs that start another one, each with the options that never take a value of their own.
  * Behind any other option the next word may be its value or the program, so both readings count.
@@ -24,12 +24,15 @@ const DETACHED = new RegExp(`^(${DETACHES})$`);
 const PERHAPS = new RegExp(`&|\\b(${DETACHES})\\b`, 'i');
 /** The option with which PowerShell waits for more when its command has ended. */
 const STAYS = /^-noe\w*\s*$/i;
-const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function']);
+const KEYWORDS = new Set(['{', '}', '!', 'if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac', 'function', 'coproc']);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const program = (word) => word.split(/[\\/]/).at(-1).replace(/(.)@.*$/, '$1').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
 
 /** Names under which a program reads the terminal or a stream it was given. A dash is the standard input. */
 const STREAM = /^(-$|\/dev\/(stdin|tty|console|pts\/|fd\/)|\/proc\/[^/]+\/fd\/)/;
+
+/** Whether that is the standard input under any of its names. */
+const isStandard = (file) => /^(&0|-|\/dev\/(stdin|fd\/0)|\/proc\/[^/]+\/fd\/0)$/.test(file);
 
 /**
  * Whether what a program reads there was written before and is not typed now.
@@ -37,7 +40,7 @@ const STREAM = /^(-$|\/dev\/(stdin|tty|console|pts\/|fd\/)|\/proc\/[^/]+\/fd\/)/
  * @param fed whether that is so for the standard input
  */
 function isWritten(file, fed) {
-  if (/^(&0|-|\/dev\/(stdin|fd\/0)|\/proc\/[^/]+\/fd\/0)$/.test(file)) return fed;
+  if (isStandard(file)) return fed;
   return file === '&-' || !(file.startsWith('&') || STREAM.test(file));
 }
 
@@ -74,7 +77,8 @@ function readings(words) {
   const open = [{ at: 0, elsewhere: false, more: false, detached: false }];
   for (const seen = new Set(); open.length; ) {
     let { at, elsewhere, more, detached } = open.shift();
-    while (at < words.length && (ASSIGNMENT.test(words[at]) || KEYWORDS.has(words[at]))) at++;
+    // "function f {" and "coproc f {" have a name in between.
+    while (at < words.length && (ASSIGNMENT.test(words[at]) || KEYWORDS.has(words[at]))) at += /^(function|coproc)$/.test(words[at]) && words[at + 2] === '{' ? 3 : 1;
     if (at >= words.length || seen.has(at)) continue;
     seen.add(at);
     const name = program(words[at]);
@@ -93,6 +97,21 @@ function readings(words) {
   return found;
 }
 
+/**
+ * The text that a shell is given as its command, and the arguments in front of it, or null.
+ * PowerShell takes all that follows. With a dash it reads the standard input instead.
+ */
+function textOf([name, ...args]) {
+  if (!SHELLS.has(name)) return null;
+  const isPower = /^(pwsh|powershell)$/.test(name);
+  const flag = args.findIndex((arg) => (isPower ? /^--?c/i.test(arg) && 'command'.startsWith(arg.replace(/^--?/, '').toLowerCase()) : /^(-(?!norc$|rcfile$)[a-zA-Z]*c[a-zA-Z]*|--command)$/.test(arg)));
+  if (flag < 0) return null;
+  let at = flag + 1;
+  // More options can stand before the text, as in "bash -c -o pipefail 'ls'".
+  if (!isPower) while (/^[-+]/.test(args[at] ?? '')) at += /^[-+][a-zA-Z]*[oO]$/.test(args[at]) ? 2 : 1;
+  return args[at] === undefined || args[at] === '-' ? null : { text: isPower ? args.slice(at).join(' ') : args[at], before: args.slice(0, flag) };
+}
+
 /** The files that `tee`, `sed -i` and `perl -i` write. */
 function changed([name, ...args]) {
   const words = args.filter((a) => a && !a.startsWith('-'));
@@ -108,12 +127,14 @@ function changed([name, ...args]) {
 function read(text) {
   const found = [];
   let goesOn = false;
+  let typed = false; // Whether a substitution brings what is typed, as in "$(cat)".
   let at = 0;
   let waiting = []; // Here-documents whose text starts after the next line break.
   const fail = () => { throw new SyntaxError('unreadable shell text'); };
   const nested = (inner, elsewhere = false) => {
-    const { found: more, goesOn: also } = read(inner) ?? fail();
-    goesOn ||= also;
+    const { found: more, ...also } = read(inner) ?? fail();
+    goesOn ||= also.goesOn;
+    typed ||= also.typed;
     found.push(...more.map((command) => ({ ...command, elsewhere: command.elsewhere || elsewhere })));
   };
   const values = new Map(); // What the variables hold, null when that cannot be known.
@@ -132,8 +153,22 @@ function read(text) {
     }
   }
 
-  function finish({ words: [first = '', ...rest], writes: written, piped = false, inputs }) {
+  /** The text a command passes on, as far as it can be seen here: what "echo" or "printf" says, or what a filter was given. */
+  function said(command) {
+    const { argv: [name, ...args] = [] } = readings(command.words.map(known))[0] ?? {};
+    if (name === 'echo') return args.filter((arg) => !/^-[neE]+$/.test(arg)).join(' ');
+    if (name === 'printf') return args.join('\n').replaceAll('\\n', '\n');
+    return name && passesOn([name, ...args]) ? given(command) : '';
+  }
+  /** The text a command finds in its standard input, as far as it can be seen here. */
+  const given = ({ strings, before }) => (strings.length ? known(strings.at(-1)) : before ? said(before) : '');
+
+  function finish(command) {
+    const { words: [first = '', ...rest], writes: written, before, inputs } = command;
+    // A filter that reads the terminal itself passes on what is typed there.
+    const piped = before !== null && (before.fed || !readings(before.words).some(({ argv }) => passesOn(argv)));
     const fed = inputs.reduce((now, file) => isWritten(known(file), now), piped);
+    command.fed = fed;
     // A command that comes out of a variable falls apart into words.
     const start = known(first) === first || ASSIGNMENT.test(first) ? [first] : known(first).split(/\s+/);
     const ways = readings([...start, ...rest.map(known)].filter((word, i) => word || i));
@@ -146,14 +181,18 @@ function read(text) {
       const files = i === 0 ? writes : [];
       // Some programs take the whole command as one text, as in `su -c "git push"`.
       if (inner !== null) nested(inner, elsewhere);
-      const flag = SHELLS.has(name) ? args.findIndex((a) => /^-([a-z]*c|command)$/i.test(a)) : -1;
-      // PowerShell reads the commands from the standard input when there is only a dash.
-      if (flag >= 0 && ![undefined, '-'].includes(args[flag + 1])) {
-        nested(args[flag + 1], elsewhere);
-        if (args.slice(0, flag).some((arg) => STAYS.test(arg))) found.push({ argv: [name, '-noexit'], writes: [], elsewhere });
+      const own = textOf(argv);
+      if (own) {
+        nested(own.text, elsewhere);
+        if (own.before.some((arg) => STAYS.test(arg))) found.push({ argv: [name, '-noexit'], writes: [], elsewhere });
       }
       else if (name === 'eval') nested(args.join(' '), elsewhere);
-      else { found.push({ argv, writes: [...files, ...changed(argv)], elsewhere, ...(fed && { fed }) }); return; }
+      else if (name === 'trap' && args.length > 1) nested(args.find((arg) => !arg.startsWith('-')) ?? '', elsewhere);
+      else {
+        found.push({ argv, writes: [...files, ...changed(argv)], elsewhere, ...(fed && { fed }) });
+        if (reads(argv)) nested(given(command), elsewhere);
+        return;
+      }
       if (files.length) found.push({ argv: [], writes: files, elsewhere });
     });
   }
@@ -174,6 +213,7 @@ function read(text) {
 
   /** Starts at "$(" or a backtick and stops behind its end. */
   function substitution() {
+    const before = found.length;
     if (text[at] === '`') {
       const end = text.indexOf('`', at + 1);
       if (end < 0) fail();
@@ -183,6 +223,7 @@ function read(text) {
       at += 2;
       list(')');
     }
+    typed ||= found.slice(before).some(({ argv, fed }) => !fed && passesOn(argv));
     return '$()';
   }
 
@@ -198,6 +239,21 @@ function read(text) {
     return value;
   }
 
+  /** Starts at "${" and stops behind its end. What it says stays as it is, but the commands in it are found. */
+  function braced() {
+    const start = at;
+    for (at += 2; text[at] !== '}'; ) {
+      if (at >= text.length) fail();
+      if (text[at] === '\\') at += 2;
+      else if (text[at] === "'") { at = text.indexOf("'", at + 1) + 1; if (!at) fail(); }
+      else if (text[at] === '"') quoted();
+      else if (text.startsWith('$(', at) || text[at] === '`') substitution();
+      else if (text.startsWith('${', at)) braced();
+      else at++;
+    }
+    return text.slice(start, ++at);
+  }
+
   function hereDocuments() {
     for (const { end, literal, command } of waiting) {
       const lines = [];
@@ -210,7 +266,9 @@ function read(text) {
         lines.push(line);
       }
       const body = lines.join('\n');
-      const shell = readings(command.words).find(({ argv }) => SHELLS.has(argv[0]));
+      // It may be passed on, as in "cat <<E | bash".
+      const reader = (one) => one && (readings(one.words).find(({ argv }) => reads(argv)) ?? (readings(one.words).some(({ argv }) => passesOn(argv)) ? reader(one.next) : null));
+      const shell = reader(command);
       if (shell) nested(body, shell.elsewhere);
       else if (!literal) substitutions(body);
     }
@@ -218,20 +276,32 @@ function read(text) {
   }
 
   function list(end) {
-    let command = { words: [], writes: [], inputs: [] };
+    const fresh = (before = null) => ({ words: [], writes: [], inputs: [], strings: [], before });
+    let command = fresh();
+    let last = null; // The last one that starts a program.
     let word = null;
     let role = 'word'; // What the next word is: an argument, a file that is written, one that is read, both, or a here-document's end.
-    let input = null; // What stands before the name of a file that becomes the standard input: "&" when it is a stream, otherwise nothing.
+    let input = null; // What stands before the word that becomes the standard input: "&" for a stream, "<<<" for a text, nothing for a file.
     let literal = false;
     const endWord = () => {
       if (word === null) return;
+      if (input === '<<<') command.strings.push(word);
       if (input !== null) command.inputs.push(input + word);
       if (role === 'write' || role === 'both') { if (!/^(&?\d*-?|>\(\))$/.test(word)) command.writes.push(word); }
       else if (role === 'here') waiting.push({ end: word, literal, command });
       else if (role === 'word') command.words.push(word);
       [word, role, input, literal] = [null, 'word', null, false];
     };
-    const endCommand = (piped) => { endWord(); finish(command); command = { words: [], writes: [], piped, inputs: [] }; [role, input] = ['word', null]; };
+    const endCommand = (piped) => {
+      endWord();
+      finish(command);
+      // A bracket or a line break can stand at a pipe, as in "(echo ls) | bash".
+      const isEmpty = readings(command.words).length === 0;
+      const source = isEmpty ? command.before ?? (piped ? last : null) : command;
+      const next = fresh(piped || isEmpty ? source : null);
+      if (piped && source) source.next = next;
+      [last, command, role, input] = [isEmpty ? last : command, next, 'word', null];
+    };
     const add = (value) => { word = (word ?? '') + value; };
     while (at < text.length) {
       const c = text[at];
@@ -240,7 +310,7 @@ function read(text) {
       else if (c === "'") { const close = text.indexOf("'", at + 1); if (close < 0) fail(); add(text.slice(at + 1, close)); literal = true; at = close + 1; }
       else if (c === '"') { add(quoted()); literal = true; }
       else if (text.startsWith('$(', at) || c === '`') add(substitution());
-      else if (text.startsWith('${', at)) { const close = text.indexOf('}', at); if (close < 0) fail(); add(text.slice(at, close + 1)); at = close + 1; }
+      else if (text.startsWith('${', at)) add(braced());
       else if (c === '#' && word === null) { const stop = text.indexOf('\n', at); at = stop < 0 ? text.length : stop; }
       else if ('<>'.includes(c) && text[at + 1] === '(') { substitution(); add(`${c}()`); }
       else if (c === '<' || c === '>') {
@@ -251,8 +321,9 @@ function read(text) {
         at += operator.length;
         role = operator === '<>' ? 'both' : operator.startsWith('>') ? 'write' : /^<<-?$/.test(operator) ? 'here' : 'read';
         if (c === '<' && ['', '0'].includes(stream)) {
-          if (operator.startsWith('<<')) command.inputs.push('the text itself');
-          else input = operator === '<&' ? '&' : '';
+          // The text of a here-document follows later, but it is there.
+          if (role === 'here') command.inputs.push('<<');
+          else input = operator === '<&' ? '&' : operator === '<<<' ? operator : '';
         }
       } else if (c === '\n') { endCommand(); at++; hereDocuments(); }
       else if (';&|()'.includes(c)) {
@@ -272,7 +343,7 @@ function read(text) {
 
   try {
     list();
-    return { found, goesOn };
+    return { found, goesOn, typed };
   } catch (error) {
     if (error instanceof SyntaxError) return null;
     throw error;
@@ -295,7 +366,7 @@ export const commands = (text) => read(text)?.found ?? null;
  * With `goesOn` more options can follow a command. An option that is not known here gives no command, and a long one counts as one that takes something.
  */
 const PROMPTS = [
-  { name: /^(ba|z|da|k|fi)?sh$/, waits: /^(-i|--interactive) /, reads: /^-(?![a-zA-Z]*c)[a-zA-Z]*s[a-zA-Z]* /, given: /^(-(?!norc |rcfile )[a-zA-Z]*c[a-zA-Z]*|--(version|help|command\S*)) /, takes: /^(--?(rcfile|init-file)|-C|--init-command|[-+][a-zA-Z]*[oO]) / },
+  { name: /^(ba|z|da|a|k|mk|fi|c|tc)?sh$/, waits: /^(-i|--interactive) /, reads: /^-(?![a-zA-Z]*c)[a-zA-Z]*s[a-zA-Z]* /, given: /^(-(?!norc |rcfile )[a-zA-Z]*c[a-zA-Z]*|--(version|help|command\S*)) /, takes: /^(--?(rcfile|init-file)|-C|--init-command|[-+][a-zA-Z]*[oO]) / },
   { name: /^(pwsh|powershell)$/, waits: STAYS, reads: /^--?(c|command|f|file) - /i, given: /^(--?(c|command|f|file|e|ec|enc\w*|h|help|\?)|--version) /i, takes: /^-(?!(nop\w*|noni\w*|nol\w*|l|login|mta|sta) )/i },
   { name: /^cmd$/, waits: /^\/+k/i, given: /^\/+[cr?]/i, takes: /^/ },
   { name: /^node(js)?$/, goesOn: true, waits: /^(-i|--interactive|inspect) /, given: /^(-[vhcep]|-pe|--(version|help|check|eval|print|run|test|v8-options)(=\S*)?) /,
@@ -344,15 +415,16 @@ function sourceOf([name, ...args]) {
   return hasCommand ? null : '-';
 }
 
+/** Whether a command runs what it finds in its standard input as commands of a shell. */
+const reads = (argv) => (SHELLS.has(argv[0]) || ['source', '.'].includes(argv[0])) && (sourceOf(argv) === 'prompt' || isStandard(sourceOf(argv)));
+
 /** Whether a text opens a shell or the like that waits for what is typed, or passes that on to one. No hook sees what is typed there later. */
 export function opensPrompt(text) {
-  const all = commands(text) ?? [];
-  const typed = all.some(({ argv, fed }) => !fed && passesOn(argv));
-  return all.some(({ argv, fed }) => {
-    // The result of a substitution is run.
-    if (argv[0]?.includes('$()') && typed) return true;
+  const { found, typed } = read(text) ?? { found: [] };
+  return found.some(({ argv, fed }) => {
+    if (typed && argv[0]?.includes('$()')) return true;
     const source = sourceOf(argv);
-    return source !== null && (source === 'prompt' || (source === '<()' ? typed : !isWritten(source, fed && !typed)));
+    return source !== null && (source === 'prompt' || (source === '<()' ? typed : !isWritten(source, fed)));
   });
 }
 
