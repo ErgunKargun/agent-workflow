@@ -5,7 +5,9 @@ import { allowed } from '../scripts/globs.mjs';
 import { checkChanges, checkCommand, checkRun, checkSpawn, checkStart, checkTool, checkWrite, guardsOf, limitsOf, settingsFor, writtenFiles } from '../scripts/policy.mjs';
 
 const settings = (...values) => resolve({ project: values.reduce((p, [path, value]) => withValue(p, path, value), { version: 1 }), environment: 'local' });
-const { config } = settings();
+/** The main session of most tests is Claude Code, whatever the defaults say. */
+const IN_CLAUDE = ['agents.orchestrator', { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'max' }];
+const { config } = settings(IN_CLAUDE);
 const MINUTE = 60_000;
 /** The model and the effort the settings want for a role. */
 const of = (role) => ({ model: config.agents[role].model, effort: config.agents[role].effort });
@@ -24,7 +26,7 @@ test('write rules: the last match counts and letter case does not', () => {
 /** A work item that is ready for every role. */
 const WORK = { number: 12, open: true, blocked: null, approvals: { requirements: true, design: true }, differs: [], branch: 'feature/x', current: 'feature/x', failures: {} };
 const spawn = (change = {}) => checkSpawn({
-  config, errors: [], call: { subagent_type: 'analyst', prompt: 'x' }, caller: { model: 'claude-opus-5-6[1m]', effort: 'max' },
+  config, errors: [], call: { subagent_type: 'analyst', prompt: 'x' }, caller: { model: 'claude-opus-5-6[1m]', effort: 'max', chosen: true },
   runs: [], root: '/p', now: 0, work: WORK, ...change,
 });
 
@@ -42,9 +44,10 @@ test('refuses to start anything that would not run as configured', () => {
   refuses({ call: { subagent_type: 'orchestrator' } }, 'is the main session');
   refuses({ call: { subagent_type: 'documentation' } }, 'aw run documentation');
   for (const key of ['model', 'effort', 'isolation']) refuses({ call: { subagent_type: 'coder', [key]: 'x' } }, key);
-  refuses({ caller: { model: 'claude-sonnet-5-6', effort: 'max' } }, '/model claude-opus-5-6');
-  refuses({ caller: { model: 'claude-opus-5-6', effort: 'xhigh' } }, '/effort max');
-  refuses({ caller: { effort: 'max' } }, '2\\.1\\.345');
+  refuses({ caller: { model: 'claude-sonnet-5-6', effort: 'max', chosen: true } }, '/model claude-opus-5-6');
+  refuses({ caller: { model: 'claude-opus-5-6', effort: 'xhigh', chosen: true } }, '/effort max');
+  refuses({ caller: { effort: 'max', chosen: true } }, '2\\.1\\.345');
+  refuses({ caller: { model: 'claude-opus-5-6', effort: 'max' } }, 'not said yet.*agent-workflow:orchestrate');
 });
 
 test('read-only helpers of Claude Code may run whatever the settings say', () => {
@@ -56,7 +59,7 @@ test('a role starts only on an open work item with the approvals, the text and t
   assert.match(reason('coder', null), /aw new/);
   assert.match(reason('analyst', null), /aw new/);
   // A role without any approval needs no item.
-  assert.equal(spawn({ config: settings(['agents.security.approval', []]).config, call: { subagent_type: 'security' }, work: null }), null);
+  assert.equal(spawn({ config: settings(IN_CLAUDE, ['agents.security.approval', []]).config, call: { subagent_type: 'security' }, work: null }), null);
   assert.match(reason('coder', { problem: 'HTTP 500' }), /cannot be read.*HTTP 500/);
   assert.match(reason('coder', { open: false }), /is closed/);
   assert.match(reason('coder', { blocked: 'No login for Codex.' }), /on hold: No login for Codex\..*aw block 12/);
@@ -131,7 +134,7 @@ test('one writing role at a time in one working copy', () => {
   assert.equal(start('tester', [{ ...run, endedAt: 1 }]), null);
   assert.equal(start('tester', [working({ id: 'a1', role: 'security', startedAt: 0 })]), null);
   // The settings it was started with count, whatever the ones of this session say.
-  const other = settings(['agents.coder.write', []], ['agents.coder.timeoutMinutes', 5]).config;
+  const other = settings(IN_CLAUDE, ['agents.coder.write', []], ['agents.coder.timeoutMinutes', 5]).config;
   assert.equal(start('tester', [working({ id: 'a1', role: 'coder', startedAt: 0 }, other)]), null);
   assert.match(spawn({ config: other, call: { subagent_type: 'tester' }, runs: [run], now: 30 * MINUTE }).reason, /coder.*a1/s);
   // For the portfolio a coder may write nothing here, but there is only one copy of it, so it stays the only one that writes.
@@ -145,7 +148,7 @@ test('one writing role at a time in one working copy', () => {
 });
 
 test('a manual role asks the user first', () => {
-  const manual = settings(['agents.analyst.mode', 'manual']);
+  const manual = settings(IN_CLAUDE, ['agents.analyst.mode', 'manual']);
   assert.equal(spawn({ config: manual.config }).decision, 'ask');
 });
 
@@ -216,7 +219,7 @@ test('each role writes only its own files, and nobody the settings or git data',
   assert.match(checkWrite({ config, role: 'coder', path: 'AGENTS.md' }), /coder.*AGENTS\.md/);
 });
 
-const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', main: { harness: 'claude', ...of('orchestrator') }, ...change });
+const command = (text, role = 'coder', change = {}) => checkCommand({ config, role, text, branch: 'feature/x', plain: true, defaultBranch: 'master', main: { harness: 'claude', chosen: true, ...of('orchestrator') }, ...change });
 
 test('commands that publish, merge or loosen rules are refused for every role', () => {
   for (const text of [
@@ -345,9 +348,10 @@ test('settings change only from the main session and only with the consent of th
   assert.equal(command('aw agents', 'coder'), null);
   assert.equal(command('aw run documentation', 'orchestrator'), null);
   // A Codex role gets its task from the main session, so that has to be the one the settings name.
-  assert.match(command('aw run documentation', 'orchestrator', { main: { model: 'claude-sonnet-5-6', effort: 'max' } }).reason, /\/model claude-opus-5-6/);
-  assert.match(command('aw run documentation', 'orchestrator', { main: undefined }).reason, /cannot be read/);
-  assert.equal(command('aw run documentation', 'orchestrator', { config: settings(['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
+  assert.match(command('aw run documentation', 'orchestrator', { main: { model: 'claude-sonnet-5-6', effort: 'max', chosen: true } }).reason, /\/model claude-opus-5-6/);
+  assert.match(command('aw run documentation', 'orchestrator', { main: { chosen: true } }).reason, /cannot be read/);
+  for (const main of [undefined, of('orchestrator')]) assert.match(command('aw run documentation', 'orchestrator', { main }).reason, /not said yet/);
+  assert.equal(command('aw run documentation', 'orchestrator', { config: settings(IN_CLAUDE, ['agents.documentation.mode', 'manual']).config })?.decision, 'ask');
 });
 
 test('no agent program is started and nothing is typed for the user', () => {
@@ -411,6 +415,11 @@ test('names the files that a command writes', () => {
   assert.deepEqual(writtenFiles('npm test > out.log 2>&1; echo x >> "$LOG"; ls > /dev/null; ls > NUL'), ['out.log']);
   assert.deepEqual(writtenFiles('echo a > one; cd sub && echo b > two; echo c > /abs/three; echo d > C:\\\\x'), ['one', '/abs/three', 'C:\\x']);
   assert.deepEqual(writtenFiles("echo 'open"), []);
+});
+
+test('no tool of another program starts agents or writes to them', () => {
+  for (const name of ['mcp__t3-code-direct__delegate_task', 'mcp__t3_code__t3_thread_launch', 'mcp__t3-code__t3_thread_send', 'mcp__t3-code__t3_thread_handoff', 'mcp__t3-code__create_threads', 'mcp__t3-code__schedule_task', 'mcp__t3-code__workflow_start']) assert.match(checkTool(name, {}) ?? '', /without the rules of this project.*aw run/, name);
+  for (const name of ['mcp__t3-code__t3_thread_read', 'mcp__t3-code__t3_thread_list', 'mcp__t3-code__task_cancel', 'mcp__x__create_thread_summary']) assert.equal(checkTool(name, {}), null, name);
 });
 
 test('tools of a GitHub connector follow the same rules', () => {

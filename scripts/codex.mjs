@@ -7,27 +7,32 @@ const LATE = 'The time of Codex was over';
 const lastLine = (text) => text.trim().split('\n').at(-1).slice(0, 500);
 
 /**
- * Why Codex cannot run these models, one sentence per reason. Nothing is sent to a model.
+ * The models the account of the user has in Codex. Nothing is sent to a model.
  * @param within how long this may take at most, in milliseconds
+ * @returns {Promise<{ models: { model: string, efforts: string[], isListed: boolean }[] } | { problem: string }>}
  */
-export async function codexProblems(wanted, within = Infinity) {
+export async function codexModels(within = Infinity) {
   const env = without(KEYS);
   const [login, list] = await Promise.all([run('codex', ['login', 'status'], { env, timeoutMs: Math.min(30_000, within) }), run('codex', ['debug', 'models'], { env, timeoutMs: Math.min(60_000, within) })]);
-  if (login.missing) return ['Codex is not installed: npm install -g @openai/codex'];
+  if (login.missing) return { problem: 'Codex is not installed: npm install -g @openai/codex' };
   const account = `${login.stdout}${login.stderr}`;
-  if (login.code !== 0) return ['Codex is not logged in: codex login (in the cloud: codex login --device-auth)'];
-  if (!/using (chatgpt|(personal )?access token)/i.test(account)) return [`Codex is not logged in with the subscription but in a way that costs money (${lastLine(account)}). Run codex logout, then codex login`];
-  let models;
+  if (login.code !== 0) return { problem: 'Codex is not logged in: codex login (in the cloud: codex login --device-auth)' };
+  if (!/using (chatgpt|(personal )?access token)/i.test(account)) return { problem: `Codex is not logged in with the subscription but in a way that costs money (${lastLine(account)}). Run codex logout, then codex login` };
   try {
-    models = JSON.parse(list.stdout).models;
+    return { models: JSON.parse(list.stdout).models.map(({ slug, visibility, supported_reasoning_levels: levels = [] }) => ({ model: slug, efforts: levels.map(({ effort }) => effort), isListed: visibility === 'list' })) };
   } catch {
-    return [`The list of models of Codex could not be read: ${lastLine(list.stderr) || 'no answer'}`];
+    return { problem: `The list of models of Codex could not be read: ${lastLine(list.stderr) || 'no answer'}` };
   }
+}
+
+/** Why Codex cannot run these models, one sentence per reason. */
+export async function codexProblems(wanted, within) {
+  const { models, problem } = await codexModels(within);
+  if (problem) return [problem];
   return wanted.flatMap(({ model, effort }) => {
-    const found = models.find((m) => m.slug === model);
-    if (!found) return [`Codex has no model ${model}. It has: ${models.filter((m) => m.visibility === 'list').map((m) => m.slug).join(', ')}`];
-    const efforts = (found.supported_reasoning_levels ?? []).map((level) => level.effort);
-    return efforts.includes(effort) ? [] : [`${model} has no effort ${effort}. It has: ${efforts.join(', ')}`];
+    const found = models.find((one) => one.model === model);
+    if (!found) return [`Codex has no model ${model}. It has: ${models.filter(({ isListed }) => isListed).map((one) => one.model).join(', ')}`];
+    return found.efforts.includes(effort) ? [] : [`${model} has no effort ${effort}. It has: ${found.efforts.join(', ')}`];
   });
 }
 

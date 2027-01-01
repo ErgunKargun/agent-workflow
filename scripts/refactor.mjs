@@ -61,7 +61,8 @@ export const startRefactor = alone(async (project, session, { name, scheduled = 
   }
   if (!pull && branch.isUsed && !goesOn) throw new Error(`Branch ${branch.name} has commits of other work. Give another name: aw refactor start <branch>`);
   await checkOut(project, branch);
-  focus(project, session, { refactor: branch.name });
+  // Nobody is there to ask in a scheduled run, so it works as the settings say.
+  focus(project, session, { refactor: branch.name, ...(scheduled && { chosen: true }) });
   return { branch: branch.name, goesOn, ...state };
 });
 

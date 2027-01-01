@@ -2,62 +2,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { fromHarness, HARNESSES, mainOf, patchedFiles, toHarness } from '../scripts/harness.mjs';
+import { both, MODEL, phraseIn, ROOT, sessionIn, settings } from './sessions.mjs';
 import { documents, folder, HOOK, installed, item } from './support.mjs';
-
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const MODEL = { codex: 'gpt-6.3-astra', copilot: 'gemini-4-neon' };
-/** Settings with which the main session runs in this program. */
-const settings = (harness, more = {}) => ({ version: 1, agents: { orchestrator: { provider: HARNESSES[harness].provider, model: MODEL[harness], effort: 'high' }, ...more } });
-
-/** A project with an open session "s1" of Codex or Copilot, on item 12 when it is open. Its events and answers have the form of the program. */
-function sessionIn(t, harness, { project: given = settings(harness), begin = true } = {}) {
-  const it = installed(t, given);
-  const own = folder(t);
-  const record = harness === 'codex' ? join(own, 'rollout.jsonl') : join(own, 'session-state', 's1', 'events.jsonl');
-  Object.assign(it.env, { CLAUDE_CODE_SESSION_ID: '', COPILOT_HOME: own, [HARNESSES[harness].id]: 's1' });
-  /** What the program itself notes about the model and the effort of the session. */
-  const runs = (model = MODEL[harness], effort = 'high') => {
-    mkdirSync(dirname(record), { recursive: true });
-    const lines = harness === 'codex'
-      ? [{ type: 'turn_context', payload: { model: 'older', effort: 'low' } }, { type: 'turn_context', payload: { model, effort } }, { type: 'event_msg', payload: {} }]
-      : [{ type: 'session.start', data: { selectedModel: 'older', reasoningEffort: 'low' } }, { type: 'session.model_change', data: { newModel: model, reasoningEffort: effort } }, { type: 'user.message', data: {} }];
-    writeFileSync(record, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n{"broken`);
-  };
-  runs();
-  const raw = (event, input = {}, { cwd = it.work.root, args = [harness, '50'] } = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [HOOK, ...args], {
-      cwd: harness === 'codex' ? it.work.root : ROOT, encoding: 'utf8', env: { ...it.env, CLAUDE_PROJECT_DIR: '', ...(harness === 'copilot' && { COPILOT_PROJECT_DIR: it.work.root }) },
-      input: JSON.stringify({ session_id: 's1', cwd, hook_event_name: event, ...(harness === 'codex' && { model: MODEL.codex, transcript_path: record }), ...input }),
-    });
-    return { status, stderr, answer: stdout ? JSON.parse(stdout) : null };
-  };
-  const hook = (...given) => {
-    const { status, stderr, answer } = raw(...given);
-    assert.equal(status, 0, stderr);
-    return answer;
-  };
-  const fields = (answer) => (harness === 'codex' ? answer?.hookSpecificOutput : answer) ?? {};
-  const uses = (tool_name, tool_input, more = {}, options) => fields(hook('PreToolUse', { tool_name, tool_input, tool_use_id: 'u1', ...more }, options));
-  /** Why a shell command may not run, or undefined. */
-  const refused = (command, more, options) => uses('Bash', { command }, more, options).permissionDecisionReason;
-  const write = (path) => (harness === 'codex' ? uses('apply_patch', { command: `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch` }) : uses('Edit', { path, old_str: 'a', new_str: 'b' })).permissionDecisionReason;
-  const prompt = (text) => fields(hook('UserPromptSubmit', { prompt: text })).additionalContext ?? '';
-  const start = () => fields(hook('SessionStart', { source: harness === 'codex' ? 'startup' : 'new' })).additionalContext ?? '';
-  const stop = () => hook('Stop', { stop_hook_active: false });
-  /** Opens item 12 with documents that wait for their approval. */
-  const open = (more = {}) => {
-    const texts = documents(12);
-    it.github.change({ issues: [item(12, { ...texts, ...more })] });
-    for (const [name, text] of Object.entries(texts)) it.work.put(`.agentic/work/12/${name}.md`, text);
-    it.session({ work: 12 });
-  };
-  if (begin) start();
-  return { ...it, harness, runs, raw, hook, fields, uses, refused, write, prompt, start, stop, open };
-}
 
 /** Commands that open a prompt, and some that look like it. */
 const OPEN = [
@@ -70,11 +19,6 @@ const CLOSED = [
   'bash -eo pipefail x.sh', "bash -euo pipefail -c 'ls'", 'bash -ce ls', 'bash x.sh -i', 'bash --noprofile x.sh', 'pwsh -NoProfile x.ps1', 'pwsh -ExecutionPolicy Bypass -File x.ps1', 'powershell -NoProfile -Command ls', 'cmd /c dir', 'cmd /d /s /c dir',
   'python3 -I x.py', 'python3 -um pytest', 'python3 -W error x.py', 'python3 -c 1', 'python3 --version', 'py -3 x.py', 'irb -v', "perl -pe 's/a/b/' x", 'ruby x.rb', 'php -v', 'lua x.lua',
 ];
-
-/** A test that runs in both programs. */
-const both = (name, action) => { for (const harness of ['codex', 'copilot']) test(`${HARNESSES[harness].name}: ${name}`, (t) => action(t, harness)); };
-/** The sentence a card asks for. */
-const phraseIn = (text) => /tam olarak şunu yaz: (Onayla \S+)/.exec(text)[1];
 
 test('a patch names every file it touches, or is not understood', () => {
   assert.deepEqual(patchedFiles('*** Begin Patch\n*** Add File: a b.txt\n+x\n*** Update File: src/a.js\n*** Move to: src/c.js\n@@\n-x\n+y\n*** Delete File: d.js\r\n*** End Patch'), ['a b.txt', 'src/a.js', 'src/c.js', 'd.js']);
@@ -169,12 +113,13 @@ both('a role starts only when the session runs as the settings say', (t, harness
     assert.match(refused('aw run documentation'), /model of the main session cannot be read\. Ask the user to type \/model and choose/);
   }
   const other = sessionIn(t, harness, { project: { version: 1 } });
-  assert.match(other.refused('aw run documentation'), new RegExp(`This session runs in ${HARNESSES[harness].name}, but the settings want the main session in Claude Code.*agents\\.orchestrator\\.provider ${HARNESSES[harness].provider} `));
+  assert.match(other.refused('aw run documentation'), new RegExp(`This session runs in ${HARNESSES[harness].name}, but the settings want the main session in Claude Code.*aw choose main ${harness} `));
 });
 
 test('a Claude session does not start a role when the settings want the main session elsewhere', (t) => {
-  const { hook } = installed(t, settings('codex'));
+  const { hook, session } = installed(t, settings('codex'));
   hook('SessionStart', { source: 'startup' });
+  session({ chosen: true });
   const reason = (tool_name, tool_input) => hook('PreToolUse', { model: 'claude-opus-5-6', effort: { level: 'high' }, tool_name, tool_input }).hookSpecificOutput.permissionDecisionReason;
   assert.match(reason('Agent', { subagent_type: 'analyst', prompt: 'x' }), /settings want the main session in Codex/);
   assert.match(reason('Bash', { command: 'aw run documentation' }), /settings want the main session in Codex/);
@@ -199,6 +144,8 @@ both('a document is approved with the sentence of its card, once the turn is ove
   it.stop();
   assert.match(it.prompt('Onaylıyorum, başla'), /does not approve the card for #12.*have to write exactly: Onayla 12-/);
   assert.match(it.prompt(`${again}x`), /does not approve/);
+  // T3 Code says so when another agent sent a message.
+  assert.match(it.prompt(`[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n${again}`), /does not approve/);
   assert.equal(it.prompt('Bir sorum var: kaç kriter var?'), '');
   assert.deepEqual(approvals(), []);
   assert.match(it.prompt(` **${again.toUpperCase()}**. `), /approval is in the record of #12 \(requirements\.md\)/);

@@ -12,6 +12,10 @@ const plan = JSON.parse(process.env.FAKE_COPILOT);
 const args = process.argv.slice(2);
 const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const tell = (type, data) => console.log(JSON.stringify({ type, data }));
+if (args[0] === '--version') {
+  console.log('GitHub Copilot CLI 1.0.129.');
+  process.exit(0);
+}
 const input = readFileSync(0, 'utf8');
 const [model, effort] = [plan.model ?? value('--model'), plan.effort ?? value('--reasoning-effort')];
 const session = randomUUID();

@@ -2,15 +2,16 @@
 import { readFileSync } from 'node:fs';
 import { isReviewed, SKILLS } from './skills.mjs';
 
+const { cloud: IN_CLOUD, ...EVERYWHERE } = JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8'));
 /** The settings of a project that says nothing. */
 export const defaults = {
-  ...JSON.parse(readFileSync(new URL('../defaults.json', import.meta.url), 'utf8')),
+  ...EVERYWHERE,
   skills: Object.fromEntries(Object.entries(SKILLS).map(([name, { enabled }]) => [name, enabled])),
 };
 
 /** Whose program runs a role: Claude Code, Codex or GitHub Copilot. */
 const PROVIDERS = ['anthropic', 'openai', 'github'];
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const APPROVALS = ['requirements', 'design'];
 /** Approvals the owner asked for. A project may ask for more, never for fewer. */
 const NEEDED = { designer: ['requirements'], coder: APPROVALS, tester: APPROVALS };
@@ -105,6 +106,9 @@ function problems(config) {
   return found;
 }
 
+/** What else the defaults say for an environment. Every cloud session is one of Claude Code, so that is where the orchestrator runs there unless the project names a program or a model itself. */
+const defaultsFor = (environment, shared) => (environment === 'cloud' && ['provider', 'model'].every((key) => shared.agents?.orchestrator?.[key] === undefined) ? IN_CLOUD : {});
+
 /**
  * Combines the layers: defaults, project, its section for this environment, temporary settings of the open session.
  * With any error no role may start, so the caller must look at `errors` first.
@@ -114,18 +118,17 @@ export function resolve({ project, environment, overrides = {} }) {
   if (!isObject(project)) return { config: defaults, errors: ['.agentic/config.json must hold a JSON object'] };
   const { version, local = {}, cloud = {}, ...shared } = project;
   const errors = version === 1 ? [] : [`version: ${JSON.stringify(version) ?? 'not given'}; must be 1`];
-  const layered = (section) => [shared, section, overrides].reduce(merge, defaults);
+  const layered = (name, section) => [defaultsFor(name, shared), shared, isObject(section) ? section : {}, overrides].reduce(merge, defaults);
   const found = {};
   // Both sections are checked everywhere, so a mistake for the cloud does not wait there to be noticed.
   for (const [name, section] of Object.entries({ local, cloud })) {
     if (!isObject(section)) errors.push(`${name}: must be an object`);
     else errors.push(...Object.keys(section).filter(isCommon).map((key) => `${name}.${key}: can only be set for the whole project`));
-    found[name] = problems(layered(isObject(section) ? section : {}));
+    found[name] = problems(layered(name, section));
   }
   errors.push(...found.local.filter((e) => found.cloud.includes(e)));
   for (const [name, other] of [['local', 'cloud'], ['cloud', 'local']]) errors.push(...found[name].filter((e) => !found[other].includes(e)).map((e) => `${name}.${e}`));
-  const active = environment === 'cloud' ? cloud : local;
-  return { config: layered(isObject(active) ? active : {}), errors };
+  return { config: layered(environment, environment === 'cloud' ? cloud : local), errors };
 }
 
 /** The settings a file holds. Anything but JSON becomes null, which `resolve` reports as "not an object". */
@@ -143,6 +146,9 @@ export function withValue(settings, path, value) {
   const inner = isObject(settings?.[key]) ? settings[key] : {};
   return { ...settings, [key]: rest.length ? withValue(inner, rest.join('.'), value) : value };
 }
+
+/** The settings with this provider, model and effort for these roles. What is not given stays. */
+export const withRoles = (settings, roles, wanted) => roles.reduce((all, role) => Object.entries(wanted).reduce((some, [key, value]) => withValue(some, `agents.${role}.${key}`, value), all), settings);
 
 export const valueAt = (settings, path) => path.split('.').reduce((value, key) => value?.[key], settings);
 

@@ -33,11 +33,11 @@ If you say "Keep this setting", a PR is opened and you merge it. You can also ed
 
 ## Roles
 
-The defaults:
+These are the defaults, and what you are offered first when you are asked [who does the work](usage.md#who-does-the-work):
 
 | Role | Runs with | Model | Effort | State |
 |---|---|---|---|---|
-| orchestrator | Claude | claude-opus-5-6 | max | on |
+| orchestrator | Codex | gpt-6.3-astra | max | on |
 | analyst | Claude | claude-opus-5-6 | max | on |
 | designer | Claude | claude-opus-5-6 | max | on |
 | coder | Claude | claude-opus-5-6 | xhigh | on |
@@ -46,7 +46,9 @@ The defaults:
 | security | Claude | claude-opus-5-6 | max | on |
 | documentation | Codex | gpt-6.3-astra | xhigh | on |
 | devops | Claude | claude-opus-5-6 | xhigh | on |
-| refactor | Codex | gpt-6.3-astra | xhigh | off |
+| refactor | Copilot | gemini-4-neon | high | off |
+
+Every cloud session is one of Claude Code. So in the cloud the orchestrator is Claude with `claude-opus-5-6` and `max`, unless the settings of the project name a `provider` or a `model` for it. Another one only for the cloud stands in the section `cloud`.
 
 Where a role may write, how long it may take and which tools it has is in [defaults.json](https://github.com/ErgunKargun/agent-workflow/blob/master/defaults.json) in the repository. The settings of a role are written under `agents.<role>`:
 
@@ -66,14 +68,15 @@ Where a role may write, how long it may take and which tools it has is in [defau
 | `maxCredits` | from 30 | The most AI credits one run of a Copilot role may use, 300 if you say nothing. Copilot looks at it between two answers, so a run can use a little more. A run that reaches it counts as failed. It has no effect on the other roles |
 | `approval` | `requirements`, `design` | The approvals that have to be valid before the role starts. What designer, coder and tester need cannot be removed, and refactor cannot get any |
 
-The orchestrator has only the fields `provider`, `model`, `effort`, `enabled` and `write`. Its `provider` names the program in which you talk to it: `anthropic` for Claude Code, `openai` for Codex, `github` for GitHub Copilot. You change its model and effort yourself, with `/model` and in Claude Code also with `/effort`. The settings say what is expected; no role starts if the session runs in another program, with another model or with another effort.
+The orchestrator has only the fields `provider`, `model`, `effort`, `enabled` and `write`. Its `provider` names the program in which you talk to it: `anthropic` for Claude Code, `openai` for Codex, `github` for GitHub Copilot. You change its model and effort yourself, with `/model` and in Claude Code also with `/effort`. The settings say what is expected; no role starts if the session runs in another program, with another model or with another effort. What you answer when you are asked counts as such a setting, for that session.
 
-If you do not want to install Codex, move the roles reviewer and documentation to Claude, and refactor as well if you switch it on. The review then comes from the same family of models that wrote the code:
+If you work without Codex, move the orchestrator and the roles reviewer and documentation to Claude. The review then comes from the same family of models that wrote the code:
 
 ```json
 {
   "version": 1,
   "agents": {
+    "orchestrator": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max" },
     "reviewer": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "max" },
     "documentation": { "provider": "anthropic", "model": "claude-opus-5-6", "effort": "xhigh" }
   }

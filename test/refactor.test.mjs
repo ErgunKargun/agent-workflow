@@ -133,17 +133,27 @@ test('the role works only on that branch', (t) => {
   assert.match(start('refactor').permissionDecisionReason, /only on a branch of its own/);
 });
 
-test('by default Codex does it, and the workflow commits what it wrote', (t) => {
+test('by default GitHub Copilot does it, started with aw run', (t) => {
+  const { ok, start, work, runs } = project(t, { version: 1, agents: { refactor: { enabled: true } } }, { copilot: { record: '../record.json' } });
+  ok('refactor start');
+  assert.match(start('refactor').permissionDecisionReason, /aw run refactor/);
+  ok('run refactor', { input: 'Look at src/a.js.' });
+  const { args } = JSON.parse(readFileSync(join(work.root, '../record.json'), 'utf8'));
+  const { model, effort } = defaults.agents.refactor;
+  assert.deepEqual([model, ...['--model', '--reasoning-effort'].map((name) => args[args.indexOf(name) + 1])], ['gemini-4-neon', model, effort]);
+  assert.equal(runs()[0].problem, null);
+});
+
+test('when Codex does it, the workflow commits what it wrote', (t) => {
   const events = [{ type: 'item.completed', item: { id: '1', type: 'agent_message', text: 'Simpler.\n\nCommit: refactor: one way to read a' } }, { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 3 } }];
-  const { ok, fails, start, work, session, runs, pulls } = project(t, { version: 1, agents: { refactor: { enabled: true } } }, { codex: { write: 'src/a.js', events, record: '../record.json' } });
+  const { ok, fails, start, work, session, runs, pulls } = project(t, settings({ enabled: true, provider: 'openai', model: 'gpt-6.3-astra' }), { codex: { write: 'src/a.js', events, record: '../record.json' } });
   const input = { input: 'Look at src/a.js.' };
   fails('run refactor', /works only on a branch of its own\. First: aw refactor start/, input);
   ok('refactor start');
   assert.match(start('refactor').permissionDecisionReason, /aw run refactor/);
   assert.match(ok('run refactor', input), /Committed: src\/a\.js/);
   const { args } = JSON.parse(readFileSync(join(work.root, '../record.json'), 'utf8'));
-  const { model, effort } = defaults.agents.refactor;
-  assert.deepEqual(['--model', '--effort', '--sandbox'].map((name) => args[args.indexOf(name) + 1]), [model, effort, 'workspace-write']);
+  assert.deepEqual(['--model', '--effort', '--sandbox'].map((name) => args[args.indexOf(name) + 1]), ['gpt-6.3-astra', defaults.agents.refactor.effort, 'workspace-write']);
   assert.equal(work.git('log', '-1', '--format=%s'), 'refactor: one way to read a');
   assert.deepEqual([runs()[0].refactor, runs()[0].work, runs()[0].problem], [session().refactor, null, null]);
   ok('refactor pr Simpler a', { input: DESCRIPTION });

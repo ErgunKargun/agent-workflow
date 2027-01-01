@@ -9,7 +9,7 @@ test('the defaults hold the ten roles with the models and efforts the owner aske
   const { config, errors } = settings();
   assert.deepEqual(errors, []);
   assert.deepEqual(Object.entries(config.agents).map(([role, a]) => [role, a.provider, a.model, a.effort, a.enabled]), [
-    ['orchestrator', 'anthropic', 'claude-opus-5-6', 'max', true],
+    ['orchestrator', 'openai', 'gpt-6.3-astra', 'max', true],
     ['analyst', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['designer', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['coder', 'anthropic', 'claude-opus-5-6', 'xhigh', true],
@@ -18,7 +18,7 @@ test('the defaults hold the ten roles with the models and efforts the owner aske
     ['security', 'anthropic', 'claude-opus-5-6', 'max', true],
     ['documentation', 'openai', 'gpt-6.3-astra', 'xhigh', true],
     ['devops', 'anthropic', 'claude-opus-5-6', 'xhigh', true],
-    ['refactor', 'openai', 'gpt-6.3-astra', 'xhigh', false],
+    ['refactor', 'github', 'gemini-4-neon', 'high', false],
   ]);
 });
 
@@ -35,6 +35,21 @@ test('the environment section applies only there, but its mistakes show everywhe
   assert.equal(settings(project, 'cloud').config.agents.documentation.timeoutMinutes, 40);
   assert.equal(settings(project, 'local').config.agents.documentation.timeoutMinutes, 30);
   assert.equal(errors({ cloud: { agents: { coder: { effort: 'huge' } } } }, 'local').length, 1);
+});
+
+test('in the cloud the orchestrator is Claude, unless the project names a program or a model', () => {
+  const main = (environment, orchestrator = {}, more = {}) => {
+    const { config, errors } = resolve({ project: { version: 1, agents: { orchestrator }, ...more }, environment });
+    assert.deepEqual(errors, []);
+    const { provider, model, effort } = config.agents.orchestrator;
+    return [provider, model, effort];
+  };
+  assert.deepEqual(main('local'), ['openai', 'gpt-6.3-astra', 'max']);
+  assert.deepEqual(main('cloud'), ['anthropic', 'claude-opus-5-6', 'max']);
+  assert.deepEqual(main('cloud', { effort: 'high' }), ['anthropic', 'claude-opus-5-6', 'high']);
+  assert.deepEqual(main('cloud', { model: 'gpt-6-sol' }), ['openai', 'gpt-6-sol', 'max']);
+  assert.deepEqual(main('cloud', { provider: 'anthropic', model: 'claude-sonnet-5-6' }), ['anthropic', 'claude-sonnet-5-6', 'max']);
+  assert.deepEqual(main('cloud', {}, { cloud: { agents: { orchestrator: { model: 'claude-sonnet-5-6' } } } }), ['anthropic', 'claude-sonnet-5-6', 'max']);
 });
 
 test('the settings of the workflows on GitHub cannot differ by environment', () => {
