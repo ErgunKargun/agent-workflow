@@ -24,7 +24,7 @@ Until this is done, try the roles with a small item. The merge gate alone is in 
 **Protection**
 
 - The agents work on GitHub in your name. The hooks stop a step that is skipped by mistake or because of a trick, but GitHub cannot tell an agent that evades them on purpose from you. The hard limit is what the key of the agent does not allow: approving production and the protection of the branch.
-- The hook reads a command, not what is inside the program it starts. That is why the files a role changed are checked once more at the end.
+- The hook reads a command, not what is inside the program or the file it starts, nor what a program does with its input. That is why the files a role changed are checked once more at the end.
 - In Codex no hook sees what is typed into a command that is already open. So the hook lets no shell or interpreter open that waits for input, as far as the command shows it.
 - In Codex and GitHub Copilot the agents that belong to the program are switched off in a project with this system, because nobody could check their model and their files. Of the tools T3 Code gives to its agents only those that look, show something, wait or stop work are allowed. The list is in `scripts/policy.mjs`; a new tool is refused until somebody adds it there.
 - This check covers the folder of the project and other working copies inside it. It does not look outside that folder or into Git's own folder (`.git`). It does not catch a program that hides its traces on purpose; against that the permissions you give to commands and the checks on the PR protect you.
