@@ -34,6 +34,10 @@ test('reads the commands that really run', () => {
     ['git push origin x>log 2>&1 < in', ['git push origin x']],
     ['ls "\\"" && git push', ['ls "', 'git push']],
     ['ls ${x:-"a b"} && git push', ['ls ${x:-"a b"}', 'git push']],
+    ['cat <(git push) b', ['cat <() b', 'git push']],
+    ['diff <( git push ) <(gh pr merge 1; ls)', ['diff <() <()', 'git push', 'gh pr merge 1', 'ls']],
+    ['cat < <(git push); ls 2> >(gh pr merge 1)', ['cat', 'git push', 'ls', 'gh pr merge 1']],
+    ['ls > >(git push) {log}> x 3<y z', ['ls z', 'git push']],
   ]) assert.deepEqual(argv(text)?.map((c) => c.replace(/\s*\$\(\)/g, '')).filter((c) => c && !/^echo$/.test(c)).sort(), [...expected].sort(), text);
 });
 
@@ -101,6 +105,7 @@ test('lists the files that are written by a redirect, tee or an edit in place', 
   const writes = (text) => commands(text).flatMap((c) => c.writes);
   assert.deepEqual(writes('cat > src/a.js <<EOF\nx\nEOF'), ['src/a.js']);
   assert.deepEqual(writes('a >> "b c" 2>err.log; d 2>&1 >&2 < in'), ['b c', 'err.log']);
+  assert.deepEqual(writes('a > >(tee log); b <>c 2> >(d > e)'), ['log', 'e', 'c']);
   assert.deepEqual(writes('echo x | sudo tee -a one two'), ['one', 'two']);
   assert.deepEqual(writes('bash -c "ls > one" > two; > three'), ['one', 'two', 'three']);
   for (const edit of ["sed -i 's/a/b/' x y", "sed -E -i.bak 's/a/b/' x y", "sed -i '' 's/a/b/' x y", "sed -n -i -e 's/a/b/' -e 's/c/d/' x y", "sed --in-place --expression='s/a/b/' x y", "perl -pi -e 's/a/b/' x y", "perl -i.bak -pe 's/a/b/' x y"]) assert.deepEqual(writes(edit), ['x', 'y'], edit);
@@ -119,5 +124,19 @@ test('an option that gives no program leaves an interpreter waiting for one', ()
     'ruby -w x.rb', 'ruby -v', 'ruby -ne 1', 'ruby -we 1', 'ruby -rset -e 1', 'ruby -r set x.rb', 'ruby -i.bak -pe 1 x', 'ruby --yjit x.rb', 'ruby --encoding utf-8 x.rb', 'ruby --version',
     'perl -w x.pl', "perl -i -pe 's/a/b/' x", 'perl -lane 1', 'perl -MList::Util=sum -e 1', 'perl -I lib x.pl', 'perl -d:NYTProf x.pl', 'perl -V', 'php -l x.php', 'php -nr 1', 'php -d a=1 x.php', 'php x.php -- a', 'php --ini', 'php -S localhost:1',
     'lua -v', 'lua -e x=1', 'lua -l string x.lua', 'bash -c ls -s', 'deno run -A x.ts', 'bun run build', 'source x.sh', '. ./x.sh', 'echo ls | bash -s a', 'echo 1 | python3 - a', 'ruby -w < x.rb', "python3 - a <<'E'\nprint(1)\nE",
+  ]) assert.equal(opensPrompt(text), false, text);
+});
+
+test('only the standard input counts, and only when nobody types into it', () => {
+  // Each of them was tried in a terminal: the first ones run what is typed there, the others do not.
+  for (const text of [
+    'bash 3</dev/null', 'bash 10<x.sh', 'bash {n}<x.sh', 'bash 3<<<ls', 'bash 3<&0', 'bash <&1', 'bash 0<&2', 'bash </dev/tty', 'bash </dev/stdin', 'bash </dev/fd/1', 'bash </proc/self/fd/2', 'bash <>/dev/tty', 'bash 0<>/dev/tty',
+    'bash </dev/null </dev/tty', 'echo ls | bash </dev/tty', 'true | bash <&1', 'env bash 3</dev/null', 'F=/dev/tty; bash <$F',
+    'cat | bash', 'cat - | bash', 'cat x.sh - | bash', 'cat | cat | bash', 'tee x | bash', 'tr a a | bash', 'head -n 1 | bash', "sed '' | bash", 'sed -n p | bash', 'grep echo | bash', 'awk 1 | bash', '(cat) | bash', '{ cat; } | bash', 'cat | sudo -n bash',
+    'bash <(cat)', 'source <(cat)', 'eval "$(cat)"', 'bash -c "$(cat)"',
+  ]) assert.equal(opensPrompt(text), true, text);
+  for (const text of [
+    'bash 0</dev/null', 'bash </dev/null', 'bash <x.sh', 'bash <>x.sh', 'bash <&-', 'bash <<<ls', 'bash </dev/tty </dev/null', 'echo ls | bash 3</dev/null', 'echo ls | bash </dev/stdin', 'echo ls | bash - 2>&1',
+    'cat x.sh | bash', 'echo ls | cat | bash', 'cat </dev/null | bash', "cat <<'E' | bash\nls\nE", 'sed p x.sh | bash', 'awk 1 x.sh | bash', 'bash <(echo ls)', 'source <(npm completion)', 'eval "$(npm completion)"', 'cat | wc -l', 'bash x.sh 3</dev/null',
   ]) assert.equal(opensPrompt(text), false, text);
 });
