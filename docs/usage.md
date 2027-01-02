@@ -30,10 +30,24 @@ What counts is the meaning. Say it in your own words and in your language.
 | "Show the agents" | The roles with their models and efforts | `aw agents` |
 | "Which skills are there?" | Whether they are on, who uses them, whether they are installed | `aw skills` |
 | "Set the effort of the coder to max" | It counts only in this session | `aw config set agents.coder.effort max` |
+| "Let Codex do all the roles" | The program and the model of the roles change for this session | `aw choose roles codex <model>` |
 | "Keep this setting" | A PR is opened, and you merge it | `aw config publish` |
 | "Check the installation" | What is missing and how to complete it | `aw doctor` |
 
 You are asked before a command runs that changes a setting, gives an item up, takes a release out of the portfolio or lifts the limit of tries.
+
+## Who does the work
+
+Before the work begins you choose who does it. Two questions come, one after the other:
+
+1. **The orchestrator:** the program (Claude Code, Codex or GitHub Copilot), the model and the effort of the session you talk to. If you name the program you are in, the session goes on; when its model or effort is another one, you are told how to change it. A session cannot turn into another program. If you name another one, you get a command to open it and a sentence for its first message, such as `agent-workflow: continue 3f9c21ab`. Your task goes on there. The sentence works once, within a day.
+2. **The roles:** the same for all of them, or for some of them. "As the settings say" is an answer too. What you leave out stays as it is, and a role that is off stays off.
+
+The choice counts until the session ends; "Keep this setting" makes it the setting of the project. If you name everything together with your task, you are not asked. Until you have chosen, no new item is opened and no role starts; questions about the code and a look at an item need no choice.
+
+A model is tried before it is taken, and after a role has worked the model that really ran is compared with your choice. If it was another one, the result is not used and you are asked.
+
+In a cloud session the orchestrator is always Claude Code, because that is the program the cloud runs and you have no terminal there. The roles can still work in the other programs if those are installed and logged in there.
 
 ## Approval
 
@@ -116,7 +130,7 @@ A private project is shown only if its [settings](settings.md) say so.
 Refactoring makes code simpler without changing what it does. This role is off by default and starts nothing until you switch it on. When it is on, there are two ways:
 
 - **When you ask.** "Switch the refactor agent on" switches the role on. When you ask, it works on a single topic.
-- **Every week or every month.** A scheduled task is created on claude.ai. It runs in the cloud, so your computer can be off, and it uses the quota of your subscription. On the [page of the task](https://claude.ai/code/routines) you choose the model and the effort once, and add the repository if it is missing. The role does not start if the model or the effort is not the one in the settings. The setting also has to be on the default branch, so you need to merge the PR of "Keep this setting". The role runs with Codex by default, but in a scheduled cloud session nobody is there to log in to Codex. That is why the orchestrator asks, when it sets up a schedule, whether the role should run with Claude.
+- **Every week or every month.** A scheduled task is created on claude.ai. It runs in the cloud, so your computer can be off, and it uses the quota of your subscription. On the [page of the task](https://claude.ai/code/routines) you choose the model and the effort once, and add the repository if it is missing. The role does not start if the model or the effort is not the one in the settings. The setting also has to be on the default branch, so you need to merge the PR of "Keep this setting". The role runs with GitHub Copilot by default, but in a scheduled cloud session nobody is there to log in to it. That is why the orchestrator asks, when it sets up a schedule, whether the role should run with Claude.
 
 Every refactoring has a branch and a PR of its own and is never mixed with a feature. Tests, the review of Codex and the checks are the same as always. No item that you approved stands behind it, so you merge the PR, not the gate. While that PR is open, no new one begins. A refactoring that stopped before its PR was opened goes on next time on the same branch.
 
@@ -149,6 +163,15 @@ Usage:
   aw run <role>                  runs a role in the program its settings name; reads its task from standard input
   aw runs                        shows the last runs of the roles
   aw runs end <id>               closes the record of a run that was broken off
+
+Who does the work:
+  aw choose                      shows the programs on this computer, their models and who does what in this session
+  aw choose main <program> <model> <effort>
+                                 the main session; if it should run in another program, this prints how the user opens it
+                                 there. Reads from standard input what the user asked for
+  aw choose roles <program> <model> [effort] [role ...]
+                                 these roles, or all that are on; without an effort each keeps its own
+  aw choose keep                 the roles work as the settings say
 
 Work items:
   aw new [fix|chore|docs] <title>

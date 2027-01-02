@@ -59,6 +59,7 @@ export const PERMISSION = {
   takeOver: (number) => `#${number} işini bu oturum devralsın mı? Başka bir oturumda bir rol hâlâ çalışıyor olabilir.`,
   skipPortfolio: () => 'Son sürüm portföyde gösterilmesin mi? Açık portföy PR\'ı varsa kapanır.',
   keepSettings: () => 'Bu oturumun geçici ayarını kalıcı yapan PR açılsın mı?',
+  choose: (roles, { program, model, effort }) => `Bu oturumda ${roles.join(', ')} şununla çalışsın mı? ${program}, ${model}, ${effort ? `efor ${effort}` : 'eforlar aynı kalır'}`,
   changeSettings: (settings) => `Bu oturumun ayarı değişsin mi? ${settings}`,
   createRepository: (name, isPublic) => `${name} adıyla ${isPublic ? 'HERKESE AÇIK' : 'özel'} bir GitHub deposu açılsın mı?`,
   closeIssue: (command) => `Issue kapatılsın mı? ${command}`,

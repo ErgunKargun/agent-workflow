@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /** The command of the workflow. The orchestrator runs it for the user, who can run it as well. */
 import { fileURLToPath } from 'node:url';
+import { adopt } from './adopt.mjs';
 import { overview } from './agents.mjs';
+import * as choose from './choose.mjs';
 import { installedPlugins } from './claude.mjs';
 import { bullets, current, input, needHooks, refuse, say, session, table } from './cli.mjs';
-import { isCommon, ROLES, values, withValue } from './config.mjs';
-import { examine, modelProblems } from './doctor.mjs';
+import { isCommon, values, withValue } from './config.mjs';
+import { examine } from './doctor.mjs';
 import * as extras from './extras.mjs';
 import { locate } from './git.mjs';
 import { init } from './init.mjs';
 import * as items from './items.mjs';
 import { isTyped } from './harness.mjs';
 import { changesSomething, howToSwitch } from './policy.mjs';
-import { changeSession, readProject, readSession, withOverrides, writeRoles } from './project.mjs';
+import { readProject, readSession } from './project.mjs';
 import { publish } from './publish.mjs';
 import { runRole } from './role.mjs';
 import { readRun, readRuns } from './runs.mjs';
@@ -34,6 +36,9 @@ const USAGE = `Usage:
   aw run <role>                  runs a role in the program its settings name; reads its task from standard input
   aw runs                        shows the last runs of the roles
   aw runs end <id>               closes the record of a run that was broken off
+
+Who does the work:
+${choose.USAGE}
 
 Work items:
 ${items.USAGE}
@@ -64,17 +69,8 @@ async function set(args) {
   const known = readSession(project, session) ?? refuse('A temporary setting belongs to an open session; the orchestrator runs this command there.');
   let overrides = project.overrides;
   for (let i = 0; i < args.length; i += 2) overrides = withValue(overrides, args[i], parse(args[i + 1]));
-  const next = withOverrides(project, overrides);
-  const wrong = next.errors.filter((error) => !project.errors.includes(error));
-  if (wrong.length) refuse(`The settings did not change:\n${bullets(wrong)}`);
-  const changed = ROLES.filter((role) => next.config.agents[role].enabled && ['enabled', 'provider', 'model', 'effort'].some((key) => next.config.agents[role][key] !== project.config.agents[role][key]));
-  const problems = await modelProblems(changed.map((role) => next.config.agents[role]));
-  if (problems.length) refuse(`The settings did not change, because the role cannot work with this:\n${bullets(problems)}\nThe user decides which model and effort to use.`);
-
-  changeSession(project, session, { overrides });
-  // The files belong where the session looks for them. This command may run in another worktree.
-  const { errors } = isTyped(known) ? { errors: [] } : writeRoles(next, known.root);
-  say(...remarks({ ...next, errors: [...next.errors, ...errors] }), 'In force from the next message of the user until this session ends. To keep it: aw config publish');
+  const { next, changed, errors } = await adopt(project, known, overrides);
+  say(...remarks({ ...next, errors }), 'In force from the next message of the user until this session ends. To keep it: aw config publish');
   const paths = args.filter((_, i) => i % 2 === 0);
   const shared = paths.filter(isCommon);
   if (shared.length) say(`The gate and the checks on GitHub do not know the settings of a session. ${shared.join(', ')} changes there only when this pull request is merged.`);
@@ -167,7 +163,7 @@ const commands = {
   },
 };
 
-Object.assign(commands, items.commands, extras.commands);
+Object.assign(commands, choose.commands, items.commands, extras.commands);
 const [name, ...args] = process.argv.slice(2);
 try {
   if (Object.hasOwn(commands, name ?? '')) {

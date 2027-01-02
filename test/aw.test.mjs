@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
-import { defaults } from '../scripts/config.mjs';
+import { defaults, resolve } from '../scripts/config.mjs';
 import { repositoryOf } from '../scripts/github.mjs';
 import { find } from '../scripts/run.mjs';
 import { begin, claim, readRuns, saveRun } from '../scripts/runs.mjs';
@@ -226,6 +226,34 @@ test('publish opens a pull request without touching the working copy', (t) => {
   const refused = aw('config publish');
   assert.equal(refused.status, 1);
   assert.match(refused.text, /not its label "hold".*pull\/7/);
+});
+
+test('a choice for the main session is kept where its defaults differ', async (t) => {
+  const CLOUD = { CLAUDE_CODE_REMOTE: 'true' };
+  const main = (model, effort) => `choose main claude ${model} ${effort}`;
+  // With an empty section the project of the test names no orchestrator, so the defaults count.
+  const base = { version: 1, local: {} };
+  // Each case: what the project says, where the session runs, the choice, and what the project says afterwards.
+  for (const [name, settings, env, choice, kept] of [
+    ['in the cloud', {}, CLOUD, main('claude-sonnet-5-6', 'max'), { cloud: { agents: { orchestrator: { model: 'claude-sonnet-5-6' } } } }],
+    ['only the effort in the cloud', {}, CLOUD, main('claude-opus-5-6', 'high'), { cloud: { agents: { orchestrator: { effort: 'high' } } } }],
+    ['on the computer', {}, {}, main('claude-sonnet-5-6', 'high'), { local: { agents: { orchestrator: { provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'high' } } } }],
+    ['what the project names itself', { agents: { orchestrator: { provider: 'anthropic', model: 'claude-opus-5-6' } } }, CLOUD, main('claude-sonnet-5-6', 'high'), { agents: { orchestrator: { provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'high' } } }],
+    ['an effort the project names itself', { agents: { orchestrator: { effort: 'high' } } }, CLOUD, main('claude-opus-5-6', 'xhigh'), { agents: { orchestrator: { effort: 'xhigh' } } }],
+  ]) await t.test(name, (t) => {
+    const { origin, aw } = project(t, { ...base, ...settings });
+    const chosen = aw(choice, env);
+    assert.equal(chosen.status, 0, chosen.text);
+    const { status, text } = aw('config publish', env);
+    assert.equal(status, 0, text);
+    const after = JSON.parse(origin.git('show', `${origin.git('for-each-ref', '--format=%(refname:short)', 'refs/heads/chore')}:${CONFIG}`));
+    assert.deepEqual(after, { ...base, ...kept });
+    // The other environment keeps what it had, unless the project names one setting for both.
+    const mainIn = (given, environment) => { const { provider, model, effort } = resolve({ project: given, environment }).config.agents.orchestrator; return [provider, model, effort]; };
+    const [here, there] = env === CLOUD ? ['cloud', 'local'] : ['local', 'cloud'];
+    assert.deepEqual(mainIn(after, here), ['anthropic', ...choice.split(' ').slice(3)]);
+    if (!kept.agents) assert.deepEqual(mainIn(after, there), mainIn({ ...base, ...settings }, there));
+  });
 });
 
 test('publish says what went wrong, and a second try continues from there', (t) => {

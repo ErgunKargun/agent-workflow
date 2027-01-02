@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { valueAt, values, withValue } from './config.mjs';
+import { placeOf, valueAt, values, withValue } from './config.mjs';
 import { attempt, git, ONLY_THIS } from './git.mjs';
 import { all, api, repositoryOf } from './github.mjs';
 import { SETTINGS, withOverrides } from './project.mjs';
@@ -41,8 +41,7 @@ export async function publish(project) {
   if (!parent || !repository) throw new Error('The default branch on GitHub could not be read, so no pull request can be opened. For the reason: aw doctor');
   const { config: old } = withOverrides(project, {});
   const changes = values(overrides).filter(([path, value]) => !same(valueAt(old, path), value)).map(([path, value]) => ({
-    // A value the project has in the section of this environment would win over one in the shared part.
-    path: valueAt(project.project[environment], path) === undefined ? path : `${environment}.${path}`, before: valueAt(old, path), value,
+    path: placeOf(project.project, environment, path), before: valueAt(old, path), value,
   }));
   if (changes.length === 0) throw new Error('There is no setting to keep: the session has the same as the project.');
   const settings = changes.reduce((all, { path, value }) => withValue(all, path, value), project.project);

@@ -3,7 +3,7 @@ title: Start
 description: An agent system from the request to the release that leaves the decisions to you.
 ---
 
-agent-workflow turns the Claude Code session you talk to in a project into the **orchestrator**. The orchestrator clears up your request, gets the requirements and the design approved by you and then hands the work to the roles. The code comes as a pull request (PR), Codex reviews it, and GitHub Actions merges it when every condition is met.
+agent-workflow turns the session you talk to in a project, in Claude Code, Codex or GitHub Copilot, into the **orchestrator**. The orchestrator clears up your request, gets the requirements and the design approved by you and then hands the work to the roles. The code comes as a pull request (PR), Codex reviews it, and GitHub Actions merges it when every condition is met.
 
 It needs no server, no dashboard and no paid API. It uses your Claude, ChatGPT and GitHub Copilot subscriptions, and the state of the work is kept on GitHub.
 
@@ -16,7 +16,7 @@ The system works only in projects in which you installed it. In your other proje
 
 ## How a work item goes
 
-1. You write what you want, in your language. The orchestrator reads the repository, asks once for everything that is missing and opens the item as a GitHub issue.
+1. You write what you want, in your language. You are asked [which programs and models do the work](usage.md#who-does-the-work). The orchestrator reads the repository, asks once for everything that is missing and opens the item as a GitHub issue.
 2. The requirements are written and an **approval card** comes. When you approve them, the design is written, and its card comes too.
 3. The branch of the item starts from the latest default branch. The coder and the tester work, a draft PR is opened, and it goes to review when the needed roles are done.
 4. Codex reviews, the checks run, and the gate merges when every condition is met.
@@ -33,7 +33,7 @@ The system works only in projects in which you installed it. In your other proje
 | Production | Separately, on the page of the run on GitHub |
 | Portfolio site | You merge the PR there |
 | Refactoring | The role is off until you switch it on. You merge its PR |
-| Model and effort of the roles | A setting. The system never chooses another model for you |
+| Program, model and effort of the orchestrator and the roles | Two questions before the work begins. The settings hold what is offered first. The system never chooses another model for you |
 
 ## Languages
 

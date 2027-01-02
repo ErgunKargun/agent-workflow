@@ -4,6 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const plan = JSON.parse(process.env.FAKE_CODEX);
 const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('codex-cli 0.180.0');
+  process.exit(0);
+}
 if (args[0] === 'login') {
   if (plan.slow) await new Promise((resolve) => setTimeout(resolve, plan.slow));
   console.error(plan.login ?? 'Logged in using ChatGPT');

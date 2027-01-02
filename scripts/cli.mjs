@@ -37,11 +37,10 @@ export function needHooks() {
   const around = Object.entries(HARNESSES).filter(([, { id }]) => process.env[id]);
   const project = around.some(([name]) => name !== 'claude') || around.length > 1 ? readProject({ dir: process.cwd(), session }) : null;
   if (!project?.config) return;
-  // A host that opened the session checks it itself, see skills/orchestrate/workflow.mjs. Of two programs, one inside the other, nothing says which is the inner one. So both have to be checked.
-  const byHost = readSession(project, session)?.host;
+  // Of two programs, one inside the other, nothing says which is the inner one. So both have to be checked.
   const [unchecked, { id, name } = {}] = around.find(([, { id: variable }]) => !readSession(project, process.env[variable])) ?? [];
   const both = id && around.length > 1 ? ` The command runs inside ${around.map(([, one]) => one.name).join(' and ')} at once, and it is not certain to which of them it belongs. Without the other one around it this does not happen.` : '';
-  if (unchecked && !byHost) refuse(`The hooks of agent-workflow do not run in this session of ${name}, so nothing here is checked and this command does not run. ${HOW[unchecked]} a new session.${both}`);
+  if (unchecked) refuse(`The hooks of agent-workflow do not run in this session of ${name}, so nothing here is checked and this command does not run. ${HOW[unchecked]} a new session.${both}`);
   // Codex sets this for a command in its sandbox.
   if (process.env[HARNESSES.codex.id] && process.env.CODEX_SANDBOX_NETWORK_DISABLED) refuse('This command ran in the sandbox of Codex, where it reaches neither GitHub nor the folder of Git. Run it again outside of it, with sandbox_permissions set to require_escalated.');
 }

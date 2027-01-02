@@ -38,6 +38,8 @@ The texts of the roles only show the way. Three layers enforce the rules, and no
 
 Claude Code, Codex and GitHub Copilot tell a hook the same things in different words. `scripts/harness.mjs` brings them into one form, so there is one set of rules. What differs is how you approve: a card in Claude Code, a [sentence](usage.md#approval) in the other two.
 
+The skill `orchestrate` begins a piece of work: it asks who does it and keeps the answer in the record of the session (`scripts/choose.mjs`). Until then the hooks and `aw new` let no work begin. If the orchestrator should run in another program, the task waits in the Git folder for the sentence you give to the new session (`scripts/handover.mjs`).
+
 In Claude Code its Agent tool starts the Claude roles. Every other role starts with `aw run`, in the program of its provider and with the files of its skills in the reviewed version:
 
 - **Claude Code and GitHub Copilot** run it with this plugin, so the hooks check every step of it, as in your own session. Nobody is there to answer a question, so whatever needs your yes is refused, and the role writes it into its report. If the hooks did not see the end of the role, its result is not used.
@@ -81,11 +83,11 @@ Everything that lasts is on GitHub, so work that stopped goes on at another comp
 |---|---|
 | `scripts/` | `aw`, the hooks and the rules. The actions use the same rules |
 | `roles/` | The instructions of the ten roles |
-| `hooks/hooks.json` | On which events the hook runs |
+| `hooks/` | On which events the hook runs, one file for each program |
 | `defaults.json`, `skills.json` | The default settings and the registry of the skills |
 | `gate.mjs`, `decide.mjs`, `action.yml` | The merge gate |
 | `actions/` | Acceptance criteria, security, after the merge and release |
-| `skills/` | The steps for the installation, the PR loop, a release and refactoring |
+| `skills/` | The questions before the work, the steps for the installation, the PR loop, a release and refactoring |
 | `templates/` | The files that are copied into a project |
 | `test/` | The tests. Every new condition has one |
 | `evals/` | The work, the checks and the results that [measure the roles](measuring.md). The wrong code in it is wrong on purpose |

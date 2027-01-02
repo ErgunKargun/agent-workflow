@@ -1,6 +1,7 @@
 /** The commands of `aw` for work items: what they take and what they print. */
 import { listRecords } from './after.mjs';
 import { ITEM_CARDS, prepareCard, SHOW } from './cards.mjs';
+import { needChoice } from './choose.mjs';
 import { bullets, current, input, refuse, say, session, table, WAITS } from './cli.mjs';
 import { defaults, ROLES } from './config.mjs';
 import { cancel, commitDocs, finish, openPull, resume, start, wait } from './flow.mjs';
@@ -92,6 +93,7 @@ export const commands = {
     const title = (typed ? rest : [first, ...rest]).join(' ').trim();
     if (!title) refuse(USAGE);
     const project = current();
+    needChoice(project);
     const request = await input() || refuse('The summary of the request is empty. Give it on standard input.');
     const { number, url, found } = await createWork(project, { type: typed ? first : 'feature', title, request });
     select(project, number);

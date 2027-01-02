@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: What to do on the computer, in the cloud, on GitHub, in Codex and in GitHub Copilot.
+description: What to do on the computer, in the cloud, on GitHub and in each program.
 ---
 
 ## What you need
@@ -9,12 +9,12 @@ description: What to do on the computer, in the cloud, on GitHub, in Codex and i
 |---|---|---|
 | Node | 22 | The hooks and the `aw` command. 22.20 in a project with a Mintlify site |
 | Git | 2.29 | |
-| Claude Code | 2.1.345 | So that the hooks can see the model that really runs |
+| Claude Code | 2.1.345 | For the merge gate alone, and for everything you want to run with Claude. Older ones do not show the hooks which model really runs |
 | GitHub CLI (`gh`) | | Logged in with the account that owns the repository |
-| Codex CLI | | Only for the Codex roles: reviewer, documentation and, if you switch it on, refactor |
-| GitHub Copilot CLI | | Only if you move a role or the orchestrator to Copilot |
+| Codex CLI | | For the orchestrator and the roles reviewer and documentation, unless you choose another program for them |
+| GitHub Copilot CLI | | For the role refactor if you switch it on, and for everything else you want to run with Copilot |
 
-If you use only the merge gate, Claude Code and Node are enough. Do not leave Node out: if it cannot be found while the plugin is on, Claude Code starts no subagent in any project.
+Install the plugin in every program in which you want to talk to the orchestrator. If you use only the merge gate, Claude Code and Node are enough. Do not leave Node out: if it cannot be found while the plugin is on, Claude Code starts no subagent in any project.
 
 ## 1. Install the plugin
 
@@ -30,9 +30,11 @@ claude plugin install agent-workflow@agent-workflow --scope user
 
 Cloud sessions do not see the plugins on your computer. If you want to work in the cloud as well, add the plugin to your account: on the page [claude.ai/customize/plugins](https://claude.ai/customize/plugins) enter `ErgunKargun/agent-workflow` as a marketplace, switch the plugin `agent-workflow` on and start a new session. A plugin of the account is there on the computer too; then you do not need the two commands above.
 
-### In Codex and GitHub Copilot
+The commands are the same on Windows, macOS and Linux.
 
-The same plugin also works in the Codex CLI and in the GitHub Copilot CLI. Then the session you talk to, the orchestrator, runs there with the same rules. Once on your computer, for Codex:
+### In Codex
+
+Once on your computer:
 
 ```bash
 codex plugin marketplace add ErgunKargun/agent-workflow
@@ -42,9 +44,11 @@ codex plugin marketplace add ErgunKargun/agent-workflow
 codex plugin add agent-workflow@agent-workflow
 ```
 
-Codex runs the hooks of a plugin only when you trust them: type `/hooks` in a session, look at those of agent-workflow and trust them. It asks again after an update. Until then no command of the workflow changes anything.
+Codex runs the hooks of a plugin only when you trust them: type `/hooks` in a session, look at those of agent-workflow and trust them. This is needed again after every update of the plugin, because Codex notices that its files changed. Until then no command of the workflow changes anything.
 
-For GitHub Copilot:
+### In GitHub Copilot
+
+Once on your computer:
 
 ```bash
 copilot plugin marketplace add ErgunKargun/agent-workflow
@@ -54,7 +58,25 @@ copilot plugin marketplace add ErgunKargun/agent-workflow
 copilot plugin install agent-workflow@agent-workflow
 ```
 
-Say in the [settings](settings.md) which program the orchestrator runs in, with its model and effort. No role starts when the session runs in another one. Every [role](settings.md) starts from every one of the three programs; the program that runs the role has to be installed and logged in on the same computer.
+Every [role](settings.md) starts from every one of the three programs; the program that runs the role has to be installed and logged in on the same computer.
+
+### In T3 Code and Herdr
+
+Both open the programs that are installed on your computer, so there is nothing more to install: a session of Claude Code, Codex or GitHub Copilot has the plugin there too. Open your project, start a session in one of them and write what you want.
+
+- Trust the hooks of Codex once in the Codex CLI on the same computer, as above.
+- T3 Code shows GitHub Copilot only after you enable it under Settings > Providers.
+- T3 Code gives its agents tools of its own, for example to start other agents or to merge a pull request. In a project with this system only those that look, show something or wait are allowed; the rest would pass by the rules.
+
+T3 Code was [tried](validation.md), Herdr was not yet.
+
+### In other programs
+
+The rules need hooks that can stop a step, and they exist for the three programs above. In any other one that knows skills, such as Google Antigravity, the skill asks who the orchestrator should be and gives you the command that opens it; it does no work there. If that program takes single skills and no plugins, copy the repository to your computer and make a folder that holds the skill with all it needs:
+
+```bash
+node scripts/package-skill.mjs <folder for skills>/orchestrate
+```
 
 ## 2. Install it in the project
 
@@ -107,7 +129,7 @@ A role that you moved to GitHub Copilot uses the AI credits of your Copilot subs
 
 ## 6. Effort
 
-The orchestrator runs with the effort `max`, but Claude Code does not keep this value between sessions. Type `/effort max` once in every new session. If you do not, no role starts, and you are reminded. If `xhigh` is enough for you, set `agents.orchestrator.effort` to `xhigh`.
+If the orchestrator runs in Claude Code with the effort `max`, know that Claude Code does not keep this value between sessions. Type `/effort max` once in every new session, or open it with `claude --effort max`. If you do not, no role starts, and you are reminded. If `xhigh` is enough for you, set `agents.orchestrator.effort` to `xhigh`.
 
 ## 7. Skills and documentation site
 

@@ -9,10 +9,12 @@ Two commands first: `aw doctor` checks the installation, `aw status 12` checks a
 
 | Message | What to do |
 |---|---|
-| The effort of the main session is ..., the settings say ... | Type `/effort max`. This is needed once in every new session |
-| The main session runs with ..., the settings say ... | Type `/model claude-opus-5-6` |
+| The user has not said yet which programs and models work in this session | Answer the two questions about [who does the work](usage.md#who-does-the-work) |
+| The effort of the main session is ..., the settings say ... | In Claude Code type `/effort max`; it is needed once in every new session. In Codex and GitHub Copilot choose it with `/model` |
+| The main session runs with ..., the settings say ... | Type `/model` and choose the one the line names, or say that the one that runs is meant |
 | The model of the main session cannot be read | Claude Code is too old: `claude update`. In Codex and GitHub Copilot choose the model once more with `/model` |
-| This session runs in ..., but the settings want the main session in ... | Open the project in that program, or say that this one is meant: `agents.orchestrator.provider`, `.model` and `.effort` |
+| This session runs in ..., but the settings want the main session in ... | Open the project in that program, or say that this one is meant, with its model and effort |
+| The sentence of the user passes on a task, but it was used already or is older than a day | Write the task once more in the new session |
 | The hooks of agent-workflow do not run in this session of ... | In Codex type `/hooks` and trust those of agent-workflow; this is needed again after an update. Then start a new session. If one program was started inside another, the hooks have to run in both |
 | ... role needs a valid approval of the ... | The document has changed or was not approved. Ask for a new card |
 | ... in this copy is not the approved text | `aw resume 12` to get the approved text, a new card to get the change approved |
@@ -35,6 +37,12 @@ If subagents start in no project at all, Node cannot be found on your computer. 
 - The session has to start in the folder of the project. A cloud session with several repositories opens in the folder above them, and the system does not work there; start the session with a single repository.
 - `.agentic/config.json` has to be on the default branch. The system comes on only when the PR that adds it is merged.
 - In the cloud the plugin has to be on in your account: [claude.ai/customize/plugins](https://claude.ai/customize/plugins). It appears in a new session.
+
+## T3 Code
+
+- **Codex refuses every command because of a hook:** its hooks are not trusted yet, or the plugin was updated since. Open the Codex CLI on the same computer, type `/hooks` and trust those of agent-workflow.
+- **"This project does not use ... of T3 Code":** the agent wanted to use a tool of T3 Code that starts agents, writes to them, or changes a pull request. It goes on with the way of this system; you do not have to do anything. If you want such a step, do it in T3 Code yourself.
+- **GitHub Copilot cannot be chosen:** enable it in T3 Code under Settings > Providers.
 
 ## A PR is not merged
 

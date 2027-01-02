@@ -39,7 +39,7 @@ In a cloud session a tool makes it (`create_trigger`), on the computer `/schedul
 Then the user opens the page of the task once, and without that no run can do its work:
 
 - The tool in a cloud session makes the task without a repository. The user adds it there.
-- A role starts only in a session that has the model and the effort the settings name for the orchestrator. The user picks both there. If that effort is not offered, `agents.orchestrator.effort` in the `cloud` section of `.agentic/config.json` can name another one for the cloud. That is the user's decision.
+- A role starts only in a session that has the model and the effort the settings name for the orchestrator in the cloud. Unless the project says otherwise that is `claude-opus-5-6` with `max`; `aw config` in a cloud session shows it. The user picks both there. If that effort is not offered, `agents.orchestrator.effort` in the `cloud` section of `.agentic/config.json` can name another one. That is the user's decision.
 
 Give them the link, and say when it runs next and that they can stop it on that page themselves.
 

@@ -11,6 +11,7 @@ import { isGranted, prepareCard, showCard, SHOW, takeAnswer, takePhrase, turnEnd
 import { defaults, ROLES, values } from './config.mjs';
 import { currentBranch, locate, pushSettings } from './git.mjs';
 import { hubOf, isPublic, together } from './github.mjs';
+import { takeOver } from './handover.mjs';
 import { fromHarness, HARNESSES, mainOf, toHarness } from './harness.mjs';
 import { checkCommand, checkModel, checkRun, checkSpawn, checkStart, checkTool, checkWrite, limitsOf, mayWrite, settingsFor, writtenFiles } from './policy.mjs';
 import { changeSession, focusOf, lastOverrides, openProject, readProject, readSession, SETTINGS, writeRoles } from './project.mjs';
@@ -116,13 +117,14 @@ async function onGitHub(project) {
 }
 
 /** What the main session needs to know at its start. */
-function briefing({ config, errors, overrides, source, environment }, { ended, hub, on: { work, portfolio, refactor } }) {
+function briefing({ config, errors, overrides, source, environment }, { ended, hub, chosen, on: { work, portfolio, refactor } }) {
   const list = (settings) => values(settings).map(([path, value]) => `${path} = ${JSON.stringify(value)}`).join(', ');
   return [
     instructions('orchestrator', config, { harness }),
     '## This session\n',
     `- The command \`aw\`: \`node "${join(PLUGIN, 'scripts', 'aw.mjs').replaceAll('\\', '/')}"\``,
     `- Settings: ${source}. Environment: ${environment === 'cloud' ? 'cloud' : 'computer'}.`,
+    ...(chosen ? [] : ['- The user has not chosen programs and models yet. Before any work on an item use the skill `agent-workflow:orchestrate`.']),
     ...(list(overrides) ? [`- Temporary settings of this session: ${list(overrides)}`] : []),
     ...[work && `#${work}`, portfolio && `the update of the portfolio, copy ${portfolio}`, refactor && `a refactoring, branch ${refactor}`].filter(Boolean).map((on) => `- This session works on: ${on}`),
     ...skillsOf(config, 'orchestrator').map(({ name, when }) => `- \`${name}\`${inClaude ? '' : ` (\`aw skills ${name}\` says where its files are)`}: ${when}`),
@@ -188,7 +190,7 @@ async function introduce(event, input, online) {
   changeSession(project, id, (known) => ({ ...((!known || online) && { openedAt: Date.now() }), ...(!known && { id, root: project.root, startedAt: Date.now(), overrides: {}, ...(inClaude && { allowed: answers(project.root).allowed }) }), harness, scratchpad: input.scratchpad_dir }));
   // After a summary the session goes on with what it knows.
   const hub = input.source === 'compact' ? [] : await onGitHub(project);
-  return { ...say(event, briefing(project, { ended, hub, on: focusOf(project, id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
+  return { ...say(event, briefing(project, { ended, hub, chosen: readSession(project, id)?.chosen, on: focusOf(project, id) })), ...(project.errors.length && { systemMessage: settingsWarning(project.errors) }) };
 }
 
 const handlers = {
@@ -198,12 +200,15 @@ const handlers = {
     if (input.alone) return null;
     const project = open(input);
     // The plugin may have been loaded after the session had started; then this is the first chance.
-    if (!project || !readSession(project, input.session_id)) return introduce('UserPromptSubmit', input);
+    const first = project && readSession(project, input.session_id) ? null : await introduce('UserPromptSubmit', input);
+    const handed = project && takeOver(project, input.session_id, harness, input.prompt ?? '');
+    if (first) return handed ? { ...first, ...say('UserPromptSubmit', `${first.hookSpecificOutput.additionalContext}\n\n${handed}`) } : first;
+    if (!project) return null;
     prepare(input);
     const typed = inClaude ? null : await takePhrase(project, input.session_id, input.prompt ?? '');
     // A command of the last turn that never reported back was broken off. One in the background or of a helper can go on, and Codex reports any command only when it has ended.
     const files = settle(project, ({ session }) => session === input.session_id, ({ open, agent }) => !open && !agent && harness !== 'codex');
-    return say('UserPromptSubmit', [typed, news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
+    return say('UserPromptSubmit', [handed, typed, news(project, input.session_id), files, allowances(project, input.session_id)].filter(Boolean).join('\n'));
   },
 
   async PreToolUse(input) {
@@ -216,14 +221,14 @@ const handlers = {
     const role = agent ? input.agent_type : 'orchestrator';
     const place = workplace(project, input);
     /** Reading it can take a look into a long file, so only a role and what hands out work ask for it. */
-    const main = () => ({ harness, ...mainOf(harness, input) });
+    const main = () => ({ harness, chosen: readSession(project, input.session_id)?.chosen, ...mainOf(harness, input) });
     const { model, effort } = inClaude || input.alone ? main() : {};
     const used = { model, effort };
 
     if (tool === 'Agent') {
       if (!inClaude || input.alone) return decide(checkSpawn({ call, caller: { agent: agent && role, harness } }));
       const start = await readStart(project, input.session_id, place, call.subagent_type);
-      const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used } });
+      const decision = checkSpawn({ ...start, call, caller: { agent: agent && role, ...used, chosen: readSession(project, input.session_id)?.chosen } });
       if (decision?.decision === 'deny') return decide(decision);
       if (isRole(call.subagent_type)) {
         const written = writeRoles(project);
@@ -281,8 +286,11 @@ const handlers = {
       if (reason) return deny(reason);
     }
     const text = SHELL_TOOLS.includes(tool) ? call.command ?? '' : '';
-    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch, portfolio: run?.portfolio, main: inClaude || /\brun\b/.test(text) ? main() : { harness } });
+    const real = inClaude || /\b(run|choose)\b/.test(text) ? main() : { harness };
+    const decision = text && checkCommand({ config, role, text, branch: currentBranch(place), ...(/\bgit\b/.test(text) && pushSettings(place.root)), defaultBranch: project.defaultBranch, portfolio: run?.portfolio, main: real });
     if (decision?.decision === 'deny') return decide(decision);
+    // Only a hook gets to know it, and the command tells the user.
+    if (!agent && /\bchoose\b/.test(text)) changeSession(project, input.session_id, (known) => known && { runs: { model: real.model, effort: real.effort } });
     const refused = tool === 'Skill' ? skillProblem(config, role, call.skill) : checkTool(tool, call);
     if (refused) return deny(refused);
     // The files of a role are looked at when it ends. Everybody else is looked at command by command.

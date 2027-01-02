@@ -1,4 +1,5 @@
 /** The decisions behind the hooks. Everything here is pure: it gets what was read and returns what may happen. */
+import { readChoice } from './choice.mjs';
 import { ROLES, sameModel, withValue } from './config.mjs';
 import { ONLY_THIS } from './git.mjs';
 import { allowed } from './globs.mjs';
@@ -104,14 +105,17 @@ export function howToSwitch({ agents: { orchestrator: { provider, model, effort 
   return harness === 'claude' ? { model: `type /model ${model}`, effort: `type /effort ${effort}` } : { model: both, effort: both };
 }
 
+export const UNCHOSEN = 'The user has not said yet which programs and models work in this session. Ask them as the skill agent-workflow:orchestrate describes, then go on.';
+
 /**
  * Why the main session may not hand out work, or null. It has to run as the settings say, whichever program it runs in.
- * @param main what it really runs with: its harness, model and effort
+ * @param main what it really runs with: its harness, model and effort, and whether the user has chosen who works in it
  */
-export function checkMain(config, { harness = 'claude', model, effort } = {}) {
+export function checkMain(config, { harness = 'claude', model, effort, chosen } = {}) {
+  if (!chosen) return UNCHOSEN;
   const wanted = config.agents.orchestrator;
   const how = howToSwitch(config, harness);
-  if (how.program) return `This session runs in ${HARNESSES[harness].name}, but the settings want the main session in ${nameOf(wanted.provider)}. Ask the user: either they ${how.program}, or they choose this program for the session, and you run: aw config set agents.orchestrator.provider ${HARNESSES[harness].provider} agents.orchestrator.model <full model name> agents.orchestrator.effort <effort>`;
+  if (how.program) return `This session runs in ${HARNESSES[harness].name}, but the settings want the main session in ${nameOf(wanted.provider)}. Ask the user: either they ${how.program}, or they choose this program for the session, and you run: aw choose main ${harness} <full model name> <effort>`;
   if (model === undefined) return `The model of the main session cannot be read. ${harness === 'claude' ? 'Claude Code has to be 2.1.345 or newer.' : `Ask the user to ${how.model}`}`;
   if (!sameModel(model, wanted.model)) return `The main session runs with ${model}, the settings say ${wanted.model}. Ask the user to ${how.model}`;
   return effort === wanted.effort ? null : `The effort of the main session is ${effort ?? 'not readable'}, the settings say ${wanted.effort}. Ask the user to ${how.effort}`;
@@ -393,7 +397,7 @@ export function mayWrite(text) {
 /** Commands of `aw` that change something. Everybody may look. */
 const CHANGES = ['init', 'run', 'new', 'card', 'start', 'pr', 'resume', 'test', 'fix', 'debt', 'defect', 'release', 'portfolio', 'refactor', 'block', 'retry', 'done', 'cancel'];
 
-export const changesSomething = ([verb, action]) => CHANGES.includes(verb) || (['config', 'docs', 'runs'].includes(verb) && Boolean(action));
+export const changesSomething = ([verb, action]) => CHANGES.includes(verb) || (['config', 'choose', 'docs', 'runs'].includes(verb) && Boolean(action));
 
 /** Programs that are agents themselves. Roles start with their rules and their model only through the workflow. */
 const AGENTS = ['codex', 'claude', 'copilot', 'gemini', 'agy', 'opencode', 'cursor-agent', 'aider'];
@@ -439,6 +443,11 @@ function problem(argv, context) {
   if (verb === 'portfolio' && action === 'skip') return ask(PERMISSION.skipPortfolio());
   if (verb === 'resume' && own.includes('--takeover')) return ask(PERMISSION.takeOver(action));
   if (verb === 'run' && context.config.agents?.[action]?.mode === 'manual') return ask(PERMISSION.startRole(action));
+  if (verb === 'choose' && ['main', 'roles'].includes(action)) {
+    // What another program should do begins only when the user opens it there.
+    const { program, roles, wanted, changes } = readChoice([action, ...more], context.config.agents);
+    return changes && (action === 'roles' || program === context.harness) ? ask(PERMISSION.choose(roles, { ...wanted, program: HARNESSES[program].name })) : null;
+  }
   if (verb !== 'config' || !action) return null;
   return ask(action === 'publish' ? PERMISSION.keepSettings() : PERMISSION.changeSettings(own.slice(2).join(' ')));
 }
@@ -486,10 +495,17 @@ export function writtenFiles(text) {
   return list.flatMap(({ writes: files }, i) => files.filter((file) => !file.includes('$') && !isDevice(file) && (moves < 0 || i < moves || /^([\\/]|[a-z]:)/i.test(file))));
 }
 
-/** Why a tool of a GitHub connector may not be used, or null. */
+/**
+ * What T3 Code gives its sessions that only looks, shows something, waits or stops work. With the rest a session could start agents, write to them, change a message the user has queued,
+ * merge, approve or take the label "hold" away. A tool that is not here is refused, so a new one has to be looked at first.
+ */
+const HARMLESS = /^(ci_logs|orchestrator_capabilities|send_to_user|task_(cancel|status)|(un)?(link|watch)_\w+|(device|html|list|preview|read)_\w+|pull_request_(list|read)|t3_(background_wait|submit_output|workflow_stop|environment_(links|read)|mcp_servers_read|preview_(close|list)|project_(list|read)|thread_(list|read|search|update|wait)|worktree_(list|status)))$/;
+
+/** Why a tool of a connector may not be used, or null. */
 export function checkTool(name, input) {
   if (!name.startsWith('mcp__')) return null;
   const tool = name.split('__').at(-1);
+  if (/^mcp__t3[-_]code/.test(name) && !HARMLESS.test(tool)) return `This project does not use ${tool} of T3 Code, because what it does passes by the rules. Roles start with the Agent tool of Claude Code or with aw run <role>, pull requests go through aw, and whatever else the user wants from T3 Code they do there themselves.`;
   if (JSON.stringify(input ?? {}).includes(RECORD) || (/^(update_issue|issue_write|edit_issue)$/.test(tool) && input?.method !== 'create' && input?.body !== undefined)) return 'Only aw writes the record of a work item, and only the approval card an approval.';
   if (/merge_pull_request|auto_merge/.test(tool)) return 'The merge gate or the user merges a pull request.';
   if (input?.event === 'APPROVE') return 'An agent cannot approve a pull request.';

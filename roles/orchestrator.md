@@ -32,7 +32,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 
 - Claude roles: call the Agent tool with the role's name as `subagent_type`. Never pass `model`, `effort` or `isolation`; the settings decide them.
 - Any other role: run `aw run <role>` as a background command with a `timeout` of 7200000 and the task on standard input; its own time limit ends it earlier. Codex has no network: put what it needs from GitHub into the task and answer review comments yourself from its report.
-- Name the work item, the approved documents, the files that matter and what you need back. Name files instead of pasting them.
+- Name the work item, the approved documents, the files that matter and what you need back. Do not paste files.
 - Only one role that writes files works at a time. Read-only roles may run together. A session works on one item at a time.
 - When a role fails, read why, remove the cause and try again, at most as often as its `retries` setting says. Then stop and show the user the evidence and the choices.
 
@@ -65,7 +65,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 | "Open a new repository", or the work needs one | the skill `agent-workflow:setup` |
 | "Show the agents", "show the skills" | `aw agents`, `aw skills` |
 | "Set the effort of the coder to max" | `aw config set agents.coder.effort max`, also `.model <full model name>` |
-| "Let Claude write the documentation" | `aw config set agents.documentation.provider anthropic agents.documentation.model <full model name>` |
+| "Let Claude write the documentation" | `aw choose roles claude <full model name> documentation` |
 | "Switch the security agent off" | `aw config set agents.security.enabled false` |
 | "Switch the database skill on" | `aw config set skills.database-skills true` |
 | "Keep this setting" | `aw config publish` |

@@ -171,12 +171,15 @@ export const MAIN = { model: 'claude-opus-5-6', effort: { level: 'max' } };
 export const acting = (role) => ({ agent_type: role, model: 'claude-opus-5-6', effort: { level: defaults.agents[role]?.effort ?? 'max' } });
 export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalContext ?? '';
 
+/** The main session of most tests is Claude Code, whatever the defaults say. */
+const withClaude = (settings = { version: 1 }) => (settings?.version && !settings.agents?.orchestrator && !settings.local && !settings.cloud ? { ...settings, agents: { ...settings.agents, orchestrator: { provider: 'anthropic', model: MAIN.model, effort: MAIN.effort.level } } } : settings);
+
 /**
  * A project in which `aw` and the hooks run as they do in the session "s1", with stand-ins for the programs they call.
  * @param plans what the stand-ins of Claude, Codex, Copilot, npm and npx do
  */
 export function installed(t, settings, plans = {}) {
-  const { folder: home, origin, work } = clone(t, settings);
+  const { folder: home, origin, work } = clone(t, withClaude(settings));
   const github = hub({ folder: home, origin });
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
   // No test fetches a skill. The project itself has a longer entry of its own in its settings.
@@ -186,7 +189,7 @@ export function installed(t, settings, plans = {}) {
   const place = { common: join(work.root, '.git') };
   /** What is remembered of a session, after changing it if asked to. */
   const session = (change, id = 's1') => {
-    if (change) changeSession(place, id, { id, root: work.root, startedAt: 1, overrides: {}, ...readSession(place, id), ...change });
+    if (change) changeSession(place, id, { id, root: work.root, startedAt: 1, overrides: {}, chosen: true, ...readSession(place, id), ...change });
     return readSession(place, id);
   };
   const aw = (args, { input = '', cwd = work.root, ...more } = {}) => {
@@ -225,7 +228,7 @@ export function hooked(t, settings) {
   github.change({ issues: [item(12)] });
   const hook = (event, input = {}, options = {}) => {
     const answer = project.hook(event, input, options);
-    if (event === 'SessionStart' && session(null, options.session)) session({ work: 12 }, options.session);
+    if (event === 'SessionStart' && session(null, options.session)) session({ work: 12, chosen: true }, options.session);
     return answer;
   };
   const role = (name, more = {}) => ({ agent_id: `id-${name}`, ...acting(name), ...more });
