@@ -10,7 +10,8 @@ import { readJson, writeJson } from './store.mjs';
 const DAY = 24 * 60 * 60_000;
 /** A hook passes on at most 10,000 characters. */
 const LONGEST = 6_000;
-const SENTENCE = /^\s*agent-workflow: continue ([0-9a-f]{8})\s*$/im;
+/** The whole message, because a sentence inside of a longer one is only quoted. */
+const SENTENCE = /^\s*agent-workflow: continue ([0-9a-f]{8})\s*$/i;
 const place = (folder, code) => join(folder, 'handover', `${code}.json`);
 
 /**

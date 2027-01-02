@@ -2,6 +2,7 @@
 import { adopt, tryOut } from './adopt.mjs';
 import { overview } from './agents.mjs';
 import { readChoice } from './choice.mjs';
+import { program as claude } from './claude.mjs';
 import { bullets, current, input, refuse, say, session, table } from './cli.mjs';
 import { codexModels } from './codex.mjs';
 import { withRoles } from './config.mjs';
@@ -48,7 +49,7 @@ function mainLines(config, { harness = 'claude', runs } = {}) {
 function programs({ agents }) {
   const named = (provider) => [...new Set(Object.values(agents).filter((one) => one.provider === provider).map(({ model }) => model))].join(', ');
   return Promise.all(Object.entries(HARNESSES).map(async ([program, { name, provider }]) => {
-    const [{ stdout, missing }, list] = await Promise.all([run(program, ['--version'], { timeoutMs: 30_000 }), program === 'codex' ? codexModels() : null]);
+    const [{ stdout, missing }, list] = await Promise.all([run(program === 'claude' ? claude() : program, ['--version'], { timeoutMs: 30_000 }), program === 'codex' ? codexModels() : null]);
     const version = missing ? 'not installed' : /\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? 'unknown';
     const models = list?.models?.filter(({ isListed }) => isListed).map(({ model, efforts }) => `${model} (${efforts.join(', ')})`).join('; ');
     return [program, name, version, models ?? list?.problem ?? (missing ? '' : `${named(provider) ? `in the settings: ${named(provider)}; ` : ''}the user sees all of them there with /model`)];

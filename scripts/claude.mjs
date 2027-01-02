@@ -6,7 +6,8 @@ import { sameModel } from './config.mjs';
 import { eventsIn, find, run, without } from './run.mjs';
 import { readJson } from './store.mjs';
 
-const program = () => process.env.CLAUDE_CODE_EXECPATH || 'claude';
+/** What starts Claude Code. A session of it says where it is installed, which need not be on the path. */
+export const program = () => process.env.CLAUDE_CODE_EXECPATH || 'claude';
 
 /** With one of these Claude Code would bill the API instead of using the subscription. */
 const KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];

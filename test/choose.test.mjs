@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { readChoice } from '../scripts/choice.mjs';
 import { defaults } from '../scripts/config.mjs';
@@ -93,12 +93,12 @@ test('a choice for the roles counts for this session and never switches one on',
 });
 
 test('it shows the programs, their models and what this session runs with', (t) => {
-  const it = installed(t, { version: 1 }, { codex: { models: JSON.stringify({ models: [{ slug: 'gpt-6.3-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'max' }] }, { slug: 'hidden', visibility: 'hide' }] }) } });
+  const it = installed(t, { version: 1 }, { claude: { version: '9.8.7' }, codex: { models: JSON.stringify({ models: [{ slug: 'gpt-6.3-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'max' }] }, { slug: 'hidden', visibility: 'hide' }] }) } });
   it.hook('SessionStart', { source: 'startup' });
   assert.equal(it.hook('PreToolUse', { model: 'claude-opus-5-6', effort: { level: 'high' }, tool_name: 'Bash', tool_input: { command: 'aw choose' } }), null);
   const { status, text } = it.aw('choose');
   assert.equal(status, 0, text);
-  assert.match(text, /\| claude \| Claude Code \| 2\.1\.358 \| in the settings: claude-opus-5-6; the user sees all/);
+  assert.match(text, /\| claude \| Claude Code \| 9\.8\.7 \| in the settings: claude-opus-5-6; the user sees all/);
   assert.match(text, /\| codex \| Codex \| 0\.180\.0 \| gpt-6\.3-astra \(high, max\) \|/);
   assert.match(text, /\| copilot \| GitHub Copilot \| 1\.0\.129 \| in the settings: gemini-4-neon/);
   assert.match(text, /This session runs in Claude Code with claude-opus-5-6 and the effort high\.\nNo role starts like that: The effort of the main session is high, the settings say max.*\/effort max/);
@@ -106,8 +106,11 @@ test('it shows the programs, their models and what this session runs with', (t) 
   assert.doesNotMatch(it.aw('choose main claude claude-opus-5-6 high').text, /No role starts/);
   assert.match(it.aw('choose main claude claude-sonnet-5-6 high').text, /No role starts like that: The main session runs with claude-opus-5-6.*\/model claude-sonnet-5-6/);
 
-  const none = spawnSync(process.execPath, [join(ROOT, 'scripts', 'aw.mjs'), 'choose'], { cwd: it.work.root, encoding: 'utf8', env: { ...it.env, PATH: it.env.PATH.split(process.platform === 'win32' ? ';' : ':').slice(1).join(process.platform === 'win32' ? ';' : ':'), CLAUDE_CODE_EXECPATH: '' } });
-  assert.match(none.stdout, /\| codex \| Codex \| (not installed \| Codex is not installed|\d)/);
+  const [bin, ...others] = it.env.PATH.split(delimiter);
+  const without = (own) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'aw.mjs'), 'choose'], { cwd: it.work.root, encoding: 'utf8', env: { ...it.env, PATH: others.join(delimiter), CLAUDE_CODE_EXECPATH: own } }).stdout;
+  assert.match(without(''), /\| codex \| Codex \| (not installed \| Codex is not installed|\d)/);
+  // A session of Claude Code says where it is installed, also when that is not on the path.
+  assert.match(without(join(bin, process.platform === 'win32' ? 'claude.cmd' : 'claude')), /\| claude \| Claude Code \| 9\.8\.7 \| in the settings/);
 });
 
 test('the main session moves to another program with a sentence that counts once', (t) => {
@@ -151,8 +154,10 @@ both('a session takes over the task with that sentence', (t, harness) => {
   // For another program it stays what it is, and a sentence inside of a message is only text.
   const foreign = passed(other, '');
   assert.match(it.prompt(foreign), /user chose .* for the main session, but this one runs in .*still works there/);
-  assert.equal(it.prompt(`What does "${passed(harness, 'x')}" mean?`), '');
-  assert.equal(waiting(it).length, 2);
+  const quoted = passed(harness, 'x');
+  const chosen = it.session().overrides;
+  for (const text of [`What does "${quoted}" mean?`, `What does this mean?\n\n\`\`\`\n${quoted}\n\`\`\``, `${quoted}\nWhat is that?`, `Look:\n${quoted}`]) assert.equal(it.prompt(text), '', text);
+  assert.deepEqual([waiting(it).length, it.session().overrides], [2, chosen]);
   const old = passed(harness, 'x');
   const file = join(it.work.root, '.git', 'agentic', 'handover', `${old.slice(-8)}.json`);
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), at: Date.now() - 25 * 60 * 60_000 }));
