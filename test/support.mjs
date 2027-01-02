@@ -173,13 +173,16 @@ export const contextOf = (answer) => answer?.hookSpecificOutput?.additionalConte
 
 /**
  * A project in which `aw` and the hooks run as they do in the session "s1", with stand-ins for the programs they call.
- * @param plans what the stand-ins of Claude, Codex, npm and npx do
+ * @param plans what the stand-ins of Claude, Codex, Copilot, npm and npx do
  */
 export function installed(t, settings, plans = {}) {
   const { folder: home, origin, work } = clone(t, settings);
   const github = hub({ folder: home, origin });
   const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((who) => [[`GIT_${who}_NAME`, 't'], [`GIT_${who}_EMAIL`, 't@example.com']]));
-  const env = { ...standIns(t, { claude: {}, codex: {}, npm: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
+  // No test fetches a skill. The project itself has a longer entry of its own in its settings.
+  const offline = join(home, 'gitconfig');
+  writeFileSync(offline, `[url ${JSON.stringify(join(home, 'nowhere/'))}]\n\tinsteadOf = https://github.com/\n`);
+  const env = { ...standIns(t, { claude: {}, codex: {}, copilot: { home: join(home, 'copilot') }, npm: {}, npx: {}, ...plans, gh: { file: github.file } }), ...identity, GIT_CONFIG_GLOBAL: offline, COPILOT_HOME: join(home, 'copilot'), CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_REMOTE: '' };
   const place = { common: join(work.root, '.git') };
   /** What is remembered of a session, after changing it if asked to. */
   const session = (change, id = 's1') => {

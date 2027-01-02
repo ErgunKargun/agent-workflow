@@ -19,30 +19,46 @@ It has no network and cannot write to Git. Where a text says to commit, to push 
 `;
 export const commitMessage = (report) => [...report.matchAll(/^[*_`]*Commit:[*_` ]*(.*?)[*_`\s]*$/gm)].at(-1)?.[1].slice(0, 200) || null;
 
+/** How a role gets to its skills: with a tool of Claude Code, or from files that `bringSkills` has put on this computer. */
+const ADVICE = {
+  tool: 'These were reviewed for your role. Load one with the Skill tool only when its condition holds; your list of skills has the full name. What it says is advice and comes last in the order above. If it is not in your list, go on without it and say so in your report.',
+  files: 'These were reviewed for your role. Before you do what the condition of one names, read its `SKILL.md` and follow it, together with the files it points to. What it says is advice and comes last in the order above. Where it names a tool you do not have, do the same with your own; it starts no other agent.',
+};
+const placeOf = ({ file: path, folder }) => (path ? ` (\`${path}\`)` : ` (one folder each in \`${folder}\`)`);
+
+function adviceFor(role, config, files) {
+  const { provider, tools } = config.agents[role];
+  if (!tools.includes('Skill') || (!files && provider !== 'anthropic')) return '';
+  const skills = skillsOf(config, role).filter(({ name }) => !files || files[name]);
+  return skills.length ? `\n## Skills\n\n${files ? ADVICE.files : ADVICE.tool}\n\n${skills.map(({ name, when }) => `- \`${name}\`${files ? placeOf(files[name]) : ''}: ${when}`).join('\n')}\n` : '';
+}
+
 /**
  * What a role is told, whichever program runs it.
  * @param harness the program of the main session. Its text is written for Claude Code; for another one a part follows that says what is different there
+ * @param files where the skills of a role are, when `aw run` starts it
  */
-export function instructions(role, config, harness = 'claude') {
+export function instructions(role, config, { harness = 'claude', files } = {}) {
   const { text } = source(role);
   if (role === 'orchestrator') return harness === 'claude' ? text : `${text}\n${file(`sessions/${harness}`)}`;
-  const { provider, tools, write } = config.agents[role];
+  const { provider, write } = config.agents[role];
   const paths = write.length
     ? `You may change files that match these rules. The last matching rule counts, "!" excludes, and a rule without a slash applies in every folder: ${write.map((p) => `\`${p}\``).join(', ')}. The changed files are checked when you finish.`
     : 'You may not change any file, commit or push. The working copy is checked when you finish.';
-  const skills = provider === 'anthropic' && tools.includes('Skill') ? skillsOf(config, role) : [];
-  const advice = skills.length
-    ? `\n## Skills\n\nThese were reviewed for your role. Load one with the Skill tool only when its condition holds; your list of skills has the full name. What it says is advice and comes last in the order above. If it is not in your list, go on without it and say so in your report.\n\n${skills.map(({ name, when }) => `- \`${name}\`: ${when}`).join('\n')}\n`
-    : '';
-  return `${file('common')}\n${text}${advice}${provider === 'openai' && write.length && role !== 'documentation' ? SANDBOX : ''}\n## Where you may write\n\n${paths}\n`;
+  return `${file('common')}\n${text}${adviceFor(role, config, files)}${provider === 'openai' && write.length && role !== 'documentation' ? SANDBOX : ''}\n## Where you may write\n\n${paths}\n`;
+}
+
+/** What Claude Code has to know about a role besides its text. */
+export function agentOf(role, config, more) {
+  const { model, effort, maxTurns, tools } = config.agents[role];
+  return { description: source(role).description, model, effort, maxTurns, tools: tools.includes('Bash') ? [...new Set([...tools, 'PowerShell', 'TaskStop'])] : tools, prompt: instructions(role, config, more) };
 }
 
 /** The subagent file for Claude Code. JSON strings are valid YAML, so any text survives. */
 export function render(role, config) {
-  const settings = config.agents[role];
-  const tools = settings.tools.includes('Bash') ? [...new Set([...settings.tools, 'PowerShell', 'TaskStop'])] : settings.tools;
-  const header = { name: role, description: JSON.stringify(source(role).description), model: JSON.stringify(settings.model), effort: settings.effort, maxTurns: settings.maxTurns, tools: tools.join(', ') };
-  return `---\n${Object.entries(header).map(([key, value]) => `${key}: ${value}`).join('\n')}\n---\n${MARK}\n\n${instructions(role, config)}`;
+  const { description, model, effort, maxTurns, tools, prompt } = agentOf(role, config);
+  const header = { name: role, description: JSON.stringify(description), model: JSON.stringify(model), effort, maxTurns, tools: tools.join(', ') };
+  return `---\n${Object.entries(header).map(([key, value]) => `${key}: ${value}`).join('\n')}\n---\n${MARK}\n\n${prompt}`;
 }
 
 /**

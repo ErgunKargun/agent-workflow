@@ -454,6 +454,17 @@ test('doctor passes a complete set-up and names whatever is missing', (t) => {
   assert.match(elsewhere.aw('doctor').text, /✗ GitHub \(o\)\n.*not on GitHub[^]*✗ Project settings\n.*aw init/);
 });
 
+test('doctor asks Copilot only for the roles that run there, and the skills are no matter of plugins outside of Claude Code', (t) => {
+  const neon = { provider: 'github', model: 'gemini-4-neon', effort: 'high' };
+  const settings = { version: 1, agents: { orchestrator: neon, coder: neon, refactor: { ...neon, effort: 'low' } } };
+  const fine = project(t, settings).aw('doctor').text;
+  assert.match(fine, /✓ Copilot models, with a real call \(gemini-4-neon high\)/);
+  assert.doesNotMatch(fine, /Skills/);
+  const broken = project(t, settings, { copilot: { error: 'Model "gemini-4-neon" is not available.' } }).aw('doctor').text;
+  assert.match(broken, /✗ Copilot models.*\n.*gemini-4-neon \(high\) did not run in GitHub Copilot: Model "gemini-4-neon" is not available/);
+  assert.doesNotMatch(project(t).aw('doctor').text, /Copilot/);
+});
+
 test('doctor names what is missing on GitHub', (t) => {
   const it = project(t);
   const bare = it.aw('doctor');

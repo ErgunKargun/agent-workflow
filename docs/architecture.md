@@ -9,7 +9,7 @@ The system is a plugin for Claude Code, Codex and GitHub Copilot, a few GitHub A
 flowchart TD
   user([You]) <--> main["Orchestrator: your session in Claude Code, Codex or Copilot"]
   main --> roles[Claude roles: subagents]
-  main --> codex[Codex roles: codex exec]
+  main --> codex[Roles in another program: aw run]
   hooks{{Hooks}} -. check .-> main
   hooks -. check .-> roles
   main <-- documents, approvals --> issue[(GitHub issue)]
@@ -38,7 +38,12 @@ The texts of the roles only show the way. Three layers enforce the rules, and no
 
 Claude Code, Codex and GitHub Copilot tell a hook the same things in different words. `scripts/harness.mjs` brings them into one form, so there is one set of rules. What differs is how you approve: a card in Claude Code, a [sentence](usage.md#approval) in the other two.
 
-The Codex roles do not pass through the hooks. `aw run` starts them, makes the same checks and runs Codex in a sandbox without network. The hooks do not touch commands that you type in a terminal yourself.
+In Claude Code its Agent tool starts the Claude roles. Every other role starts with `aw run`, in the program of its provider and with the files of its skills in the reviewed version:
+
+- **Claude Code and GitHub Copilot** run it with this plugin, so the hooks check every step of it, as in your own session. Nobody is there to answer a question, so whatever needs your yes is refused, and the role writes it into its report. If the hooks did not see the end of the role, its result is not used.
+- **Codex** runs it in its sandbox, without network and without writing outside of the project. There the hooks do not run; `aw run` checks the files at the end and commits them.
+
+The hooks do not touch commands that you type in a terminal yourself.
 
 If a rule cannot be read, the answer is "no": no role starts with broken settings, the gate waits if GitHub gives no answer, and the check does not pass if the scan did not finish.
 
@@ -87,7 +92,7 @@ Everything that lasts is on GitHub, so work that stopped goes on at another comp
 
 ## Another provider of models
 
-The setting `provider` says who runs a role. Claude roles run as subagents of Claude Code, Codex roles through `scripts/codex.mjs`. A new provider means an adapter that answers in the same form and a new value for `provider`; the roles, the approvals and the gate stay as they are.
+The setting `provider` says who runs a role. Each has an adapter: `scripts/claude.mjs`, `scripts/codex.mjs` and `scripts/copilot.mjs`; `scripts/role.mjs` starts the role through it. A new provider means an adapter that answers in the same form and a new value for `provider`; the roles, the approvals and the gate stay as they are.
 
 ## Reasons for the decisions
 

@@ -12,6 +12,7 @@ description: What to do on the computer, in the cloud, on GitHub, in Codex and i
 | Claude Code | 2.1.345 | So that the hooks can see the model that really runs |
 | GitHub CLI (`gh`) | | Logged in with the account that owns the repository |
 | Codex CLI | | Only for the Codex roles: reviewer, documentation and, if you switch it on, refactor |
+| GitHub Copilot CLI | | Only if you move a role or the orchestrator to Copilot |
 
 If you use only the merge gate, Claude Code and Node are enough. Do not leave Node out: if it cannot be found while the plugin is on, Claude Code starts no subagent in any project.
 
@@ -53,7 +54,7 @@ copilot plugin marketplace add ErgunKargun/agent-workflow
 copilot plugin install agent-workflow@agent-workflow
 ```
 
-Say in the [settings](settings.md) which program the orchestrator runs in, with its model and effort. No role starts when the session runs in another one. In these two programs only the roles that run with Codex can be started so far; a Claude role needs a session in Claude Code.
+Say in the [settings](settings.md) which program the orchestrator runs in, with its model and effort. No role starts when the session runs in another one. Every [role](settings.md) starts from every one of the three programs; the program that runs the role has to be installed and logged in on the same computer.
 
 ## 2. Install it in the project
 
@@ -92,7 +93,7 @@ The usual login of `gh` can do everything, even approve production. Use a key fo
 
 A cloud session does not need this; it uses the GitHub connection of claude.ai.
 
-## 5. Log in to Codex
+## 5. Log in to Codex and GitHub Copilot
 
 The Codex roles run on your ChatGPT subscription. Once on the computer:
 
@@ -101,6 +102,8 @@ codex login
 ```
 
 In a cloud session the login does not last. In every new session that needs a Codex role, `codex login --device-auth` runs and gives you a code to confirm in the browser. The network settings of the cloud environment have to allow `chatgpt.com`, `auth.openai.com` and `api.openai.com`. An API key is not used even if there is one, because it is billed separately.
+
+A role that you moved to GitHub Copilot uses the AI credits of your Copilot subscription. Type `copilot` once and log in with `/login`. If `GH_TOKEN` or `GITHUB_TOKEN` is set, Copilot takes that key instead of the login, and it then needs the permission "Copilot Requests".
 
 ## 6. Effort
 

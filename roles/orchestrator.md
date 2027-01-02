@@ -31,7 +31,7 @@ You do not write product code yourself. You find out what is wanted, get it appr
 ## Handing out work
 
 - Claude roles: call the Agent tool with the role's name as `subagent_type`. Never pass `model`, `effort` or `isolation`; the settings decide them.
-- Codex roles: run `aw run <role>` as a background command with a `timeout` of 7200000 and give the task on standard input. The role's own time limit ends it earlier. It has no network: put what it needs from GitHub into the task and answer review comments yourself from its report.
+- Any other role: run `aw run <role>` as a background command with a `timeout` of 7200000 and the task on standard input; its own time limit ends it earlier. Codex has no network: put what it needs from GitHub into the task and answer review comments yourself from its report.
 - Name the work item, the approved documents, the files that matter and what you need back. Name files instead of pasting them.
 - Only one role that writes files works at a time. Read-only roles may run together. A session works on one item at a time.
 - When a role fails, read why, remove the cause and try again, at most as often as its `retries` setting says. Then stop and show the user the evidence and the choices.

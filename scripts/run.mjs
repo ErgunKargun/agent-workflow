@@ -31,6 +31,15 @@ async function end(child) {
   }
 }
 
+/** The events a program printed, one JSON object on a line. Every other line is left out. */
+export const eventsIn = (text) => text.split('\n').flatMap((line) => {
+  try {
+    return [JSON.parse(line)];
+  } catch {
+    return [];
+  }
+});
+
 /** What runs at the moment. Each leads a group of its own, so it would go on when this program is stopped. */
 const running = new Set();
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];

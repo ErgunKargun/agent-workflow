@@ -9,6 +9,7 @@ The rules were tried with tests, the way roles and cards work together with real
 
 - An item that goes from the request to the release in a real project. The tests work with a program that stands in for GitHub.
 - The Codex roles (reviewer, documentation, refactor) with a real ChatGPT account.
+- A role in GitHub Copilot with a real account. The program and the hooks were real in the trial, the model was a stand-in, so what a run costs is not known.
 - The approval card in the desktop app and in the cloud.
 - A session in Codex or GitHub Copilot with a real model and account. The programs, the hooks and the approval were real in the trial, the model and GitHub were stand-ins.
 - A deployment to production.
@@ -40,6 +41,7 @@ Until this is done, try the roles with a small item. The merge gate alone is in 
 
 **Sessions and quota**
 
+- GitHub Copilot has its own judge, a second request to the model, that decides which commands run without a person. What it does not allow is refused. When the model you chose does not know the effort, Copilot takes another one; the result is then not used, and you choose.
 - The effort `max` cannot be kept, so every new session needs `/effort max`.
 - A session works on one item, and only one role writes in a copy. While a role runs, the branch of that copy does not change. To work on two items at the same time, open a second copy.
 - The record of tokens does not include the main session and the Codex review on GitHub. The rest of the quota of your subscription cannot be read, and it is not estimated.
@@ -73,7 +75,7 @@ Until this is done, try the roles with a small item. The merge gate alone is in 
 **Not included**
 
 - There is no operations agent that watches the system after a deployment, no team of several people and no dashboard for usage.
-- The providers that work are the subscriptions of Claude and ChatGPT. API keys are not used.
+- The providers that work are the subscriptions of Claude, ChatGPT and GitHub Copilot. API keys are not used.
 
 ## What may change later
 

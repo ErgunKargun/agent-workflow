@@ -126,7 +126,7 @@ export function checkSpawn({ call, caller, ...start }) {
   if (HELPERS.has(role)) return null;
   const settings = errors.length === 0 && role !== 'orchestrator' && ROLES.includes(role) ? config.agents[role] : null;
   if (!settings?.enabled) return checkStart({ ...start, role });
-  if (settings.provider !== 'anthropic') return deny(`The ${role} role runs with Codex. Start it with this command: aw run ${role}`);
+  if (settings.provider !== 'anthropic') return deny(`The ${role} role runs with ${nameOf(settings.provider)}. Start it with this command: aw run ${role}`);
   const extra = ['model', 'effort', 'isolation'].find((key) => call[key] !== undefined);
   if (extra) return deny(`"${extra}" in the call would override the settings of the role. Leave it out and try again; the model and the effort come only from the settings.`);
   const wrong = checkMain(config, caller);
@@ -423,7 +423,7 @@ function problem(argv, context) {
     return area === 'issue' && verb === 'close' ? ask(PERMISSION.closeIssue(`gh ${args.join(' ')}`)) : null;
   }
   const line = args.join(' ');
-  if (AGENTS.includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(line)) return deny(`Agent programs are not started directly. ${context.harness === 'claude' ? 'Use the Agent tool for a Claude role and aw run for a Codex role.' : 'Start a role with aw run <role>.'}`);
+  if (AGENTS.includes(name) && !/^(--version|-v|--help|-h|help|login status|debug models|mcp list|plugin (list|validate))\b/i.test(line)) return deny(`Agent programs are not started directly. ${context.harness === 'claude' ? 'Use the Agent tool for a Claude role and aw run for any other.' : 'Start a role with aw run <role>.'}`);
   if (Object.hasOwn(WORKSPACES, name) && !ABOUT.test(line) && !/\s(--help|-h)$/.test(line) && !WORKSPACES[name].test(line)) return deny(`${name} ${args.slice(0, 2).join(' ')} would start an agent or write to one in place of the user. Roles are started by the workflow; anything else there the user does.`);
   if (Object.hasOwn(TYPES, name) && TYPES[name].test(line)) return deny('Nothing types into a terminal or a window in place of the user.');
   if (['mint', 'mintlify'].includes(name) && !/^(validate|broken-links|a11y|format|dev|version|--version|-v|--help|-h|help)$/.test(args[0] ?? 'help')) return deny('Only the commands of Mintlify that check and preview are free. The user manages the account and the publishing.');

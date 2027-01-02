@@ -2,6 +2,7 @@
 import { claudeProblems, claudeVersion, installedPlugins } from './claude.mjs';
 import { codexProblems } from './codex.mjs';
 import { defaults, resolve } from './config.mjs';
+import { copilotProblems } from './copilot.mjs';
 import { git } from './git.mjs';
 import { api, placeOf, repositoryOf, together, unlessMissing } from './github.mjs';
 import { compareClaude } from './init.mjs';
@@ -9,12 +10,23 @@ import { siteFor } from './portfolio.mjs';
 import { missingSkills } from './skills.mjs';
 import { actionsIn, readWorkflows, ruleProblems, workflowProblems } from './workflows.mjs';
 
-/** Why roles with these settings cannot run. Every pair of model and effort is looked at once. */
-export async function modelProblems(roles) {
-  const pairs = (provider) => [...new Map(roles.filter((r) => r.provider === provider).map(({ model, effort }) => [`${model} ${effort}`, { model, effort }])).values()];
-  const [claude, codex] = [pairs('anthropic'), pairs('openai')];
-  return (await Promise.all([claude.length ? claudeProblems(claude) : [], codex.length ? codexProblems(codex) : []])).flat();
+/** How the models of each provider are looked at, and what that means for the quota. */
+const LOOKS = {
+  anthropic: { name: 'Claude models, with a real call', problems: claudeProblems },
+  openai: { name: 'Codex models, only from the account and the list', problems: codexProblems },
+  github: { name: 'Copilot models, with a real call', problems: copilotProblems },
+};
+
+/** Looks at every pair of model and effort of these roles once. @returns one entry for each provider that runs a role */
+function lookAtModels(roles) {
+  return Promise.all(Object.entries(LOOKS).map(async ([provider, { name, problems }]) => {
+    const pairs = new Map(roles.filter((r) => r.provider === provider).map(({ model, effort }) => [`${model} ${effort}`, { model, effort }]));
+    return pairs.size ? [{ name: `${name} (${[...pairs.keys()].join(', ')})`, problems: await problems([...pairs.values()]) }] : [];
+  })).then((found) => found.flat());
 }
+
+/** Why roles with these settings cannot run. */
+export const modelProblems = async (roles) => (await lookAtModels(roles)).flatMap(({ problems }) => problems);
 
 const atLeast = (version, wanted) => version.localeCompare(wanted, 'en', { numeric: true }) >= 0;
 const version = (name, found, wanted, fix) => ({ name: `${name} ${found ?? ''}`.trim(), problems: found && atLeast(found, wanted) ? [] : [`at least ${wanted} is needed. ${fix}`] });
@@ -93,11 +105,12 @@ function onGitHub(root, branch, { checks }, { files, isPrivate }) {
   ]);
 }
 
-/** A skill only gives advice, so one that is missing is no fault. */
+/** A skill only gives advice, so one that is missing is no fault. Only Claude Code installs them; a role that `aw run` starts gets its files from there. */
 async function skills(config) {
+  if (config.agents.orchestrator.provider !== 'anthropic') return [];
   const plugins = await installedPlugins();
   const missing = plugins && missingSkills(config, plugins);
-  return { name: 'Skills', problems: [], ...(!plugins ? { note: 'the installed plugins could not be read' } : missing.length && { note: `${missing.join(', ')} not installed in the reviewed version, the roles work without. How to install: aw skills` }) };
+  return [{ name: 'Skills', problems: [], ...(!plugins ? { note: 'the installed plugins could not be read' } : missing.length && { note: `${missing.join(', ')} not installed in the reviewed version, the roles work without. How to install: aw skills` }) }];
 }
 
 /** @returns {Promise<{ name: string, problems: string[], note?: string }[]>} in the order in which they should be put right. `note` says why something could not be judged */
@@ -105,10 +118,7 @@ export async function examine({ root, found }) {
   const { config, errors } = found?.config ? found : resolve({ project: { version: 1 } });
   // A role with a wrong value is reported by the settings themselves.
   const roles = Object.entries(config.agents).filter(([role, settings]) => settings.enabled && !errors.some((error) => error.includes(`agents.${role}`))).map(([, settings]) => settings);
-  const names = (provider) => [...new Set(roles.filter((r) => r.provider === provider).map(({ model, effort }) => `${model} ${effort}`))].join(', ');
-  const [claude, hub, claudeModels, codexModels, advice] = await Promise.all([
-    claudeVersion(), github(root), modelProblems(roles.filter((r) => r.provider === 'anthropic')), modelProblems(roles.filter((r) => r.provider === 'openai')), skills(config),
-  ]);
+  const [claude, hub, models, advice] = await Promise.all([claudeVersion(), github(root), lookAtModels(roles), skills(config)]);
   const files = found?.config ? readWorkflows(root, found.commit) : {};
   const rules = errors.length ? defaults : found?.rules;
   const remote = found?.commit && hub.problems.length === 0 ? (await Promise.all([onGitHub(root, found.defaultBranch, rules, { files, isPrivate: hub.isPrivate }), portfolio({ ...found, rules })])).flat() : [];
@@ -120,8 +130,7 @@ export async function examine({ root, found }) {
     project(root, found),
     ...(found?.config ? [{ name: 'Model protection', problems: protection(root) }, { name: 'Workflows', problems: workflowProblems(files, rules) }] : []),
     ...remote,
-    { name: `Claude models, with a real call (${names('anthropic')})`, problems: claudeModels },
-    ...(names('openai') ? [{ name: `Codex models, only from the account and the list (${names('openai')})`, problems: codexModels }] : []),
-    advice,
+    ...models,
+    ...advice,
   ];
 }

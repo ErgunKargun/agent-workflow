@@ -52,17 +52,18 @@ Where a role may write, how long it may take and which tools it has is in [defau
 
 | Field | Value | What it does |
 |---|---|---|
-| `provider` | `anthropic`, `openai` | Whether Claude or Codex runs the role |
+| `provider` | `anthropic`, `openai`, `github` | Whether Claude Code, Codex or GitHub Copilot runs the role. Its model has to belong to the same provider |
 | `model` | The full name of the model | Short names such as `opus` are refused, because they stand for another model as time goes on |
 | `effort` | `low`, `medium`, `high`, `xhigh`, `max` | How much the model thinks |
 | `enabled` | `true`, `false` | A role that is off does not start. The orchestrator cannot be switched off |
 | `mode` | `auto`, `manual`, `scheduled` | You are asked before a `manual` role starts. `scheduled` is only for refactor |
 | `schedule` | `weekly`, `monthly` | How often a scheduled refactoring runs. The setting alone starts nothing; the orchestrator creates [the task](usage.md#refactoring) on claude.ai |
-| `tools` | Names of tools of Claude Code | What a Claude role can use. `Agent` cannot be added, a role starts no other agent |
+| `tools` | Names of tools of Claude Code | What a Claude role can use. In the other programs only `Skill` matters: without it the role gets no skills. `Agent` cannot be added, a role starts no other agent |
 | `write` | Rules for paths | The files a role may change. The last rule that matches counts, `!` leaves something out, and a rule without a slash matches in every folder |
 | `timeoutMinutes` | 1 to 600 | A role is stopped when its time is up |
 | `retries` | 0 to 5 | How often a role that failed can be tried again on the same item |
-| `maxTurns` | 1 to 500 | The most steps a Claude role can take. It has no effect on Codex roles |
+| `maxTurns` | 1 to 500 | The most steps a Claude role can take. It has no effect on the other roles |
+| `maxCredits` | from 30 | The most AI credits one run of a Copilot role may use, 300 if you say nothing. Copilot looks at it between two answers, so a run can use a little more. A run that reaches it counts as failed. It has no effect on the other roles |
 | `approval` | `requirements`, `design` | The approvals that have to be valid before the role starts. What designer, coder and tester need cannot be removed, and refactor cannot get any |
 
 The orchestrator has only the fields `provider`, `model`, `effort`, `enabled` and `write`. Its `provider` names the program in which you talk to it: `anthropic` for Claude Code, `openai` for Codex, `github` for GitHub Copilot. You change its model and effort yourself, with `/model` and in Claude Code also with `/effort`. The settings say what is expected; no role starts if the session runs in another program, with another model or with another effort.
